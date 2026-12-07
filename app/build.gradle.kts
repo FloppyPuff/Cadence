@@ -22,6 +22,8 @@ android {
 
     buildTypes {
         release {
+            // 使用调试签名打包 Release，便于本机无缝覆盖安装并保留既有课表数据，同时启用 R8 + AOT 满血 120Hz
+            signingConfig = signingConfigs.getByName("debug")
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(

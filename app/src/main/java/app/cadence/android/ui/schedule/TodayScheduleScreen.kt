@@ -29,6 +29,7 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.PagerState
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -83,6 +84,7 @@ import app.cadence.android.domain.util.CourseCardFormatter
 import app.cadence.android.domain.util.WeekRangeFormatter
 import app.cadence.android.ui.components.CadenceLineIcons
 import app.cadence.android.ui.components.CadenceNavIcons
+import app.cadence.android.ui.components.CadencePressScaleIndication
 import app.cadence.android.ui.components.JellyInteractive
 import app.cadence.android.ui.components.JellyTouchSpec
 import app.cadence.android.ui.components.LinenGroupedCard
@@ -121,6 +123,9 @@ import kotlin.math.absoluteValue
 
 private const val DAY_PAGER_CENTER = 365
 private const val DAY_PAGER_COUNT = 731
+
+private val StripCellPressIndication = CadencePressScaleIndication(0.92f)
+private val TimelineCardPressIndication = CadencePressScaleIndication(0.98f)
 
 /**
  * 按引用相等（`===`）比较的单日课表结果缓存，避免直接使用 `MutableMap` 作为 Compose `remember` 键时
@@ -172,12 +177,6 @@ fun TodayScheduleScreen(
     )
     var lastProgrammaticPage by remember { mutableIntStateOf(-1) }
 
-    // 跟随 targetPage 即时联动顶部日期、周次标签与周历条选中态
-    val selectedDate by remember(today) {
-        derivedStateOf {
-            today.plusDays((dayPagerState.targetPage - DAY_PAGER_CENTER).toLong())
-        }
-    }
 
     // 手势翻日落位轻触感（避免与点击周历条的程序跳转重复震动）
     LaunchedEffect(dayPagerState) {
@@ -239,11 +238,108 @@ fun TodayScheduleScreen(
         )
     }
 
+    val slotMap = remember(timeSlots) { timeSlots.associateBy { it.nodeIndex } }
+
+
+    val topFadeBrush = remember(colors.paper) {
+        Brush.verticalGradient(
+            colorStops = arrayOf(
+                0.0f to colors.paper,
+                0.28f to colors.paper,
+                1.0f to colors.paper.copy(alpha = 0f),
+            ),
+        )
+    }
+
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(colors.paper),
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .statusBarsPadding(),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            TodayHeader(
+                dayPagerState = dayPagerState,
+                today = today,
+                dayResultCache = dayResultCache,
+                jumpToDate = ::jumpToDate,
+            )
+
+            // 下方全区域跟手滑动日程 Pager + 顶部柔和渐隐遮罩
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(1f),
+            ) {
+                HorizontalPager(
+                    state = dayPagerState,
+                    beyondViewportPageCount = 1,
+                    key = { page -> page },
+                    modifier = Modifier.fillMaxSize(),
+                ) { page ->
+                    val pageDate = remember(today, page) {
+                        today.plusDays((page - DAY_PAGER_CENTER).toLong())
+                    }
+                    val pageResult = remember(dayResultCache, pageDate) {
+                        dayResultCache.get(pageDate)
+                    }
+                    DaySchedulePageContent(
+                        pageDate = pageDate,
+                        isToday = pageDate == today,
+                        dayResult = pageResult,
+                        slotMap = slotMap,
+                        nowTime = nowTime,
+                        onAddCourse = onAddCourse,
+                        onOpenCourseDetail = onOpenCourseDetail,
+                        modifier = Modifier.fillMaxSize(),
+                    )
+                }
+
+                // 顶部 16dp 渐隐过渡遮罩，使日程卡片上滑穿过周历条底边时柔和淡出
+                Spacer(
+                    modifier = Modifier
+                        .align(Alignment.TopCenter)
+                        .fillMaxWidth()
+                        .height(16.dp)
+                        .background(topFadeBrush),
+                )
+            }
+        }
+
+        TodayCornerFab(
+            dayPagerState = dayPagerState,
+            today = today,
+            jumpToDate = ::jumpToDate,
+            onJumpToScheduleTab = onJumpToScheduleTab,
+            modifier = Modifier.align(Alignment.BottomEnd),
+        )
+    }
+}
+
+@Composable
+private fun TodayHeader(
+    dayPagerState: PagerState,
+    today: LocalDate,
+    dayResultCache: DayResultCache,
+    jumpToDate: (LocalDate) -> Unit,
+) {
+    val colors = LocalLinenColors.current
+    val haptics = LocalLinenHaptics.current
+    val reducedMotion = rememberReducedMotion()
+    val schedule = dayResultCache.schedule
+    // 跟随 targetPage 即时联动顶部日期、周次标签与周历条选中态
+    val selectedDate by remember(today) {
+        derivedStateOf {
+            today.plusDays((dayPagerState.targetPage - DAY_PAGER_CENTER).toLong())
+        }
+    }
     val selectedDayResult = remember(dayResultCache, selectedDate) {
         dayResultCache.get(selectedDate)
     }
-    val slotMap = remember(timeSlots) { timeSlots.associateBy { it.nodeIndex } }
-
     val dateFormatter = remember { DateTimeFormatter.ofPattern("M月d日 EEEE", Locale.CHINA) }
     val selectedDateLabel = remember(selectedDate) { selectedDate.format(dateFormatter) }
     val weekStartMonday = remember(selectedDate) {
@@ -268,28 +364,6 @@ fun TodayScheduleScreen(
         schedule != null && selectedDayResult.weekNumber > schedule.totalWeeks -> "已结课"
         else -> "第 ${selectedDayResult.weekNumber} 周"
     }
-
-    val topFadeBrush = remember(colors.paper) {
-        Brush.verticalGradient(
-            colorStops = arrayOf(
-                0.0f to colors.paper,
-                0.28f to colors.paper,
-                1.0f to colors.paper.copy(alpha = 0f),
-            ),
-        )
-    }
-
-    Box(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(colors.paper),
-    ) {
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .statusBarsPadding(),
-            horizontalAlignment = Alignment.CenterHorizontally,
-        ) {
             // 顶部固定区：标题 + 日期副标题 + 7 日周历条（下方日程滑动时始终稳固吸顶）
             Column(
                 modifier = Modifier
@@ -405,11 +479,9 @@ fun TodayScheduleScreen(
                                         Column(
                                             modifier = Modifier
                                                 .weight(1f)
-                                                .linenPressScale(interaction, pressedScale = 0.92f)
-                                                .background(bg, RoundedCornerShape(11.dp))
                                                 .clickable(
                                                     interactionSource = interaction,
-                                                    indication = null,
+                                                    indication = if (reducedMotion) null else StripCellPressIndication,
                                                     role = Role.RadioButton,
                                                 ) {
                                                     if (!isSelected) {
@@ -417,6 +489,7 @@ fun TodayScheduleScreen(
                                                         jumpToDate(date)
                                                     }
                                                 }
+                                                .background(bg, RoundedCornerShape(11.dp))
                                                 .padding(vertical = 7.dp),
                                             horizontalAlignment = Alignment.CenterHorizontally,
                                         ) {
@@ -467,49 +540,21 @@ fun TodayScheduleScreen(
                     }
                 }
             }
+}
 
-            // 下方全区域跟手滑动日程 Pager + 顶部柔和渐隐遮罩
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .weight(1f),
-            ) {
-                HorizontalPager(
-                    state = dayPagerState,
-                    beyondViewportPageCount = 1,
-                    key = { page -> page },
-                    modifier = Modifier.fillMaxSize(),
-                ) { page ->
-                    val pageDate = remember(today, page) {
-                        today.plusDays((page - DAY_PAGER_CENTER).toLong())
-                    }
-                    val pageResult = remember(dayResultCache, pageDate) {
-                        dayResultCache.get(pageDate)
-                    }
-                    DaySchedulePageContent(
-                        pageDate = pageDate,
-                        isToday = pageDate == today,
-                        dayResult = pageResult,
-                        slotMap = slotMap,
-                        nowTime = nowTime,
-                        onAddCourse = onAddCourse,
-                        onOpenCourseDetail = onOpenCourseDetail,
-                        modifier = Modifier.fillMaxSize(),
-                    )
-                }
-
-                // 顶部 16dp 渐隐过渡遮罩，使日程卡片上滑穿过周历条底边时柔和淡出
-                Spacer(
-                    modifier = Modifier
-                        .align(Alignment.TopCenter)
-                        .fillMaxWidth()
-                        .height(16.dp)
-                        .background(topFadeBrush),
-                )
-            }
-        }
-
-        // 右下角双态微立体悬浮胶囊：在今日时跳转「课表」，选其他日期时切回「回到今日」
+@Composable
+private fun TodayCornerFab(
+    dayPagerState: PagerState,
+    today: LocalDate,
+    jumpToDate: (LocalDate) -> Unit,
+    onJumpToScheduleTab: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val colors = LocalLinenColors.current
+    val reducedMotion = rememberReducedMotion()
+    val isViewingToday by remember(dayPagerState, today) {
+        derivedStateOf { dayPagerState.targetPage == DAY_PAGER_CENTER }
+    }
         val fabIsAccent = !isViewingToday
         val fabBgBrush = if (fabIsAccent) {
             SolidColor(colors.tonalAccentBg)
@@ -543,8 +588,7 @@ fun TodayScheduleScreen(
             )
 
         Box(
-            modifier = Modifier
-                .align(Alignment.BottomEnd)
+            modifier = modifier
                 .navigationBarsPadding()
                 .padding(end = LinenCobaltSpacing.margin, bottom = 84.dp),
         ) {
@@ -592,7 +636,6 @@ fun TodayScheduleScreen(
                 }
             }
         }
-    }
 }
 
 @Composable
@@ -855,7 +898,12 @@ private fun DayTimelineCard(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .linenPressScale(interaction, pressedScale = 0.98f)
+            .clickable(
+                interactionSource = interaction,
+                indication = TimelineCardPressIndication,
+                role = Role.Button,
+                onClick = onClick,
+            )
             .background(colors.card, LinenCobaltRadius.CardShape)
             .border(
                 width = if (colors.isDark) 1.dp else 0.75.dp,
@@ -874,12 +922,6 @@ private fun DayTimelineCard(
                     cornerRadius = CornerRadius(barW / 2f, barW / 2f),
                 )
             }
-            .clickable(
-                interactionSource = interaction,
-                indication = null,
-                role = Role.Button,
-                onClick = onClick,
-            )
             .padding(start = 18.dp, end = 16.dp, top = 14.dp, bottom = 14.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {

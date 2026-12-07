@@ -60,20 +60,22 @@ private val ConflictBadgeTextStyle = LinenCobaltTypography.monoSmall.copy(
 )
 
 /**
- * 零空闲分配按压缩放 Indication：
- * - 静态展示与翻周滑动期间零 `Animatable`、零 `MutableState`、零 `graphicsLayer` 离屏层；
- * - 仅在用户真实按压某张课程卡片时按需懒初始化弹簧缩放（0.95f）并局部重绘。
+ * 零空闲分配按压缩放 Indication（供课表卡片、今日时间轴卡片、周历日期格共用）：
+ * - 静态展示与滑动期间零 `Animatable`、零 `MutableState`、零 `graphicsLayer` 离屏层；
+ * - 仅在用户真实按压时按需懒初始化弹簧缩放并局部重绘。
  */
-private object CardPressScaleIndication : IndicationNodeFactory {
+data class CadencePressScaleIndication(
+    private val pressedScale: Float = 0.95f,
+) : IndicationNodeFactory {
     override fun create(interactionSource: InteractionSource): DelegatableNode =
-        CardPressScaleNode(interactionSource)
-
-    override fun hashCode(): Int = 0x43505349
-    override fun equals(other: Any?): Boolean = other === this
+        CardPressScaleNode(interactionSource, pressedScale)
 }
+
+private val DefaultCourseCardPressIndication = CadencePressScaleIndication(0.95f)
 
 private class CardPressScaleNode(
     private val interactionSource: InteractionSource,
+    private val pressedScale: Float,
 ) : Modifier.Node(), DrawModifierNode {
     private var scaleAnim: Animatable<Float, AnimationVector1D>? = null
     private var animateJob: Job? = null
@@ -89,7 +91,7 @@ private class CardPressScaleNode(
                         pressCount = (pressCount - 1).coerceAtLeast(0)
                     }
                 }
-                val target = if (pressCount > 0) 0.95f else 1f
+                val target = if (pressCount > 0) pressedScale else 1f
                 if (target != currentScale || scaleAnim != null) {
                     val anim = scaleAnim ?: Animatable(1f).also { scaleAnim = it }
                     animateJob?.cancel()
@@ -221,7 +223,7 @@ fun CourseGridCard(
                 if (onClick != null) {
                     Modifier.clickable(
                         interactionSource = null,
-                        indication = if (reducedMotion) null else CardPressScaleIndication,
+                        indication = if (reducedMotion) null else DefaultCourseCardPressIndication,
                         role = Role.Button,
                         onClick = onClick,
                     )
