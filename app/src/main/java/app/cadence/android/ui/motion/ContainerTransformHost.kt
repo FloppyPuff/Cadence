@@ -1,6 +1,5 @@
 package app.cadence.android.ui.motion
 
-import android.util.Log
 import androidx.activity.compose.PredictiveBackHandler
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
@@ -45,8 +44,6 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
-
-private const val MOTION_LOG_TAG = "CadenceMotion"
 
 /**
  * 标识当前页面是否已托管在 [ContainerTransformHost] 中由根级 `PredictiveBackHandler` 接管常规返回；
@@ -439,17 +436,12 @@ fun <T : Any> ContainerTransformHost(
         val handledEntry = controller.currentEntry ?: return@PredictiveBackHandler
         var startTouchY: Float? = null
         var started = false
-        var eventCount = 0
         try {
             backEvents.collect { event ->
-                eventCount++
                 if (!started) {
                     started = true
                     startTouchY = event.touchY
-                    Log.d(MOTION_LOG_TAG, "PredictiveBack START edge=${event.swipeEdge} p=${event.progress} y=${event.touchY}")
                     controller.onPredictiveBackStart(handledEntry, event.swipeEdge)
-                } else if (eventCount % 8 == 0) {
-                    Log.d(MOTION_LOG_TAG, "PredictiveBack PROGRESS #$eventCount p=${event.progress} edge=${event.swipeEdge}")
                 }
                 val deltaY = event.touchY - (startTouchY ?: event.touchY)
                 controller.onPredictiveBackProgress(
@@ -459,10 +451,8 @@ fun <T : Any> ContainerTransformHost(
                     touchYDeltaPx = deltaY,
                 )
             }
-            Log.d(MOTION_LOG_TAG, "PredictiveBack COMMIT totalEvents=$eventCount finalP=${controller.predictiveProgress.value}")
             controller.onPredictiveBackCommit(handledEntry, screenCornerDp)
         } catch (_: CancellationException) {
-            Log.d(MOTION_LOG_TAG, "PredictiveBack CANCEL totalEvents=$eventCount")
             controller.onPredictiveBackCancel(handledEntry)
         }
     }
