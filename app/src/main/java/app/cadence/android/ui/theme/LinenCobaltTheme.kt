@@ -77,18 +77,24 @@ fun LinenCobaltTheme(
         val accentText = dynamicScheme.primary
         val accentFill = if (dark) dynamicScheme.primaryContainer else dynamicScheme.primary
         val onAccentFill = if (dark) dynamicScheme.onPrimaryContainer else dynamicScheme.onPrimary
+        val dynamicTonalBg = if (dark) {
+            accentText.copy(alpha = 0.16f)
+        } else {
+            lerp(Color.White, accentText, 0.10f)
+        }
         baseColors.copy(
             cobalt = accentText,
             cobaltFill = accentFill,
             cobaltSoft = accentText.copy(alpha = if (dark) 0.16f else 0.09f),
             cobaltRest = accentFill.copy(alpha = if (dark) 0.34f else 0.24f),
             onCobalt = onAccentFill,
-            primaryGradientTop = lerp(accentFill, Color.White, if (dark) 0.14f else 0.16f),
-            primaryGradientBottom = lerp(accentFill, Color.Black, if (dark) 0.12f else 0.08f),
-            primaryGlowColor = accentFill,
-            tonalAccentTop = lerp(if (dark) baseColors.card else Color.White, accentText, if (dark) 0.16f else 0.06f),
-            tonalAccentBottom = lerp(if (dark) baseColors.card else Color.White, accentText, if (dark) 0.24f else 0.13f),
-            tonalAccentBorder = accentText.copy(alpha = if (dark) 0.30f else 0.24f),
+            primaryGradientTop = lerp(accentFill, Color.White, if (dark) 0.05f else 0.04f),
+            primaryGradientBottom = lerp(accentFill, Color.Black, if (dark) 0.04f else 0.04f),
+            tonalAccentBg = dynamicTonalBg,
+            tonalAccentFg = accentText,
+            tonalAccentTop = dynamicTonalBg,
+            tonalAccentBottom = dynamicTonalBg,
+            tonalAccentBorder = if (dark) Color.Transparent else accentText.copy(alpha = 0.08f),
             tabCapsuleRimTop = if (dark) accentText.copy(alpha = 0.30f) else Color(0xBFFFFFFF),
             tabCapsuleRimBottom = if (dark) Color(0x0AFFFFFF) else accentFill.copy(alpha = 0.14f),
             tabCapsuleGlow = accentText.copy(alpha = if (dark) 0.22f else 0.14f),

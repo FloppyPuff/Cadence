@@ -19,6 +19,7 @@ class ResolveCourseConflictsUseCaseTest {
         step: Int,
         isCurrentWeek: Boolean,
         courseId: Long = nodeId,
+        weeks: List<Int> = listOf(12),
     ): DayCourseItem = DayCourseItem(
         course = CourseEntity(id = courseId, scheduleId = 1L, name = name, colorHex = "#4E6AF0"),
         node = CourseTimeNodeEntity(
@@ -27,7 +28,7 @@ class ResolveCourseConflictsUseCaseTest {
             dayOfWeek = 1,
             startNode = startNode,
             step = step,
-            weeks = listOf(12),
+            weeks = weeks,
         ),
         isCurrentWeek = isCurrentWeek,
     )
@@ -113,5 +114,106 @@ class ResolveCourseConflictsUseCaseTest {
         val afternoon = groups[1]
         assertEquals(0, afternoon.conflictCount)
         assertEquals(40L, afternoon.primary.node.id)
+    }
+
+    @Test
+    fun `past-ended non-current courses are filtered out and never conflict with upcoming courses`() {
+        // Real-world Week 13 Wednesday 11-12 scenario:
+        // 文献检索 (4-8周, ended) & 形势与政策B (V) (14-16周, upcoming)
+        val groups = useCase(
+            dayItems = listOf(
+                slot(
+                    nodeId = 1L,
+                    name = "文献检索",
+                    startNode = 11,
+                    step = 2,
+                    isCurrentWeek = false,
+                    weeks = (4..8).toList(),
+                ),
+                slot(
+                    nodeId = 2L,
+                    name = "形势与政策B (V)",
+                    startNode = 11,
+                    step = 2,
+                    isCurrentWeek = false,
+                    weeks = (14..16).toList(),
+                ),
+                // Week 13 Monday 6-7 scenario: 数字图像处理基础 (1-12周, ended)
+                slot(
+                    nodeId = 3L,
+                    name = "数字图像处理基础",
+                    startNode = 6,
+                    step = 2,
+                    isCurrentWeek = false,
+                    weeks = (1..12).toList(),
+                ),
+            ),
+            currentWeek = 13,
+        )
+
+        assertEquals(1, groups.size)
+        assertEquals("形势与政策B (V)", groups[0].primary.course.name)
+        assertFalse(groups[0].hasConflict)
+        assertEquals(0, groups[0].conflictCount)
+    }
+
+    @Test
+    fun `disjoint upcoming non-current courses pick nearest upcoming week without false conflict`() {
+        // Viewing Week 2 before both 文献检索 (4-8周) and 形势与政策B (14-16周)
+        val groups = useCase(
+            dayItems = listOf(
+                slot(
+                    nodeId = 10L,
+                    name = "形势与政策B (V)",
+                    startNode = 11,
+                    step = 2,
+                    isCurrentWeek = false,
+                    weeks = (14..16).toList(),
+                ),
+                slot(
+                    nodeId = 20L,
+                    name = "文献检索",
+                    startNode = 11,
+                    step = 2,
+                    isCurrentWeek = false,
+                    weeks = (4..8).toList(),
+                ),
+            ),
+            currentWeek = 2,
+        )
+
+        assertEquals(1, groups.size)
+        assertEquals("文献检索", groups[0].primary.course.name)
+        assertFalse(groups[0].hasConflict)
+    }
+
+    @Test
+    fun `upcoming non-current courses sharing a future week still report genuine conflict`() {
+        val groups = useCase(
+            dayItems = listOf(
+                slot(
+                    nodeId = 1L,
+                    name = "形势与政策A",
+                    startNode = 11,
+                    step = 2,
+                    isCurrentWeek = false,
+                    weeks = listOf(14, 15, 16),
+                ),
+                slot(
+                    nodeId = 2L,
+                    name = "选修研讨",
+                    startNode = 11,
+                    step = 2,
+                    isCurrentWeek = false,
+                    weeks = listOf(15),
+                ),
+            ),
+            currentWeek = 13,
+        )
+
+        assertEquals(1, groups.size)
+        assertTrue(groups[0].hasConflict)
+        assertEquals(1, groups[0].conflictCount)
+        assertEquals("形势与政策A", groups[0].primary.course.name)
     }
 }

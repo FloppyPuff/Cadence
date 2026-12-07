@@ -71,6 +71,56 @@ object CadenceLineIcons {
         }
     }
 
+    /** 主按钮加粗圆头加号（2.0dp 线宽，用于「+ 添加课程」等主胶囊按钮） */
+    val PlusBold: ImageVector by lazy {
+        lineIcon("CadenceLinePlusBold") {
+            path(
+                stroke = SolidColor(Color.Black),
+                strokeLineWidth = 2.0f,
+                strokeLineCap = StrokeCap.Round,
+                strokeLineJoin = StrokeJoin.Round,
+            ) {
+                moveTo(12f, 5.25f)
+                verticalLineTo(18.75f)
+                moveTo(5.25f, 12f)
+                horizontalLineTo(18.75f)
+            }
+        }
+    }
+
+    /** 编辑（1.75dp 圆头线性画笔，用于课表/作息卡片操作胶囊） */
+    val Edit: ImageVector by lazy {
+        lineIcon("CadenceLineEdit") {
+            strokePath {
+                moveTo(15.6f, 4.65f)
+                lineTo(19.35f, 8.4f)
+                lineTo(8.9f, 18.85f)
+                lineTo(4.35f, 19.65f)
+                lineTo(5.15f, 15.1f)
+                close()
+                moveTo(13.3f, 6.95f)
+                lineTo(17.05f, 10.7f)
+            }
+        }
+    }
+
+    /** 复制（1.75dp 圆头线性双叠纸张，用于作息模板卡片操作胶囊） */
+    val Copy: ImageVector by lazy {
+        lineIcon("CadenceLineCopy") {
+            strokePath {
+                roundedRect(9.0f, 8.6f, 19.6f, 20.0f, 2.2f)
+                moveTo(6.6f, 15.6f)
+                horizontalLineTo(6.2f)
+                curveTo(5.1f, 15.6f, 4.4f, 14.9f, 4.4f, 13.8f)
+                verticalLineTo(5.8f)
+                curveTo(4.4f, 4.7f, 5.1f, 4.0f, 6.2f, 4.0f)
+                horizontalLineTo(13.8f)
+                curveTo(14.9f, 4.0f, 15.6f, 4.7f, 15.6f, 5.8f)
+                verticalLineTo(6.2f)
+            }
+        }
+    }
+
     /** 课表管理 / 日历（圆角日历 + 网格点） */
     val CalendarGrid: ImageVector by lazy {
         lineIcon("CadenceLineCalendarGrid") {
@@ -502,6 +552,9 @@ object CadenceLineIcons {
     /** 在后台线程预热所有常用矢量图标路径，消除冷启动首次切页时的 lazy 构建毛刺 */
     fun warmUp() {
         Plus
+        PlusBold
+        Edit
+        Copy
         CalendarGrid
         CalendarToday
         Clock

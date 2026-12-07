@@ -258,7 +258,7 @@ fun ScheduleManagerScreen(
                 )
                 LinenTopBarTonalButton(
                     text = "新建",
-                    leadingIcon = Icons.Rounded.Add,
+                    leadingIcon = CadenceLineIcons.Plus,
                     onClick = {
                         editingSchedule = null
                         isCreatingNew = true
@@ -340,7 +340,7 @@ fun ScheduleManagerScreen(
                                     }
                                     Spacer(Modifier.weight(1f))
                                     LinenCardActionButton(
-                                        icon = Icons.Outlined.Edit,
+                                        icon = CadenceLineIcons.Edit,
                                         label = "编辑",
                                         tone = LinenCardActionTone.NEUTRAL,
                                         onClick = {
@@ -349,7 +349,7 @@ fun ScheduleManagerScreen(
                                         },
                                     )
                                     LinenCardActionButton(
-                                        icon = Icons.Outlined.Delete,
+                                        icon = CadenceLineIcons.Trash,
                                         label = "删除",
                                         tone = LinenCardActionTone.DANGER,
                                         hapticOnClick = false,

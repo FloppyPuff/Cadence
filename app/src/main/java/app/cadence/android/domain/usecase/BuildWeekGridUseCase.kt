@@ -76,7 +76,10 @@ class BuildWeekGridUseCase @Inject constructor(
                 isDayOff = dayResult.isDayOff,
                 isReplaced = dayResult.replacedFromDate != null,
                 swapReason = dayResult.swapReason,
-                conflictGroups = resolveConflicts(dayResult.courses),
+                conflictGroups = resolveConflicts(
+                    dayItems = dayResult.courses,
+                    currentWeek = dayResult.weekNumber,
+                ),
             )
         }
 

@@ -61,6 +61,8 @@ import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.shadow.Shadow
 import androidx.compose.ui.semantics.Role
@@ -87,6 +89,7 @@ import app.cadence.android.ui.components.LinenGroupedCard
 import app.cadence.android.ui.components.LinenPill
 import app.cadence.android.ui.components.LinenPillTone
 import app.cadence.android.ui.components.LinenPrimaryButton
+import app.cadence.android.ui.components.LinenPrimaryButtonStyle
 import app.cadence.android.ui.components.LinenRuledSectionHead
 import app.cadence.android.ui.components.LinenStatusBadge
 import app.cadence.android.ui.components.linenEdgeArrivalHaptics
@@ -506,38 +509,35 @@ fun TodayScheduleScreen(
         // 右下角双态微立体悬浮胶囊：在今日时跳转「课表」，选其他日期时切回「回到今日」
         val fabIsAccent = !isViewingToday
         val fabBgBrush = if (fabIsAccent) {
-            Brush.verticalGradient(listOf(colors.tonalAccentTop, colors.tonalAccentBottom))
+            SolidColor(colors.tonalAccentBg)
         } else {
             Brush.verticalGradient(listOf(colors.floatingSurfaceTop, colors.floatingSurfaceBottom))
         }
         val fabRimBrush = if (fabIsAccent) {
-            Brush.verticalGradient(
-                listOf(
-                    colors.tonalAccentBorder,
-                    colors.tonalAccentBorder.copy(alpha = colors.tonalAccentBorder.alpha * 0.55f),
-                ),
-            )
+            SolidColor(colors.tonalAccentBorder)
         } else {
             Brush.verticalGradient(listOf(colors.floatingRimTop, colors.floatingRimBottom))
         }
-        val fabFg = if (fabIsAccent) colors.cobalt else colors.ink
+        val fabFg = if (fabIsAccent) colors.tonalAccentFg else colors.ink
         val fabSurfaceModifier = Modifier
             .dropShadow(
                 shape = CircleShape,
                 shadow = Shadow(
-                    radius = 16.dp,
-                    color = if (fabIsAccent) colors.primaryGlowColor else colors.floatingShadowColor,
-                    offset = DpOffset(0.dp, 5.dp),
-                    alpha = if (fabIsAccent) {
-                        if (colors.isDark) 0.22f else 0.16f
-                    } else {
-                        colors.floatingShadowAlpha
-                    },
+                    radius = 12.dp,
+                    color = colors.floatingShadowColor,
+                    offset = DpOffset(0.dp, 4.dp),
+                    alpha = colors.floatingShadowAlpha,
                 ),
             )
             .clip(CircleShape)
             .background(fabBgBrush)
-            .border(0.8.dp, fabRimBrush, CircleShape)
+            .then(
+                if (!fabIsAccent || colors.tonalAccentBorder != Color.Transparent) {
+                    Modifier.border(if (fabIsAccent) 0.5.dp else 0.8.dp, fabRimBrush, CircleShape)
+                } else {
+                    Modifier
+                },
+            )
 
         Box(
             modifier = Modifier
@@ -719,7 +719,8 @@ private fun DaySchedulePageContent(
                             Spacer(Modifier.height(16.dp))
                             LinenPrimaryButton(
                                 text = "添加课程",
-                                leadingIcon = CadenceLineIcons.Plus,
+                                leadingIcon = CadenceLineIcons.PlusBold,
+                                style = LinenPrimaryButtonStyle.PILL,
                                 onClick = { onAddCourse(pageDate.dayOfWeek.value, 1) },
                             )
                         }

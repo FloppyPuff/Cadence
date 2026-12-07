@@ -462,15 +462,15 @@ private fun BackToCurrentWeekFab(
             .dropShadow(
                 shape = CircleShape,
                 shadow = Shadow(
-                    radius = 16.dp,
-                    color = colors.primaryGlowColor,
-                    offset = DpOffset(0.dp, 5.dp),
-                    alpha = colors.primaryGlowAlpha,
+                    radius = 10.dp,
+                    color = colors.floatingShadowColor,
+                    offset = DpOffset(0.dp, 4.dp),
+                    alpha = colors.floatingShadowAlpha,
                 ),
             )
             .clip(CircleShape)
             .background(backWeekBgBrush)
-            .border(1.dp, backWeekRimBrush, CircleShape)
+            .border(0.5.dp, backWeekRimBrush, CircleShape)
 
         JellyInteractive(
             spec = JellyTouchSpec.TopBarCapsule,

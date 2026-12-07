@@ -130,4 +130,49 @@ class BuildWeekGridUseCaseTest {
         )
         assertEquals(listOf(1, 2, 3, 4, 5, 7), sunOnly.columns.map { it.dayOfWeek })
     }
+
+    @Test
+    fun `week 13 hides ended 4-8 week course and displays upcoming course cleanly without conflict`() {
+        val courses = listOf(
+            CourseWithNodes(
+                course = CourseEntity(id = 1L, scheduleId = 1L, name = "文献检索", colorHex = "#E11D48"),
+                nodes = listOf(
+                    CourseTimeNodeEntity(
+                        id = 11L,
+                        courseId = 1L,
+                        dayOfWeek = 3,
+                        startNode = 11,
+                        step = 2,
+                        weeks = (4..8).toList(),
+                    ),
+                ),
+            ),
+            CourseWithNodes(
+                course = CourseEntity(id = 2L, scheduleId = 1L, name = "形势与政策B (V)", colorHex = "#3B82F6"),
+                nodes = listOf(
+                    CourseTimeNodeEntity(
+                        id = 22L,
+                        courseId = 2L,
+                        dayOfWeek = 3,
+                        startNode = 11,
+                        step = 2,
+                        weeks = listOf(14, 15),
+                    ),
+                ),
+            ),
+        )
+
+        val grid = useCase(
+            schedule = baseSchedule,
+            coursesWithNodes = courses,
+            swaps = emptyList(),
+            weekNumber = 13,
+            today = LocalDate.of(2026, 5, 18),
+        )
+
+        val wednesday = grid.columns[2]
+        assertEquals(1, wednesday.conflictGroups.size)
+        assertEquals("形势与政策B (V)", wednesday.conflictGroups.first().primary.course.name)
+        assertEquals(0, wednesday.conflictGroups.first().conflictCount)
+    }
 }

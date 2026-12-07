@@ -57,6 +57,7 @@ import app.cadence.android.data.local.db.entity.TimeSlotEntity
 import app.cadence.android.data.local.db.entity.TimeTableTemplateEntity
 import app.cadence.android.data.local.db.entity.TimeTableTemplateWithSlots
 import app.cadence.android.domain.util.TimeSlotHelper
+import app.cadence.android.ui.components.CadenceLineIcons
 import app.cadence.android.ui.components.LinenBackButton
 import app.cadence.android.ui.components.LinenCardActionButton
 import app.cadence.android.ui.components.LinenCardActionTone
@@ -164,7 +165,7 @@ fun TimeTemplateScreen(
                 )
                 LinenTopBarTonalButton(
                     text = "新建",
-                    leadingIcon = Icons.Rounded.Add,
+                    leadingIcon = CadenceLineIcons.Plus,
                     onClick = {
                         editorSeed = TemplateEditorSeed(
                             templateId = 0L,
@@ -247,7 +248,7 @@ fun TimeTemplateScreen(
                                     }
                                     Spacer(Modifier.weight(1f))
                                     LinenCardActionButton(
-                                        icon = Icons.Outlined.ContentCopy,
+                                        icon = CadenceLineIcons.Copy,
                                         label = "复制",
                                         tone = LinenCardActionTone.NEUTRAL,
                                         onClick = {
@@ -259,7 +260,7 @@ fun TimeTemplateScreen(
                                         },
                                     )
                                     LinenCardActionButton(
-                                        icon = Icons.Outlined.Edit,
+                                        icon = CadenceLineIcons.Edit,
                                         label = "编辑",
                                         tone = LinenCardActionTone.NEUTRAL,
                                         onClick = {
@@ -271,7 +272,7 @@ fun TimeTemplateScreen(
                                         },
                                     )
                                     LinenCardActionButton(
-                                        icon = Icons.Outlined.Delete,
+                                        icon = CadenceLineIcons.Trash,
                                         label = "删除",
                                         tone = LinenCardActionTone.DANGER,
                                         hapticOnClick = false,

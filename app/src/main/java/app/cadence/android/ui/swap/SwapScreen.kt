@@ -70,6 +70,7 @@ import app.cadence.android.ui.components.LinenModalDialog
 import app.cadence.android.ui.components.LinenPill
 import app.cadence.android.ui.components.LinenPillTone
 import app.cadence.android.ui.components.LinenPrimaryButton
+import app.cadence.android.ui.components.LinenPrimaryButtonStyle
 import app.cadence.android.ui.components.LinenRuledSectionHead
 import app.cadence.android.ui.components.LinenSecondaryButton
 import app.cadence.android.ui.components.LinenSegmentedPillRow
@@ -153,7 +154,7 @@ fun SwapScreen(
                 if (swaps.isNotEmpty()) {
                     LinenTopBarTonalButton(
                         text = "添加",
-                        leadingIcon = Icons.Rounded.Add,
+                        leadingIcon = CadenceLineIcons.Plus,
                         onClick = { showCreateSheet = true },
                     )
                 }
@@ -226,7 +227,8 @@ fun SwapScreen(
                                 Spacer(Modifier.height(16.dp))
                                 LinenPrimaryButton(
                                     text = "添加第一条调休",
-                                    leadingIcon = Icons.Outlined.EditCalendar,
+                                    leadingIcon = CadenceLineIcons.CalendarClock,
+                                    style = LinenPrimaryButtonStyle.PILL,
                                     onClick = { showCreateSheet = true },
                                 )
                             }
