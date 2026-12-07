@@ -181,10 +181,12 @@ fun TodayScheduleScreen(
         ) {
             Column(modifier = Modifier.widthIn(max = 560.dp).fillMaxWidth()) {
                 // 顶部日期副标题 + 非今日时在「第 N 周」左侧平滑滑出的轻量冰蓝「回到今日」胶囊
+                // 固定 32.dp 行高（预留 30.dp 胶囊高度），确保「回到今日」滑入/滑出时下方周历条零抖动
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(bottom = 9.dp),
+                        .padding(bottom = 7.dp)
+                        .height(32.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Text(
