@@ -34,6 +34,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.layer.GraphicsLayer
 import androidx.compose.ui.graphics.layer.drawLayer
 import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.graphics.rememberGraphicsLayer
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.unit.dp
 import app.cadence.android.ui.theme.LocalLinenColors
@@ -122,15 +123,13 @@ class ContainerTransformController<T : Any>(
             return (base * (1f - back * 0.65f)).coerceIn(0f, 1f)
         }
 
-    /** 展开与高位收起拦截底层触摸；收起末段 `< 0.35f` 提前放行，支持连点抢占 */
+    /**
+     * 展开与静止展示态拦截底层触摸；
+     * 一旦进入收起态（`isClosing == true`），立即放行底层触摸（ColorOS / iOS 风格零延迟抢占），
+     * 允许用户在返回飞行途中的任意时刻瞬间点开下一个选项或重开当前项。
+     */
     val shouldBlockUnderlyingTouches: Boolean
-        get() {
-            if (currentEntry == null) return false
-            if (isClosing && flightProgress.value < ContainerMotionTokens.EARLY_DISMISS_TOUCH_THRESHOLD) {
-                return false
-            }
-            return true
-        }
+        get() = currentEntry != null && !isClosing
 
     /** 预测性返回启用条件：只要存在正在展示或展开中的容器即可拦截（支持半途打断折返） */
     val canHandlePredictiveBack: Boolean
@@ -391,7 +390,7 @@ fun <T : Any> ContainerTransformHost(
     controller: ContainerTransformController<T>,
     modifier: Modifier = Modifier,
     predictiveBackEnabled: Boolean = true,
-    blockTouchesProvider: (() -> Boolean)? = null,
+    blockTouches: Boolean = false,
     content: @Composable (payload: T, dismiss: () -> Unit) -> Unit,
 ) {
     val colors = LocalLinenColors.current
@@ -434,6 +433,8 @@ fun <T : Any> ContainerTransformHost(
 
     val clipPath = remember { Path() }
     val stableDismiss = remember(controller) { { controller.dismiss() } }
+    val targetSnapshotLayer = rememberGraphicsLayer()
+    var hasTargetSnapshot by remember(entry) { mutableStateOf(false) }
 
     Box(
         modifier = modifier
@@ -445,6 +446,9 @@ fun <T : Any> ContainerTransformHost(
         if (entry != null) {
             val pagePaperColor = colors.paper
             val shadowColor = if (colors.isDark) Color.Black.copy(alpha = 0.42f) else Color(0xFF0F172A).copy(alpha = 0.14f)
+            // 一旦进入收起态且已有目标页硬件快照，立即卸载交互子树，改由 drawWithContent 直接绘制快照：
+            // 此时 Z=1 彻底零 pointerInput / 零命中区，底层母页所有设置项与课表卡片 0ms 可直接点击抢占！
+            val mountInteractiveContent = !controller.isClosing || !hasTargetSnapshot
 
             // 绘制辅助函数：在绘制阶段零分配计算当前飞行矩形与圆角
             fun computeCurrentRectAndCorner(rootW: Float, rootH: Float): Pair<Rect, Float> {
@@ -518,8 +522,8 @@ fun <T : Any> ContainerTransformHost(
                 modifier = Modifier
                     .fillMaxSize()
                     .then(
-                        if (blockTouchesProvider != null) {
-                            Modifier.blockUnderlyingTouches(blockTouchesProvider)
+                        if (blockTouches && mountInteractiveContent) {
+                            Modifier.blockUnderlyingTouches { true }
                         } else {
                             Modifier
                         },
@@ -588,8 +592,30 @@ fun <T : Any> ContainerTransformHost(
                                 size = curRect.size,
                             )
 
-                            // 2. 目标页面内容（由内层 graphicsLayer 做 FillWidth 等宽微缩与错峰非对称淡入/淡出）
-                            this@drawWithContent.drawContent()
+                            // 2. 目标页面内容：展开/展示态绘制交互子树；收起态直接绘制硬件快照（零触摸阻挡）
+                            if (mountInteractiveContent) {
+                                this@drawWithContent.drawContent()
+                            } else if (!targetSnapshotLayer.isReleased) {
+                                val tgtAlpha = if (reducedMotion || !hasAnchor) {
+                                    p
+                                } else {
+                                    ContainerMotionTokens.computeTargetContentAlpha(p, isClosing = true) *
+                                        containerSurfaceAlpha
+                                }
+                                if (tgtAlpha > 0.004f) {
+                                    val widthRatio = ContainerMotionTokens.computeEqualWidthScale(
+                                        containerWidthPx = curRect.width,
+                                        rootWidthPx = size.width,
+                                    )
+                                    targetSnapshotLayer.alpha = tgtAlpha
+                                    withTransform({
+                                        translate(curRect.left, curRect.top)
+                                        scale(widthRatio, widthRatio, pivot = Offset.Zero)
+                                    }) {
+                                        drawLayer(targetSnapshotLayer)
+                                    }
+                                }
+                            }
 
                             // 3. 源卡片硬件快照交接层（展开 0%->24% 淡出；收起待目标页退净后 28%->8% 清晰浮现）
                             if (!reducedMotion && hasAnchor && pBack <= 0.001f) {
@@ -628,59 +654,70 @@ fun <T : Any> ContainerTransformHost(
                         }
                     },
             ) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .graphicsLayer {
-                            val p = controller.flightProgress.value.coerceIn(0f, 1f)
-                            val pBack = controller.predictiveProgress.value.coerceIn(0f, 1f)
-                            val isResting = p >= 0.999f && pBack <= 0.001f && !controller.isClosing
+                if (mountInteractiveContent) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .graphicsLayer {
+                                val p = controller.flightProgress.value.coerceIn(0f, 1f)
+                                val pBack = controller.predictiveProgress.value.coerceIn(0f, 1f)
+                                val isResting = p >= 0.999f && pBack <= 0.001f && !controller.isClosing
 
-                            if (isResting) {
-                                translationX = 0f
-                                translationY = 0f
-                                scaleX = 1f
-                                scaleY = 1f
-                                alpha = 1f
-                                return@graphicsLayer
-                            }
-
-                            if (reducedMotion) {
-                                translationX = 0f
-                                translationY = 0f
-                                scaleX = 1f
-                                scaleY = 1f
-                                alpha = p
-                                return@graphicsLayer
-                            }
-
-                            val (curRect, _) = computeCurrentRectAndCorner(size.width, size.height)
-                            val widthRatio = ContainerMotionTokens.computeEqualWidthScale(
-                                containerWidthPx = curRect.width,
-                                rootWidthPx = size.width,
-                            )
-                            val hasAnchor = !controller.fallbackFadeOut &&
-                                (entry.initialRect != null || controller.resolveLiveReturnRect(entry) != null)
-
-                            // 核心规格：「等宽微缩 + 纵向裁切」，确保飞行全程顶栏完整无截断
-                            transformOrigin = TransformOrigin(0f, 0f)
-                            translationX = curRect.left
-                            translationY = curRect.top
-                            scaleX = widthRatio
-                            scaleY = widthRatio
-                            alpha = if (hasAnchor) {
-                                if (pBack > 0.001f && !controller.isClosing && p >= 0.95f) {
-                                    1f
-                                } else {
-                                    ContainerMotionTokens.computeTargetContentAlpha(p, controller.isClosing)
+                                if (isResting) {
+                                    translationX = 0f
+                                    translationY = 0f
+                                    scaleX = 1f
+                                    scaleY = 1f
+                                    alpha = 1f
+                                    return@graphicsLayer
                                 }
-                            } else {
-                                p
+
+                                if (reducedMotion) {
+                                    translationX = 0f
+                                    translationY = 0f
+                                    scaleX = 1f
+                                    scaleY = 1f
+                                    alpha = p
+                                    return@graphicsLayer
+                                }
+
+                                val (curRect, _) = computeCurrentRectAndCorner(size.width, size.height)
+                                val widthRatio = ContainerMotionTokens.computeEqualWidthScale(
+                                    containerWidthPx = curRect.width,
+                                    rootWidthPx = size.width,
+                                )
+                                val hasAnchor = !controller.fallbackFadeOut &&
+                                    (entry.initialRect != null || controller.resolveLiveReturnRect(entry) != null)
+
+                                // 核心规格：「等宽微缩 + 纵向裁切」，确保飞行全程顶栏完整无截断
+                                transformOrigin = TransformOrigin(0f, 0f)
+                                translationX = curRect.left
+                                translationY = curRect.top
+                                scaleX = widthRatio
+                                scaleY = widthRatio
+                                alpha = if (hasAnchor) {
+                                    if (pBack > 0.001f && !controller.isClosing && p >= 0.95f) {
+                                        1f
+                                    } else {
+                                        ContainerMotionTokens.computeTargetContentAlpha(p, controller.isClosing)
+                                    }
+                                } else {
+                                    p
+                                }
                             }
-                        },
-                ) {
-                    CompositionLocalProvider(LocalContainerHandlesBack provides true) {
-                        content(entry.payload, stableDismiss)
+                            .drawWithContent {
+                                // 正常展示/展开期将页面内容录进轻量硬件层，收起瞬间无闪烁接管绘制并彻底释放触摸命中
+                                targetSnapshotLayer.alpha = 1f
+                                targetSnapshotLayer.record {
+                                    this@drawWithContent.drawContent()
+                                }
+                                hasTargetSnapshot = true
+                                drawLayer(targetSnapshotLayer)
+                            },
+                    ) {
+                        CompositionLocalProvider(LocalContainerHandlesBack provides true) {
+                            content(entry.payload, stableDismiss)
+                        }
                     }
                 }
             }

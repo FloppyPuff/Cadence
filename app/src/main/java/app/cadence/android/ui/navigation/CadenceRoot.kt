@@ -620,7 +620,7 @@ fun CadenceRoot(
             ContainerTransformHost(
                 controller = primaryController,
                 predictiveBackEnabled = !editorController.isVisible && pendingDeleteItem == null && !showNotificationGuide,
-                blockTouchesProvider = { editorController.shouldBlockUnderlyingTouches },
+                blockTouches = editorController.shouldBlockUnderlyingTouches,
                 modifier = Modifier
                     .fillMaxSize()
                     .depthBackgroundTransition(
