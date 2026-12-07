@@ -565,7 +565,7 @@ private fun WidgetConfigScreen(
                     LinenInsetDivider()
                     LinenSwitchRow(
                         icon = Icons.Rounded.AutoAwesome,
-                        label = "今日结课后自动预览明日",
+                        label = "今日无课或结课后自动显示明日",
                         checked = autoTomorrow,
                         onCheckedChange = { autoTomorrow = it },
                     )

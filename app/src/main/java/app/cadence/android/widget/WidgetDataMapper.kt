@@ -151,14 +151,33 @@ class WidgetDataMapper @Inject constructor(
 
         var rawResult = buildSingleDayRows(schedule, courses, swaps, slotMap, targetDate, today, nowTime)
 
-        // 智能切明日：仅在查看今日（offset==0）、开启自动切明日、未在今日手动切回过，且今日原本有课并已全部结束时自动预览明日
+        // 智能切明日（参照 WakeUp 逻辑）：
+        // 在查看今日（offset==0）、开启自动切明日、未在今日手动切回过的前提下：
+        // 1) 今日原本有课且已全部上完 -> 自动切至明日；
+        // 2) 今日原本无课（含空课日、放假日或开学前一天）且明日有课 -> 自动切至明日直接展示明日课程。
+        // 若今日原本无课且明日也无课，则保留在今日空态并提示未来 14 天最近一节课。
         val suppressAutoToday = config.suppressAutoTomorrowDate == today.toString()
+        val todayAllFinished = rawResult.rows.isNotEmpty() &&
+            rawResult.rows.all { it.status == WidgetCourseStatus.FINISHED }
+        val todayEmpty = rawResult.rows.isEmpty()
         if (explicitOffset == 0 && config.autoSwitchTomorrow && !suppressAutoToday &&
-            rawResult.rows.isNotEmpty() && rawResult.rows.all { it.status == WidgetCourseStatus.FINISHED }
+            weekInfo.phase != TermPhase.ENDED &&
+            (todayAllFinished || todayEmpty)
         ) {
-            targetDate = today.plusDays(1)
-            autoSwitched = true
-            rawResult = buildSingleDayRows(schedule, courses, swaps, slotMap, targetDate, today, nowTime)
+            val tomorrowDate = today.plusDays(1)
+            val tomorrowRaw = buildSingleDayRows(schedule, courses, swaps, slotMap, tomorrowDate, today, nowTime)
+            val tomorrowHasClasses = !tomorrowRaw.isDayOff && tomorrowRaw.rows.isNotEmpty()
+            val shouldSwitch = if (todayAllFinished) {
+                true
+            } else {
+                // 今日原本无课：仅当明日确实有课时切换展示明日课程（避免未开学或连续空课时误切至“明日无排课”）
+                tomorrowHasClasses
+            }
+            if (shouldSwitch) {
+                targetDate = tomorrowDate
+                autoSwitched = true
+                rawResult = tomorrowRaw
+            }
         }
 
         val visibleRows = if (config.hideFinished && targetDate == today) {

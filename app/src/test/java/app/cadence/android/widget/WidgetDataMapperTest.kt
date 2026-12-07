@@ -104,6 +104,55 @@ class WidgetDataMapperTest {
     }
 
     @Test
+    fun `auto switches to tomorrow when today originally has no classes but tomorrow has classes`() {
+        // Sunday 2026-03-08 (Week 1 Sun, 0 classes) -> tomorrow is Week 2 Monday (计算机网络A)
+        val sunMorning = LocalDateTime.of(2026, 3, 8, 9, 30)
+        val day = mapper.projectDay(
+            schedule = schedule,
+            courses = courses,
+            swaps = emptyList(),
+            timeSlots = slots,
+            config = WidgetInstanceConfig(autoSwitchTomorrow = true),
+            now = sunMorning,
+        )
+
+        assertTrue(day.autoSwitchedToTomorrow)
+        assertTrue(day.isTomorrow)
+        assertEquals(2, day.weekNumber)
+        assertEquals(1, day.visibleCourses.size)
+        assertEquals("计算机网络A", day.visibleCourses.first().name)
+
+        // Manual toggle back to today stays on Sunday for the rest of the day
+        val manualToday = mapper.projectDay(
+            schedule = schedule,
+            courses = courses,
+            swaps = emptyList(),
+            timeSlots = slots,
+            config = WidgetInstanceConfig(
+                autoSwitchTomorrow = true,
+                suppressAutoTomorrowDate = "2026-03-08",
+            ),
+            now = sunMorning,
+        )
+        assertFalse(manualToday.autoSwitchedToTomorrow)
+        assertFalse(manualToday.isTomorrow)
+        assertTrue(manualToday.visibleCourses.isEmpty())
+
+        // When autoSwitchTomorrow is disabled, stays on Sunday
+        val disabledAuto = mapper.projectDay(
+            schedule = schedule,
+            courses = courses,
+            swaps = emptyList(),
+            timeSlots = slots,
+            config = WidgetInstanceConfig(autoSwitchTomorrow = false),
+            now = sunMorning,
+        )
+        assertFalse(disabledAuto.autoSwitchedToTomorrow)
+        assertFalse(disabledAuto.isTomorrow)
+        assertTrue(disabledAuto.visibleCourses.isEmpty())
+    }
+
+    @Test
     fun `empty day scans ahead up to 14 days to find next upcoming course`() {
         val now = LocalDateTime.of(2026, 3, 4, 9, 0) // Wednesday (no classes Wed-Sun)
         val day = mapper.projectDay(

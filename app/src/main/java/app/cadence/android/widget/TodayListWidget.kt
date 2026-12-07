@@ -141,10 +141,10 @@ private fun TodayListContent(
                 return@Column
             }
 
-            // 顶部固定 Header
+            // 顶部固定 Header（参照 WakeUp 紧凑排版：自动/手动明日态醒目展示「明日周X · M月d日」与高亮课数）
             val date = projection.targetDate
             val dayLabel = WeekRangeFormatter.dayOfWeekFullLabel(date.dayOfWeek.value)
-            val dateSuffix = "$dayLabel · ${date.monthValue}月${date.dayOfMonth}日"
+            val monthDayText = "${date.monthValue}月${date.dayOfMonth}日"
 
             Row(
                 modifier = GlanceModifier
@@ -158,18 +158,20 @@ private fun TodayListContent(
                         .clickable(openSchedule),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    if (projection.autoSwitchedToTomorrow) {
+                    if (projection.isTomorrow) {
                         Text(
-                            text = "预览明日",
+                            text = "明日$dayLabel",
                             style = TextStyle(
-                                color = ColorProvider(palette.accent),
+                                color = ColorProvider(
+                                    if (projection.autoSwitchedToTomorrow) palette.accent else palette.textPrimary,
+                                ),
                                 fontSize = (12 + fontDelta).sp,
                                 fontWeight = FontWeight.Bold,
                             ),
                             maxLines = 1,
                         )
                         Text(
-                            text = " · $dateSuffix",
+                            text = " · $monthDayText",
                             style = TextStyle(
                                 color = ColorProvider(palette.textPrimary),
                                 fontSize = (12 + fontDelta).sp,
@@ -178,9 +180,8 @@ private fun TodayListContent(
                             maxLines = 1,
                         )
                     } else {
-                        val manualTitle = if (projection.isTomorrow) "明日 · $dateSuffix" else dateSuffix
                         Text(
-                            text = manualTitle,
+                            text = "$dayLabel · $monthDayText",
                             style = TextStyle(
                                 color = ColorProvider(palette.textPrimary),
                                 fontSize = (12 + fontDelta).sp,
@@ -219,13 +220,14 @@ private fun TodayListContent(
                     }
                 }
 
-                // 节数文本（仅保留右侧 ⇄今日/明日 的胶囊按钮样式）
+                // 课程数文本（明日自动预览且有课时高亮课数，直观传达「共有 N 节」）
+                val highlightCount = projection.autoSwitchedToTomorrow && projection.totalCount > 0
                 Text(
-                    text = "${projection.totalCount}节",
+                    text = if (highlightCount) "共${projection.totalCount}节" else "${projection.totalCount}节",
                     style = TextStyle(
-                        color = ColorProvider(palette.textSecondary),
+                        color = ColorProvider(if (highlightCount) palette.accent else palette.textSecondary),
                         fontSize = (10 + fontDelta).coerceAtLeast(9).sp,
-                        fontWeight = FontWeight.Medium,
+                        fontWeight = if (highlightCount) FontWeight.Bold else FontWeight.Medium,
                     ),
                     maxLines = 1,
                 )
