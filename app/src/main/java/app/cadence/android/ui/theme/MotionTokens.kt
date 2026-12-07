@@ -74,6 +74,24 @@ object LinenMotion {
         dampingRatio = 0.52f,
         stiffness = 460f,
     )
+
+    /** 液态果冻按钮按压微胀弹簧 */
+    val JellyPressSpring: SpringSpec<Float> = spring(
+        dampingRatio = 0.72f,
+        stiffness = 620f,
+    )
+
+    /** 液态果冻松手二阶弹性回弹弹簧（带清脆微过冲） */
+    val JellyReboundSpring: SpringSpec<Float> = spring(
+        dampingRatio = 0.55f,
+        stiffness = 380f,
+    )
+
+    /** 底部悬浮导航栏液态滑块停靠回正弹簧 */
+    val TabLiquidSpring: SpringSpec<Float> = spring(
+        dampingRatio = 0.62f,
+        stiffness = 420f,
+    )
 }
 
 @Composable

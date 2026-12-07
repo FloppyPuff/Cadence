@@ -1,0 +1,450 @@
+package app.cadence.android.ui.components
+
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.padding
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.Stable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.composed
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.drawOutline
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.withTransform
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.changedToUpIgnoreConsumed
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import app.cadence.android.ui.haptics.LocalLinenHaptics
+import app.cadence.android.ui.theme.LinenMotion
+import app.cadence.android.ui.theme.rememberReducedMotion
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.launch
+import kotlin.math.abs
+import kotlin.math.hypot
+
+/**
+ * 液态果冻物理交互分级参数规格。
+ */
+@Immutable
+data class JellyTouchSpec(
+    val maxOffset: Dp,
+    val dampingFactor: Dp,
+    val maxStretch: Float,
+    val areaMode: JellyAreaMode,
+    val pressSwellScale: Float,
+    val hitSlopBuffer: Dp = 24.dp,
+    /**
+     * 为 `true` 时适配 `LazyColumn` / `verticalScroll` 滚动容器：
+     * 绝不提前消费垂直滚动事件，发现父容器接管或明显纵向滑动立即平滑复位并释放手势。
+     */
+    val scrollSafe: Boolean = true,
+) {
+    companion object {
+        /** 圆形/小型图标按钮（如顶栏返回键）：10dp 360° 自由磁吸 + 14% 严格面积守恒果冻形变 */
+        val Circular = JellyTouchSpec(
+            maxOffset = 10.dp,
+            dampingFactor = 32.dp,
+            maxStretch = 0.14f,
+            areaMode = JellyAreaMode.CIRCULAR,
+            pressSwellScale = 1.04f,
+            scrollSafe = false,
+        )
+
+        /** 顶栏轻主色胶囊（如 `+ 新建`、`+ 添加`）：5dp 磁吸 + 7% 温和形变 */
+        val TopBarCapsule = JellyTouchSpec(
+            maxOffset = 5.dp,
+            dampingFactor = 22.dp,
+            maxStretch = 0.07f,
+            areaMode = JellyAreaMode.TEXT_CAPSULE,
+            pressSwellScale = 1.03f,
+            scrollSafe = false,
+        )
+
+        /** 宽矩形主/次按钮（如 `选择 PDF 文件`、`添加第一条调休`）：5dp 磁吸 + 1.02f 微胀 + 滚动安全 */
+        val WideButton = JellyTouchSpec(
+            maxOffset = 5.dp,
+            dampingFactor = 24.dp,
+            maxStretch = 0.07f,
+            areaMode = JellyAreaMode.TEXT_CAPSULE,
+            pressSwellScale = 1.02f,
+            scrollSafe = true,
+        )
+
+        /** 卡片内二级操作按钮（如 `复制 / 编辑 / 删除`）：5dp 磁吸 + 1.03f 微胀 + 滚动安全 */
+        val CardAction = JellyTouchSpec(
+            maxOffset = 5.dp,
+            dampingFactor = 20.dp,
+            maxStretch = 0.07f,
+            areaMode = JellyAreaMode.TEXT_CAPSULE,
+            pressSwellScale = 1.03f,
+            scrollSafe = true,
+        )
+    }
+}
+
+/**
+ * 零重组果冻物理状态容器：所有动效数值均保存在 [Animatable] 中，
+ * 仅在绘制阶段 (`drawWithContent` / `graphicsLayer`) 读取，确保 120Hz 零重组开销。
+ */
+@Stable
+class JellyTouchState {
+    val offsetX = Animatable(0f)
+    val offsetY = Animatable(0f)
+    val pressProgress = Animatable(0f)
+
+    internal fun onPressStart(scope: CoroutineScope, reducedMotion: Boolean) {
+        scope.launch(start = CoroutineStart.UNDISPATCHED) {
+            if (reducedMotion) {
+                pressProgress.animateTo(1f, tween(LinenMotion.REDUCED_MOTION_FADE_MS / 2))
+            } else {
+                pressProgress.animateTo(1f, LinenMotion.JellyPressSpring)
+            }
+        }
+    }
+
+    internal fun onDragSnap(scope: CoroutineScope, dx: Float, dy: Float, reducedMotion: Boolean) {
+        if (reducedMotion) return
+        scope.launch(start = CoroutineStart.UNDISPATCHED) {
+            offsetX.snapTo(dx)
+        }
+        scope.launch(start = CoroutineStart.UNDISPATCHED) {
+            offsetY.snapTo(dy)
+        }
+    }
+
+    internal fun onRelease(scope: CoroutineScope, reducedMotion: Boolean) {
+        scope.launch {
+            if (reducedMotion) {
+                offsetX.snapTo(0f)
+            } else {
+                offsetX.animateTo(0f, LinenMotion.JellyReboundSpring)
+            }
+        }
+        scope.launch {
+            if (reducedMotion) {
+                offsetY.snapTo(0f)
+            } else {
+                offsetY.animateTo(0f, LinenMotion.JellyReboundSpring)
+            }
+        }
+        scope.launch {
+            if (reducedMotion) {
+                pressProgress.animateTo(0f, tween(LinenMotion.REDUCED_MOTION_FADE_MS))
+            } else {
+                pressProgress.animateTo(0f, LinenMotion.JellyReboundSpring)
+            }
+        }
+    }
+}
+
+@Composable
+fun rememberJellyTouchState(): JellyTouchState = remember { JellyTouchState() }
+
+/**
+ * 监听按下、磁吸跟手拖拽、滚动冲突自动让位、热区外扩防误触与二阶弹簧回弹。
+ */
+fun Modifier.jellyTouchInput(
+    state: JellyTouchState,
+    spec: JellyTouchSpec,
+    enabled: Boolean = true,
+    hapticOnPress: Boolean = false,
+    hapticOnClick: Boolean = true,
+    onClick: () -> Unit,
+): Modifier = composed {
+    val haptics = LocalLinenHaptics.current
+    val reducedMotion = rememberReducedMotion()
+    val scope = rememberCoroutineScope()
+    val density = LocalDensity.current
+    val currentOnClick by rememberUpdatedState(onClick)
+    val currentHapticOnPress by rememberUpdatedState(hapticOnPress)
+    val currentHapticOnClick by rememberUpdatedState(hapticOnClick)
+
+    val maxOffsetPx = with(density) { spec.maxOffset.toPx() }
+    val dampingPx = with(density) { spec.dampingFactor.toPx() }
+    val hitSlopPx = with(density) { spec.hitSlopBuffer.toPx() }
+
+    this
+        .semantics(mergeDescendants = true) {
+            role = Role.Button
+            if (enabled) {
+                onClick {
+                    if (currentHapticOnClick) haptics.click()
+                    currentOnClick()
+                    true
+                }
+            }
+        }
+        .pointerInput(enabled, spec, reducedMotion, maxOffsetPx, dampingPx, hitSlopPx) {
+            if (!enabled) return@pointerInput
+            val touchSlop = viewConfiguration.touchSlop
+
+            awaitEachGesture {
+                val down = awaitFirstDown(requireUnconsumed = false)
+                if (spec.scrollSafe && down.isConsumed) return@awaitEachGesture
+
+                state.onPressStart(scope, reducedMotion)
+                if (currentHapticOnPress) {
+                    haptics.tick()
+                }
+
+                var cancelledByScroll = false
+                try {
+                    while (true) {
+                        val event = awaitPointerEvent(PointerEventPass.Main)
+                        val change = event.changes.firstOrNull { it.id == down.id } ?: break
+
+                        if (spec.scrollSafe && change.isConsumed) {
+                            cancelledByScroll = true
+                            break
+                        }
+
+                        if (change.changedToUpIgnoreConsumed()) {
+                            val withinHitArea = JellyPhysics.isWithinHitSlop(
+                                x = change.position.x,
+                                y = change.position.y,
+                                width = size.width.toFloat(),
+                                height = size.height.toFloat(),
+                                slopPx = hitSlopPx,
+                            )
+                            val validClick = !cancelledByScroll &&
+                                (!spec.scrollSafe || !change.isConsumed) &&
+                                withinHitArea
+                            if (validClick) {
+                                if (!spec.scrollSafe) change.consume()
+                                if (currentHapticOnClick) haptics.click()
+                                currentOnClick()
+                            }
+                            break
+                        }
+
+                        if (!change.pressed) break
+
+                        val rawDx = change.position.x - down.position.x
+                        val rawDy = change.position.y - down.position.y
+
+                        if (spec.scrollSafe) {
+                            // 嵌入滚动容器时：明显纵向拖动超过 touchSlop 立即让位并复位，绝不劫持滚动
+                            if (abs(rawDy) > touchSlop && abs(rawDy) > abs(rawDx) * 1.15f) {
+                                cancelledByScroll = true
+                                break
+                            }
+                            val dx = JellyPhysics.rubberBand(rawDx, maxOffsetPx, dampingPx)
+                            val dy = JellyPhysics.rubberBand(rawDy, maxOffsetPx, dampingPx)
+                            state.onDragSnap(scope, dx, dy, reducedMotion)
+                        } else {
+                            if (hypot(rawDx.toDouble(), rawDy.toDouble()) > touchSlop) {
+                                change.consume()
+                            }
+                            val dx = JellyPhysics.rubberBand(rawDx, maxOffsetPx, dampingPx)
+                            val dy = JellyPhysics.rubberBand(rawDy, maxOffsetPx, dampingPx)
+                            state.onDragSnap(scope, dx, dy, reducedMotion)
+                        }
+                    }
+                } finally {
+                    state.onRelease(scope, reducedMotion)
+                }
+            }
+        }
+}
+
+/**
+ * 背景绘制层变换：承接 100% 阻尼位移、360° 面积守恒果冻形变、按压微胀与光学提亮高光。
+ * 所有状态均仅在 `drawWithContent` 绘制阶段消费，零 Recomposition。
+ */
+fun Modifier.jellySurfaceTransform(
+    state: JellyTouchState,
+    spec: JellyTouchSpec,
+    shape: Shape,
+    luminousOverlayColor: Color,
+    luminousRimColor: Color = Color.Unspecified,
+): Modifier = composed {
+    val reducedMotion = rememberReducedMotion()
+    val density = LocalDensity.current
+    val maxOffsetPx = with(density) { spec.maxOffset.toPx() }
+    val rimStrokePx = with(density) { 1.dp.toPx() }
+
+    this.drawWithContent {
+        val dx = if (reducedMotion) 0f else state.offsetX.value
+        val dy = if (reducedMotion) 0f else state.offsetY.value
+        val press = state.pressProgress.value.coerceIn(0f, 1.4f)
+
+        val stretch = if (reducedMotion) {
+            JellyStretchTransform(0f, 0f, 0f, 1f, 1f, 0f)
+        } else {
+            JellyPhysics.computeDirectionalStretch(
+                dx = dx,
+                dy = dy,
+                maxOffsetPx = maxOffsetPx,
+                maxStretch = spec.maxStretch,
+                areaMode = spec.areaMode,
+            )
+        }
+        val swell = if (reducedMotion) 1f else 1f + (spec.pressSwellScale - 1f) * press
+
+        withTransform({
+            translate(left = dx, top = dy)
+            if (stretch.angleDegrees != 0f) {
+                rotate(degrees = stretch.angleDegrees, pivot = center)
+            }
+            scale(
+                scaleX = stretch.scaleAlong * swell,
+                scaleY = stretch.scalePerp * swell,
+                pivot = center,
+            )
+            if (stretch.angleDegrees != 0f) {
+                rotate(degrees = -stretch.angleDegrees, pivot = center)
+            }
+        }) {
+            this@drawWithContent.drawContent()
+
+            val highlightFactor = press.coerceIn(0f, 1f)
+            if (highlightFactor > 0.004f) {
+                val outline = shape.createOutline(size, layoutDirection, this)
+                if (luminousOverlayColor != Color.Unspecified && luminousOverlayColor.alpha > 0f) {
+                    drawOutline(
+                        outline = outline,
+                        color = luminousOverlayColor.copy(alpha = luminousOverlayColor.alpha * highlightFactor),
+                    )
+                }
+                if (luminousRimColor != Color.Unspecified && luminousRimColor.alpha > 0f) {
+                    drawOutline(
+                        outline = outline,
+                        color = luminousRimColor.copy(alpha = luminousRimColor.alpha * highlightFactor),
+                        style = Stroke(width = rimStrokePx),
+                    )
+                }
+            }
+        }
+    }
+}
+
+/**
+ * 前景内容层变换：仅跟随位移 `(dx, dy)` 与微弱等比微胀，不承接方向性拉伸压扁，
+ * 保证文字与矢量图标边缘在 360° 拖拽中始终锐利不畸变。
+ */
+fun Modifier.jellyContentTransform(
+    state: JellyTouchState,
+    spec: JellyTouchSpec,
+): Modifier = composed {
+    val reducedMotion = rememberReducedMotion()
+    this.graphicsLayer {
+        if (reducedMotion) return@graphicsLayer
+        val dx = state.offsetX.value
+        val dy = state.offsetY.value
+        val press = state.pressProgress.value.coerceIn(0f, 1.4f)
+        val uniformScale = 1f + (spec.pressSwellScale - 1f) * 0.85f * press
+        translationX = dx
+        translationY = dy
+        scaleX = uniformScale
+        scaleY = uniformScale
+    }
+}
+
+/**
+ * 便捷单层果冻修饰符（供无前景分离需求的简单图形控件直接复用）。
+ */
+fun Modifier.jellyTouch(
+    spec: JellyTouchSpec,
+    shape: Shape,
+    luminousOverlayColor: Color,
+    luminousRimColor: Color = Color.Unspecified,
+    enabled: Boolean = true,
+    hapticOnPress: Boolean = false,
+    hapticOnClick: Boolean = true,
+    onClick: () -> Unit,
+): Modifier = composed {
+    val state = rememberJellyTouchState()
+    this
+        .jellyTouchInput(
+            state = state,
+            spec = spec,
+            enabled = enabled,
+            hapticOnPress = hapticOnPress,
+            hapticOnClick = hapticOnClick,
+            onClick = onClick,
+        )
+        .jellySurfaceTransform(
+            state = state,
+            spec = spec,
+            shape = shape,
+            luminousOverlayColor = luminousOverlayColor,
+            luminousRimColor = luminousRimColor,
+        )
+}
+
+/**
+ * 背景与前景解耦的通用果冻交互容器：
+ * - [surfaceModifier] 绘制阴影、渐变背景与高光描边，承接 100% 360° 果冻形变与光学提亮；
+ * - [content] 仅跟随平滑位移与轻微等比缩放，保证文字与图标锐利无畸变。
+ */
+@Composable
+fun JellyInteractive(
+    spec: JellyTouchSpec,
+    shape: Shape,
+    luminousOverlayColor: Color,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    surfaceModifier: Modifier = Modifier,
+    luminousRimColor: Color = Color.Unspecified,
+    contentPadding: PaddingValues = PaddingValues(0.dp),
+    enabled: Boolean = true,
+    hapticOnPress: Boolean = false,
+    hapticOnClick: Boolean = true,
+    content: @Composable BoxScope.() -> Unit,
+) {
+    val state = rememberJellyTouchState()
+
+    Box(
+        modifier = modifier.jellyTouchInput(
+            state = state,
+            spec = spec,
+            enabled = enabled,
+            hapticOnPress = hapticOnPress,
+            hapticOnClick = hapticOnClick,
+            onClick = onClick,
+        ),
+        contentAlignment = Alignment.Center,
+    ) {
+        Box(
+            modifier = Modifier
+                .matchParentSize()
+                .jellySurfaceTransform(
+                    state = state,
+                    spec = spec,
+                    shape = shape,
+                    luminousOverlayColor = luminousOverlayColor,
+                    luminousRimColor = luminousRimColor,
+                )
+                .then(surfaceModifier),
+        )
+        Box(
+            modifier = Modifier
+                .jellyContentTransform(state = state, spec = spec)
+                .padding(contentPadding),
+            contentAlignment = Alignment.Center,
+            content = content,
+        )
+    }
+}

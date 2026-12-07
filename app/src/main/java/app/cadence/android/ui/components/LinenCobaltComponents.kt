@@ -111,6 +111,7 @@ import app.cadence.android.ui.theme.LinenUiFont
 import app.cadence.android.ui.theme.LocalLinenColors
 import app.cadence.android.ui.theme.rememberReducedMotion
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -1477,11 +1478,11 @@ data class LinenTabItem(
 )
 
 /**
- * 悬浮底部胶囊导航栏（支持 2~4 个任意 Tab，自带预渲染高斯阴影、拖拽跟手跨格与前缘领先弹性胶囊）。
- *
- * 性能约束：
- * - 浅色模式阴影使用 `remember` 预渲染 0.22x 离屏位图单次贴图，禁止每帧实时模糊；
- * - 背景采用高不透明度纯色（0.96/0.97），禁止叠加实时 Haze。
+ * 悬浮底部胶囊导航栏（支持 2~4 个任意 Tab，零重组液态玻璃跟手滑块）：
+ * - 支持直接点按任意 Tab 与全栏左右跟手滑动；
+ * - 滑出最左/最右边界时应用阻尼橡皮筋越界微移 + 水平拉伸，松手弹簧回弹；
+ * - 速度驱动果冻拉伸（scaleX 最高 ~1.18f，scaleY 微压 ~0.90f），停靠时由 [LinenMotion.TabLiquidSpring] 回正；
+ * - 全部动画态停留在 [Animatable]，仅在 `drawBehind` 阶段读取，保证 120Hz 零重组开销。
  */
 @Composable
 fun LinenFloatingTabBar(
@@ -1504,55 +1505,47 @@ fun LinenFloatingTabBar(
     val haptics = LocalLinenHaptics.current
     val reducedMotion = rememberReducedMotion()
     val density = LocalDensity.current
+    val scope = rememberCoroutineScope()
     val currentSelectedIndex by rememberUpdatedState(clampedSelected)
     val currentOnSelect by rememberUpdatedState(onSelect)
 
-    var previousIndex by remember { mutableIntStateOf(clampedSelected) }
-    var movingRight by remember { mutableStateOf(true) }
-    if (clampedSelected != previousIndex) {
-        movingRight = clampedSelected > previousIndex
-        previousIndex = clampedSelected
-    }
-
     var isDragging by remember { mutableStateOf(false) }
-    var dragProgress by remember { mutableFloatStateOf(clampedSelected.toFloat()) }
-    var dragMovingRight by remember { mutableStateOf(true) }
+    var dragVisualIndex by remember { mutableIntStateOf(clampedSelected) }
     var rowWidthPx by remember(effectiveBarWidth) {
         mutableFloatStateOf(with(density) { (effectiveBarWidth - 10.dp).toPx() })
     }
 
-    val targetPos = if (isDragging) dragProgress else clampedSelected.toFloat()
-    val activeMovingRight = if (isDragging) dragMovingRight else movingRight
-    val leadSpec = tween<Float>(
-        durationMillis = if (reducedMotion) 0 else LinenMotion.TAB_CAPSULE_LEAD_MS,
-        easing = LinenMotion.EmphasizedEasing,
-    )
-    val trailSpec = tween<Float>(
-        durationMillis = if (reducedMotion) 0 else LinenMotion.TAB_CAPSULE_MS,
-        easing = LinenMotion.EmphasizedEasing,
-    )
-    val effectiveLeadSpec = when {
-        reducedMotion -> tween<Float>(0)
-        isDragging -> tween<Float>(durationMillis = 28)
-        else -> leadSpec
-    }
-    val effectiveTrailSpec = when {
-        reducedMotion -> tween<Float>(0)
-        isDragging -> tween<Float>(durationMillis = 90)
-        else -> trailSpec
+    // 零重组液态滑块物理状态（仅在 drawBehind 阶段读取）
+    val capsulePos = remember { Animatable(clampedSelected.toFloat()) }
+    val overscrollNorm = remember { Animatable(0f) }
+    val dragBoost = remember { Animatable(0f) }
+    val velocityStretch = remember { Animatable(0f) }
+
+    // 点击切换或外部 Pager 切换时驱动液态飞跃拉伸与弹簧停靠
+    LaunchedEffect(clampedSelected, reducedMotion) {
+        if (isDragging) return@LaunchedEffect
+        dragVisualIndex = clampedSelected
+        val target = clampedSelected.toFloat()
+        val leapDist = abs(target - capsulePos.value)
+        if (reducedMotion || leapDist < 0.01f) {
+            capsulePos.snapTo(target)
+            overscrollNorm.snapTo(0f)
+            velocityStretch.snapTo(0f)
+        } else {
+            val impulse = (leapDist * 0.72f).coerceIn(0.42f, 1f)
+            launch {
+                velocityStretch.snapTo(impulse)
+                velocityStretch.animateTo(0f, LinenMotion.TabLiquidSpring)
+            }
+            capsulePos.animateTo(target, LinenMotion.TabLiquidSpring)
+        }
     }
 
-    val leftProgress by animateFloatAsState(
-        targetValue = targetPos,
-        animationSpec = if (activeMovingRight) effectiveTrailSpec else effectiveLeadSpec,
-        label = "tabPillLeft",
-    )
-    val rightProgress by animateFloatAsState(
-        targetValue = targetPos,
-        animationSpec = if (activeMovingRight) effectiveLeadSpec else effectiveTrailSpec,
-        label = "tabPillRight",
-    )
     val pillColor = colors.cobaltSoft
+    val capsuleGlowColor = colors.tabCapsuleGlow
+    val capsuleRimBrush = remember(colors.tabCapsuleRimTop, colors.tabCapsuleRimBottom) {
+        Brush.verticalGradient(listOf(colors.tabCapsuleRimTop, colors.tabCapsuleRimBottom))
+    }
 
     val pillShadowModifier = Modifier.dropShadow(
         shape = CircleShape,
@@ -1619,7 +1612,7 @@ fun LinenFloatingTabBar(
                     .then(pillShadowModifier)
                     .background(pillSurfaceBrush, CircleShape)
                     .border(0.8.dp, pillRimBrush, CircleShape)
-                    .pointerInput(density, haptics, tabCount) {
+                    .pointerInput(density, haptics, tabCount, reducedMotion) {
                         if (tabCount <= 1) return@pointerInput
                         val touchSlop = viewConfiguration.touchSlop
                         val gapPx = with(density) { 6.dp.toPx() }
@@ -1630,8 +1623,15 @@ fun LinenFloatingTabBar(
                             val tracker = VelocityTracker()
                             tracker.addPosition(down.uptimeMillis, down.position)
                             var dragStarted = false
-                            var activeProgress = currentSelectedIndex.toFloat()
+                            var rawProgress = currentSelectedIndex.toFloat()
                             var liveTargetIndex = currentSelectedIndex
+                            var resolvedTargetIndex = currentSelectedIndex
+
+                            if (!reducedMotion) {
+                                scope.launch(start = CoroutineStart.UNDISPATCHED) {
+                                    dragBoost.animateTo(0.6f, LinenMotion.JellyPressSpring)
+                                }
+                            }
 
                             try {
                                 while (true) {
@@ -1641,14 +1641,17 @@ fun LinenFloatingTabBar(
                                         tracker.addPosition(change.uptimeMillis, change.position)
                                         if (dragStarted) {
                                             val velocityX = tracker.calculateVelocity().x
+                                            val clampedPos = rawProgress.coerceIn(0f, maxIndex.toFloat())
                                             val finalIndex = when {
                                                 velocityX > quickFlingVelocityPx ->
-                                                    ceil(activeProgress).toInt().coerceIn(0, maxIndex)
+                                                    ceil(clampedPos).toInt().coerceIn(0, maxIndex)
                                                 velocityX < -quickFlingVelocityPx ->
-                                                    kotlin.math.floor(activeProgress).toInt().coerceIn(0, maxIndex)
+                                                    kotlin.math.floor(clampedPos).toInt().coerceIn(0, maxIndex)
                                                 else ->
-                                                    activeProgress.roundToInt().coerceIn(0, maxIndex)
+                                                    clampedPos.roundToInt().coerceIn(0, maxIndex)
                                             }
+                                            dragVisualIndex = finalIndex
+                                            resolvedTargetIndex = finalIndex
                                             if (finalIndex != currentSelectedIndex) {
                                                 haptics.tick()
                                                 currentOnSelect(finalIndex)
@@ -1664,12 +1667,16 @@ fun LinenFloatingTabBar(
                                         if (abs(totalDx) > touchSlop && abs(totalDx) > abs(totalDy)) {
                                             dragStarted = true
                                             isDragging = true
-                                            dragProgress = currentSelectedIndex.toFloat()
-                                            dragMovingRight = totalDx > 0f
-                                            activeProgress = dragProgress
+                                            rawProgress = currentSelectedIndex.toFloat()
                                             liveTargetIndex = currentSelectedIndex
+                                            dragVisualIndex = currentSelectedIndex
                                             change.consume()
                                             tracker.addPosition(change.uptimeMillis, change.position)
+                                            if (!reducedMotion) {
+                                                scope.launch(start = CoroutineStart.UNDISPATCHED) {
+                                                    dragBoost.animateTo(1f, LinenMotion.JellyPressSpring)
+                                                }
+                                            }
                                         } else if (abs(totalDy) > touchSlop) {
                                             break
                                         }
@@ -1680,22 +1687,35 @@ fun LinenFloatingTabBar(
                                         val slotStepPx = (
                                             (rowWidthPx - gapPx * (tabCount - 1)) / tabCount.toFloat() + gapPx
                                         ).coerceAtLeast(1f)
-                                        if (deltaX != 0f) {
-                                            dragMovingRight = deltaX > 0f
+                                        rawProgress += deltaX / slotStepPx
+
+                                        val clampedPos = rawProgress.coerceIn(0f, maxIndex.toFloat())
+                                        val edgeOver = when {
+                                            rawProgress < 0f -> -JellyPhysics.rubberBand(-rawProgress, 1f, 0.85f)
+                                            rawProgress > maxIndex -> JellyPhysics.rubberBand(rawProgress - maxIndex, 1f, 0.85f)
+                                            else -> 0f
                                         }
-                                        activeProgress = (activeProgress + deltaX / slotStepPx)
-                                            .coerceIn(0f, maxIndex.toFloat())
-                                        dragProgress = activeProgress
+                                        val instVelNorm = (abs(deltaX) / (slotStepPx * 0.22f)).coerceIn(0f, 1f)
+                                        val targetStretch = max(instVelNorm, abs(edgeOver) * 0.72f).coerceIn(0f, 1f)
+
+                                        scope.launch(start = CoroutineStart.UNDISPATCHED) {
+                                            capsulePos.snapTo(clampedPos)
+                                            overscrollNorm.snapTo(edgeOver)
+                                            val smoothed = velocityStretch.value * 0.55f + targetStretch * 0.45f
+                                            velocityStretch.snapTo(smoothed)
+                                        }
 
                                         val crossedIndex = when {
-                                            activeProgress >= liveTargetIndex + 0.55f ->
+                                            clampedPos >= liveTargetIndex + 0.52f ->
                                                 (liveTargetIndex + 1).coerceAtMost(maxIndex)
-                                            activeProgress <= liveTargetIndex - 0.55f ->
+                                            clampedPos <= liveTargetIndex - 0.52f ->
                                                 (liveTargetIndex - 1).coerceAtLeast(0)
                                             else -> liveTargetIndex
                                         }
                                         if (crossedIndex != liveTargetIndex) {
                                             liveTargetIndex = crossedIndex
+                                            resolvedTargetIndex = crossedIndex
+                                            dragVisualIndex = crossedIndex
                                             if (crossedIndex != currentSelectedIndex) {
                                                 haptics.tick()
                                                 currentOnSelect(crossedIndex)
@@ -1704,7 +1724,23 @@ fun LinenFloatingTabBar(
                                     }
                                 }
                             } finally {
+                                val wasDragging = dragStarted
                                 isDragging = false
+                                scope.launch {
+                                    overscrollNorm.animateTo(0f, LinenMotion.TabLiquidSpring)
+                                }
+                                scope.launch {
+                                    velocityStretch.animateTo(0f, LinenMotion.TabLiquidSpring)
+                                }
+                                scope.launch {
+                                    dragBoost.animateTo(0f, LinenMotion.TabLiquidSpring)
+                                }
+                                if (wasDragging) {
+                                    val settleTarget = resolvedTargetIndex.toFloat()
+                                    scope.launch {
+                                        capsulePos.animateTo(settleTarget, LinenMotion.TabLiquidSpring)
+                                    }
+                                }
                             }
                         }
                     }
@@ -1724,32 +1760,73 @@ fun LinenFloatingTabBar(
                                 } else {
                                     null
                                 }
-                                val minEdge = liveSwipe ?: min(leftProgress, rightProgress)
-                                val maxEdge = liveSwipe ?: max(leftProgress, rightProgress)
-                                val spread = (maxEdge - minEdge).coerceIn(0f, maxIndex.toFloat())
-                                val stretchFactor = (spread / 0.35f).coerceIn(0f, 1f)
-                                val pillHeight = size.height * (1f - 0.15f * stretchFactor)
-                                val pillTop = (size.height - pillHeight) / 2f
-                                val pillLeft = minEdge * slotStep
-                                val pillRight = maxEdge * slotStep + slotWidth
-                                val radius = pillHeight / 2f
+                                val pos = liveSwipe ?: capsulePos.value
+                                val over = if (liveSwipe != null) 0f else overscrollNorm.value
+                                val boost = if (liveSwipe != null) 0f else dragBoost.value.coerceIn(0f, 1.3f)
 
+                                // 结合滑动速度与页面跟手差值计算液态果冻拉伸（scaleX 最高 1.18f，scaleY 最低 0.90f）
+                                val swipeDeltaStretch = if (liveSwipe != null) {
+                                    val frac = abs(liveSwipe - liveSwipe.roundToInt()) * 2f
+                                    frac.coerceIn(0f, 1f) * 0.65f
+                                } else {
+                                    val distGap = abs(clampedSelected.toFloat() - pos).coerceIn(0f, 1f) * 0.55f
+                                    max(velocityStretch.value, distGap).coerceIn(0f, 1f)
+                                }
+                                val (velScaleX, velScaleY) = JellyPhysics.computeTabVelocityStretch(
+                                    velocityNormalized = swipeDeltaStretch,
+                                    maxStretchX = 0.18f,
+                                    maxCompressY = 0.10f,
+                                )
+                                val dragSwell = 1f + 0.05f * boost
+                                val edgeStretchX = 1f + abs(over) * 0.08f
+                                val finalScaleX = (velScaleX * dragSwell * edgeStretchX).coerceAtMost(1.24f)
+                                val finalScaleY = (velScaleY * dragSwell).coerceIn(0.86f, 1.08f)
+
+                                val pillW = (slotWidth * finalScaleX).coerceAtLeast(size.height)
+                                val pillH = (size.height * finalScaleY).coerceAtMost(size.height * 1.06f)
+                                val overscrollPx = over * 9.dp.toPx()
+                                val centerX = pos * slotStep + slotWidth / 2f + overscrollPx
+                                val pillLeft = centerX - pillW / 2f
+                                val pillTop = (size.height - pillH) / 2f
+                                val radius = pillH / 2f
+
+                                // 1. 液态玻璃基础半透明钴蓝底
                                 drawRoundRect(
                                     color = pillColor,
                                     topLeft = Offset(pillLeft, pillTop),
-                                    size = Size((pillRight - pillLeft).coerceAtLeast(pillHeight), pillHeight),
+                                    size = Size(pillW, pillH),
                                     cornerRadius = CornerRadius(radius, radius),
+                                )
+                                // 2. 拖拽/按压期间叠加柔和透亮高光
+                                val glowAlpha = boost.coerceIn(0f, 1f)
+                                if (glowAlpha > 0.005f) {
+                                    drawRoundRect(
+                                        color = capsuleGlowColor.copy(alpha = capsuleGlowColor.alpha * glowAlpha),
+                                        topLeft = Offset(pillLeft, pillTop),
+                                        size = Size(pillW, pillH),
+                                        cornerRadius = CornerRadius(radius, radius),
+                                    )
+                                }
+                                // 3. 顶部受光液态玻璃内描边
+                                val rimStroke = 0.8.dp.toPx()
+                                val halfRim = rimStroke / 2f
+                                drawRoundRect(
+                                    brush = capsuleRimBrush,
+                                    topLeft = Offset(pillLeft + halfRim, pillTop + halfRim),
+                                    size = Size((pillW - rimStroke).coerceAtLeast(0f), (pillH - rimStroke).coerceAtLeast(0f)),
+                                    cornerRadius = CornerRadius(
+                                        (radius - halfRim).coerceAtLeast(0f),
+                                        (radius - halfRim).coerceAtLeast(0f),
+                                    ),
+                                    style = Stroke(width = rimStroke),
+                                    alpha = (0.55f + 0.45f * glowAlpha).coerceIn(0f, 1f),
                                 )
                             }
                         },
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    val visualSelectedIndex = if (isDragging) {
-                        dragProgress.roundToInt().coerceIn(0, maxIndex)
-                    } else {
-                        clampedSelected
-                    }
+                    val visualSelectedIndex = if (isDragging) dragVisualIndex else clampedSelected
                     items.forEachIndexed { index, item ->
                         val selected = index == visualSelectedIndex
                         val tabInteraction = remember { MutableInteractionSource() }
@@ -1831,8 +1908,8 @@ fun LinenFloatingTabBar(
 }
 
 /**
- * 顶栏统一圆形图标按钮（柔和微渐变 + 0.8dp 顶部受光高光描边 + 弥散柔影 + 按压弹性压暗）：
- * 所有颜色与投影透明度均来自主题令牌，深浅色模式无硬编码白边。
+ * 顶栏统一圆形图标按钮（360° 10dp 自由磁吸 + 14% 严格面积守恒果冻形变 + 0.8dp 顶部受光高光描边）：
+ * 背景层与前景矢量图标完全解耦，拖拽形变时图标保持锐利无畸变。
  */
 @Composable
 fun LinenTopBarIconButton(
@@ -1843,50 +1920,51 @@ fun LinenTopBarIconButton(
     isAccent: Boolean = false,
 ) {
     val colors = LocalLinenColors.current
-    val haptics = LocalLinenHaptics.current
-    val interaction = remember { MutableInteractionSource() }
     val bgBrush = if (isAccent) {
         Brush.verticalGradient(listOf(colors.tonalAccentTop, colors.tonalAccentBottom))
     } else {
         Brush.verticalGradient(listOf(colors.floatingSurfaceTop, colors.floatingSurfaceBottom))
     }
     val rimBrush = if (isAccent) {
-        Brush.verticalGradient(listOf(colors.tonalAccentBorder, colors.tonalAccentBorder.copy(alpha = colors.tonalAccentBorder.alpha * 0.55f)))
+        Brush.verticalGradient(
+            listOf(
+                colors.tonalAccentBorder,
+                colors.tonalAccentBorder.copy(alpha = colors.tonalAccentBorder.alpha * 0.55f),
+            ),
+        )
     } else {
         Brush.verticalGradient(listOf(colors.floatingRimTop, colors.floatingRimBottom))
     }
     val fg = if (isAccent) colors.cobalt else colors.ink
 
-    Box(
-        modifier = modifier
-            .size(36.dp)
-            .linenPressScale(interaction, pressedScale = 0.96f)
-            .dropShadow(
-                shape = CircleShape,
-                shadow = Shadow(
-                    radius = 12.dp,
-                    color = if (isAccent) colors.primaryGlowColor else colors.floatingShadowColor,
-                    offset = DpOffset(0.dp, 3.dp),
-                    alpha = if (isAccent) {
-                        if (colors.isDark) 0.18f else 0.12f
-                    } else {
-                        colors.floatingShadowAlpha * 0.72f
-                    },
-                ),
-            )
-            .clip(CircleShape)
-            .background(bgBrush)
-            .border(0.8.dp, rimBrush, CircleShape)
-            .linenPressDim(interaction)
-            .clickable(
-                interactionSource = interaction,
-                indication = null,
-                role = Role.Button,
-            ) {
-                haptics.click()
-                onClick()
-            },
-        contentAlignment = Alignment.Center,
+    val surfaceModifier = Modifier
+        .dropShadow(
+            shape = CircleShape,
+            shadow = Shadow(
+                radius = 12.dp,
+                color = if (isAccent) colors.primaryGlowColor else colors.floatingShadowColor,
+                offset = DpOffset(0.dp, 3.dp),
+                alpha = if (isAccent) {
+                    if (colors.isDark) 0.18f else 0.12f
+                } else {
+                    colors.floatingShadowAlpha * 0.72f
+                },
+            ),
+        )
+        .clip(CircleShape)
+        .background(bgBrush)
+        .border(0.8.dp, rimBrush, CircleShape)
+
+    JellyInteractive(
+        spec = JellyTouchSpec.Circular,
+        shape = CircleShape,
+        luminousOverlayColor = colors.surfaceLuminousOverlay,
+        luminousRimColor = colors.surfaceLuminousRim,
+        onClick = onClick,
+        modifier = modifier.size(36.dp),
+        surfaceModifier = surfaceModifier,
+        hapticOnPress = true,
+        hapticOnClick = true,
     ) {
         Icon(
             imageVector = icon,

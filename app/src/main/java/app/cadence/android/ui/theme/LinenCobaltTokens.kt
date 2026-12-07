@@ -98,6 +98,13 @@ data class LinenCobaltColors(
     val switchThumbShadowAlpha: Float,
     val pressOverlayColor: Color,
     val pressOverlayAlpha: Float,
+    // 液态果冻按压光学提亮 & 悬浮底栏液态玻璃高光令牌
+    val primaryLuminousOverlay: Color,
+    val surfaceLuminousOverlay: Color,
+    val surfaceLuminousRim: Color,
+    val tabCapsuleRimTop: Color,
+    val tabCapsuleRimBottom: Color,
+    val tabCapsuleGlow: Color,
 )
 
 val LightLinenCobaltColors = LinenCobaltColors(
@@ -148,6 +155,12 @@ val LightLinenCobaltColors = LinenCobaltColors(
     switchThumbShadowAlpha = 0.16f,
     pressOverlayColor = Color(0xFF0F1115),
     pressOverlayAlpha = 0.08f,
+    primaryLuminousOverlay = Color(0x429EF4FF),
+    surfaceLuminousOverlay = Color(0x52FFFFFF),
+    surfaceLuminousRim = Color(0x99FFFFFF),
+    tabCapsuleRimTop = Color(0x8CFFFFFF),
+    tabCapsuleRimBottom = Color(0x2E3B5BFD),
+    tabCapsuleGlow = Color(0x243B5BFD),
 )
 
 val DarkLinenCobaltColors = LinenCobaltColors(
@@ -198,6 +211,12 @@ val DarkLinenCobaltColors = LinenCobaltColors(
     switchThumbShadowAlpha = 0.36f,
     pressOverlayColor = Color(0xFF000000),
     pressOverlayAlpha = 0.16f,
+    primaryLuminousOverlay = Color(0x3686E8FF),
+    surfaceLuminousOverlay = Color(0x1EFFFFFF),
+    surfaceLuminousRim = Color(0x47FFFFFF),
+    tabCapsuleRimTop = Color(0x38FFFFFF),
+    tabCapsuleRimBottom = Color(0x288BA2FF),
+    tabCapsuleGlow = Color(0x348BA2FF),
 )
 
 object LinenCobaltTypography {
