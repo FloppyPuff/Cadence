@@ -1,0 +1,686 @@
+package app.cadence.android.ui.schedule
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.ChevronLeft
+import androidx.compose.material.icons.rounded.ChevronRight
+import androidx.compose.material.icons.rounded.EventAvailable
+import androidx.compose.material.icons.rounded.LocationOn
+import androidx.compose.material.icons.rounded.Person
+import androidx.compose.material.icons.rounded.Weekend
+import androidx.compose.material3.Icon
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import app.cadence.android.data.local.db.entity.CourseWithNodes
+import app.cadence.android.data.local.db.entity.ScheduleSwapEntity
+import app.cadence.android.data.local.db.entity.ScheduleTableEntity
+import app.cadence.android.data.local.db.entity.TimeSlotEntity
+import app.cadence.android.domain.model.CourseConflictGroup
+import app.cadence.android.domain.model.DayCourseItem
+import app.cadence.android.domain.usecase.GetDayCoursesUseCase
+import app.cadence.android.domain.util.WeekRangeFormatter
+import app.cadence.android.ui.components.LinenCollapsingTopBar
+import app.cadence.android.ui.components.LinenGroupedCard
+import app.cadence.android.ui.components.LinenPill
+import app.cadence.android.ui.components.LinenPillTone
+import app.cadence.android.ui.components.LinenPrimaryButton
+import app.cadence.android.ui.components.LinenRuledSectionHead
+import app.cadence.android.ui.components.LinenStatusBadge
+import app.cadence.android.ui.components.linenEdgeArrivalHaptics
+import app.cadence.android.ui.components.linenPressScale
+import app.cadence.android.ui.haptics.LocalLinenHaptics
+import app.cadence.android.ui.theme.DisplayFontFamily
+import app.cadence.android.ui.theme.LinenCobaltRadius
+import app.cadence.android.ui.theme.LinenCobaltSpacing
+import app.cadence.android.ui.theme.LinenCobaltTypography
+import app.cadence.android.ui.theme.LinenCoursePalette
+import app.cadence.android.ui.theme.LinenUiFont
+import app.cadence.android.ui.theme.LocalLinenColors
+import kotlinx.coroutines.delay
+import java.time.DayOfWeek
+import java.time.Duration
+import java.time.LocalDate
+import java.time.LocalTime
+import java.time.format.DateTimeFormatter
+import java.time.temporal.TemporalAdjusters
+import java.util.Locale
+
+@Composable
+fun TodayScheduleScreen(
+    schedule: ScheduleTableEntity?,
+    timeSlots: List<TimeSlotEntity>,
+    courses: List<CourseWithNodes>,
+    swaps: List<ScheduleSwapEntity>,
+    getDayCourses: GetDayCoursesUseCase,
+    onAddCourse: (prefillDayOfWeek: Int?, prefillStartNode: Int?) -> Unit,
+    onOpenCourseDetail: (CourseConflictGroup) -> Unit,
+) {
+    val colors = LocalLinenColors.current
+    val haptics = LocalLinenHaptics.current
+    val scrollState = rememberScrollState()
+    val today = remember { LocalDate.now() }
+    var selectedDateIso by rememberSaveable { mutableStateOf(today.toString()) }
+    val selectedDate = remember(selectedDateIso) {
+        runCatching { LocalDate.parse(selectedDateIso) }.getOrDefault(today)
+    }
+
+    // 每 30 秒刷新一次当前时钟，用于「正在上课」与倒计时指示器
+    var nowTime by remember { mutableStateOf(LocalTime.now()) }
+    LaunchedEffect(Unit) {
+        while (true) {
+            delay(30_000L)
+            nowTime = LocalTime.now()
+        }
+    }
+
+    val dayResult = remember(schedule, courses, swaps, selectedDate) {
+        schedule?.let { s ->
+            getDayCourses(
+                schedule = s,
+                coursesWithNodes = courses,
+                swaps = swaps,
+                targetDate = selectedDate,
+                includeNonCurrentWeek = false,
+            )
+        }
+    }
+    val slotMap = remember(timeSlots) { timeSlots.associateBy { it.nodeIndex } }
+
+    val dateFormatter = remember { DateTimeFormatter.ofPattern("M月d日 EEEE", Locale.CHINA) }
+    val selectedDateLabel = remember(selectedDate) { selectedDate.format(dateFormatter) }
+    val weekStartMonday = remember(selectedDate) {
+        selectedDate.with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY))
+    }
+    val weekDates = remember(weekStartMonday) { (0L..6L).map { weekStartMonday.plusDays(it) } }
+    val isViewingToday = selectedDate == today
+
+    val weekPillText = when {
+        dayResult == null -> null
+        dayResult.weekNumber <= 0 -> "未开学"
+        schedule != null && dayResult.weekNumber > schedule.totalWeeks -> "已结课"
+        else -> "第 ${dayResult.weekNumber} 周"
+    }
+
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(colors.paper),
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .linenEdgeArrivalHaptics(scrollState)
+                .verticalScroll(scrollState)
+                .statusBarsPadding()
+                .padding(top = 68.dp, start = LinenCobaltSpacing.margin, end = LinenCobaltSpacing.margin),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            Column(modifier = Modifier.widthIn(max = 560.dp).fillMaxWidth()) {
+                // 顶部日期副标题 + 回到今天胶囊
+                LinenRuledSectionHead(
+                    title = selectedDateLabel,
+                    countText = weekPillText,
+                    urgentPill = isViewingToday,
+                    trailingContent = if (!isViewingToday) {
+                        {
+                            LinenPill(
+                                text = "回到今天",
+                                tone = LinenPillTone.COBALT,
+                                onClick = {
+                                    haptics.click()
+                                    selectedDateIso = today.toString()
+                                },
+                            )
+                        }
+                    } else {
+                        null
+                    },
+                )
+
+                // 横向 7 日日期切换条
+                LinenGroupedCard {
+                    Column(modifier = Modifier.padding(horizontal = 10.dp, vertical = 12.dp)) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            DateStripNavButton(
+                                icon = Icons.Rounded.ChevronLeft,
+                                contentDescription = "上一周",
+                                onClick = {
+                                    haptics.tick()
+                                    selectedDateIso = selectedDate.minusWeeks(1).toString()
+                                },
+                            )
+                            Row(
+                                modifier = Modifier.weight(1f),
+                                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                            ) {
+                                weekDates.forEach { date ->
+                                    val isSelected = date == selectedDate
+                                    val isTodayCell = date == today
+                                    val interaction = remember { MutableInteractionSource() }
+                                    val bg = when {
+                                        isSelected -> colors.cobaltFill
+                                        isTodayCell -> colors.cobaltSoft
+                                        else -> colors.card
+                                    }
+                                    val dayLabelColor = when {
+                                        isSelected -> colors.onCobalt.copy(alpha = 0.85f)
+                                        isTodayCell -> colors.cobalt
+                                        else -> colors.secondary
+                                    }
+                                    val numColor = when {
+                                        isSelected -> colors.onCobalt
+                                        isTodayCell -> colors.cobalt
+                                        else -> colors.ink
+                                    }
+
+                                    Column(
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .linenPressScale(interaction, pressedScale = 0.92f)
+                                            .background(bg, RoundedCornerShape(11.dp))
+                                            .clickable(
+                                                interactionSource = interaction,
+                                                indication = null,
+                                                role = Role.RadioButton,
+                                            ) {
+                                                if (!isSelected) {
+                                                    haptics.tick()
+                                                    selectedDateIso = date.toString()
+                                                }
+                                            }
+                                            .padding(vertical = 7.dp),
+                                        horizontalAlignment = Alignment.CenterHorizontally,
+                                    ) {
+                                        Text(
+                                            text = WeekRangeFormatter.dayOfWeekShortLabel(date.dayOfWeek.value),
+                                            color = dayLabelColor,
+                                            fontFamily = LinenUiFont,
+                                            fontSize = 11.sp,
+                                            fontWeight = FontWeight.Medium,
+                                            maxLines = 1,
+                                        )
+                                        Spacer(Modifier.height(3.dp))
+                                        Text(
+                                            text = date.dayOfMonth.toString(),
+                                            color = numColor,
+                                            fontFamily = DisplayFontFamily,
+                                            fontSize = 13.5.sp,
+                                            fontWeight = if (isSelected || isTodayCell) FontWeight.Bold else FontWeight.Medium,
+                                            style = LinenCobaltTypography.countPill,
+                                            maxLines = 1,
+                                        )
+                                    }
+                                }
+                            }
+                            DateStripNavButton(
+                                icon = Icons.Rounded.ChevronRight,
+                                contentDescription = "下一周",
+                                onClick = {
+                                    haptics.tick()
+                                    selectedDateIso = selectedDate.plusWeeks(1).toString()
+                                },
+                            )
+                        }
+                    }
+                }
+
+                Spacer(Modifier.height(18.dp))
+
+                // 调休替换横幅
+                val replacedFrom = dayResult?.replacedFromDate
+                if (replacedFrom != null) {
+                    val replacedText = buildString {
+                        append("调休安排 · 按 ")
+                        append("${replacedFrom.monthValue}月${replacedFrom.dayOfMonth}日(")
+                        append(WeekRangeFormatter.dayOfWeekFullLabel(replacedFrom.dayOfWeek.value))
+                        append(") 课表上课")
+                        dayResult.swapReason?.let { append(" · $it") }
+                    }
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .background(colors.cobaltSoft, LinenCobaltRadius.FieldShape)
+                            .padding(horizontal = 14.dp, vertical = 10.dp),
+                    ) {
+                        Text(
+                            text = replacedText,
+                            color = colors.cobalt,
+                            style = LinenCobaltTypography.rowSub.copy(fontWeight = FontWeight.Medium),
+                        )
+                    }
+                    Spacer(Modifier.height(14.dp))
+                }
+
+                // 课程日程流
+                when {
+                    dayResult == null -> Unit
+
+                    dayResult.isDayOff -> {
+                        LinenGroupedCard {
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 20.dp, vertical = 28.dp),
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(44.dp)
+                                        .background(colors.cobaltSoft, CircleShape),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Weekend,
+                                        contentDescription = null,
+                                        tint = colors.cobalt,
+                                        modifier = Modifier.size(22.dp),
+                                    )
+                                }
+                                Spacer(Modifier.height(12.dp))
+                                Text(
+                                    text = "今日放假休息",
+                                    color = colors.ink,
+                                    style = LinenCobaltTypography.cardTitle,
+                                )
+                                dayResult.swapReason?.let { reason ->
+                                    Spacer(Modifier.height(4.dp))
+                                    Text(
+                                        text = reason,
+                                        color = colors.secondary,
+                                        style = LinenCobaltTypography.body,
+                                    )
+                                }
+                            }
+                        }
+                    }
+
+                    dayResult.courses.isEmpty() -> {
+                        LinenGroupedCard {
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 20.dp, vertical = 28.dp),
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(44.dp)
+                                        .background(colors.well, CircleShape),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.EventAvailable,
+                                        contentDescription = null,
+                                        tint = colors.secondary,
+                                        modifier = Modifier.size(22.dp),
+                                    )
+                                }
+                                Spacer(Modifier.height(12.dp))
+                                Text(
+                                    text = if (isViewingToday) "今天没有课程安排" else "当天暂无课程",
+                                    color = colors.ink,
+                                    style = LinenCobaltTypography.cardTitle,
+                                )
+                                Spacer(Modifier.height(4.dp))
+                                Text(
+                                    text = "可以趁空闲整理笔记，或手动添加课程时段。",
+                                    color = colors.secondary,
+                                    style = LinenCobaltTypography.rowSub,
+                                )
+                                Spacer(Modifier.height(16.dp))
+                                LinenPrimaryButton(
+                                    text = "添加课程",
+                                    onClick = {
+                                        haptics.click()
+                                        onAddCourse(selectedDate.dayOfWeek.value, 1)
+                                    },
+                                )
+                            }
+                        }
+                    }
+
+                    else -> {
+                        val sortedCourses = remember(dayResult.courses) {
+                            dayResult.courses.sortedWith(
+                                compareBy<DayCourseItem> { it.startNode }.thenBy { it.node.id },
+                            )
+                        }
+                        LinenRuledSectionHead(
+                            title = "课程时间轴",
+                            countText = "${sortedCourses.size} 节时段",
+                            trailingContent = {
+                                Box(
+                                    modifier = Modifier
+                                        .size(28.dp)
+                                        .background(colors.cobaltSoft, CircleShape)
+                                        .clickable(role = Role.Button) {
+                                            haptics.click()
+                                            onAddCourse(selectedDate.dayOfWeek.value, null)
+                                        },
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Add,
+                                        contentDescription = "添加课程",
+                                        tint = colors.cobalt,
+                                        modifier = Modifier.size(16.dp),
+                                    )
+                                }
+                            },
+                        )
+
+                        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                            var highlightedNext = false
+                            sortedCourses.forEach { item ->
+                                val startClock = slotMap[item.startNode]?.startTime
+                                val endClock = slotMap[item.endNode]?.endTime
+                                val status = if (isViewingToday) {
+                                    computeLiveCourseStatus(
+                                        startClock = startClock,
+                                        endClock = endClock,
+                                        now = nowTime,
+                                        allowUpcomingBadge = !highlightedNext,
+                                    ).also { st ->
+                                        if (st is LiveCourseStatus.Upcoming) highlightedNext = true
+                                    }
+                                } else {
+                                    LiveCourseStatus.None
+                                }
+
+                                DayTimelineCard(
+                                    item = item,
+                                    startClock = startClock,
+                                    endClock = endClock,
+                                    liveStatus = status,
+                                    onClick = {
+                                        haptics.click()
+                                        onOpenCourseDetail(
+                                            CourseConflictGroup(
+                                                primary = item,
+                                                allItems = listOf(item),
+                                                spanStartNode = item.startNode,
+                                                spanEndNode = item.endNode,
+                                            ),
+                                        )
+                                    },
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            Spacer(Modifier.navigationBarsPadding().height(108.dp))
+        }
+
+        LinenCollapsingTopBar(
+            title = "今日",
+            scrollState = scrollState,
+        )
+    }
+}
+
+private sealed interface LiveCourseStatus {
+    data object None : LiveCourseStatus
+    data object Finished : LiveCourseStatus
+    data class Ongoing(val remainingMinutes: Long) : LiveCourseStatus
+    data class Upcoming(val minutesUntilStart: Long) : LiveCourseStatus
+}
+
+private fun computeLiveCourseStatus(
+    startClock: String?,
+    endClock: String?,
+    now: LocalTime,
+    allowUpcomingBadge: Boolean,
+): LiveCourseStatus {
+    val start = startClock?.let { runCatching { LocalTime.parse(it) }.getOrNull() } ?: return LiveCourseStatus.None
+    val end = endClock?.let { runCatching { LocalTime.parse(it) }.getOrNull() } ?: return LiveCourseStatus.None
+    return when {
+        !now.isBefore(start) && !now.isAfter(end) -> {
+            val remaining = Duration.between(now, end).toMinutes().coerceAtLeast(1L)
+            LiveCourseStatus.Ongoing(remaining)
+        }
+        now.isAfter(end) -> LiveCourseStatus.Finished
+        allowUpcomingBadge -> {
+            val until = Duration.between(now, start).toMinutes().coerceAtLeast(1L)
+            LiveCourseStatus.Upcoming(until)
+        }
+        else -> LiveCourseStatus.None
+    }
+}
+
+@Composable
+private fun DayTimelineCard(
+    item: DayCourseItem,
+    startClock: String?,
+    endClock: String?,
+    liveStatus: LiveCourseStatus,
+    onClick: () -> Unit,
+) {
+    val colors = LocalLinenColors.current
+    val interaction = remember { MutableInteractionSource() }
+    val cardStyle = LinenCoursePalette.resolveCardStyle(item.course.colorHex, colors.isDark)
+    val isFinished = liveStatus is LiveCourseStatus.Finished
+    val nodeText = if (item.startNode == item.endNode) {
+        "第${item.startNode}节"
+    } else {
+        "${item.startNode}-${item.endNode}节"
+    }
+
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .linenPressScale(interaction, pressedScale = 0.98f)
+            .background(colors.card, LinenCobaltRadius.CardShape)
+            .border(
+                width = if (colors.isDark) 1.dp else 0.75.dp,
+                color = if (liveStatus is LiveCourseStatus.Ongoing) colors.success.copy(alpha = 0.45f) else colors.hairline,
+                shape = LinenCobaltRadius.CardShape,
+            )
+            .drawBehind {
+                val barW = 3.dp.toPx()
+                val left = 6.dp.toPx()
+                val vInset = 12.dp.toPx()
+                val barH = (size.height - vInset * 2f).coerceAtLeast(16.dp.toPx())
+                drawRoundRect(
+                    color = if (isFinished) colors.tertiary.copy(alpha = 0.45f) else cardStyle.accentBar,
+                    topLeft = Offset(left, (size.height - barH) / 2f),
+                    size = Size(barW, barH),
+                    cornerRadius = CornerRadius(barW / 2f, barW / 2f),
+                )
+            }
+            .clickable(
+                interactionSource = interaction,
+                indication = null,
+                role = Role.Button,
+                onClick = onClick,
+            )
+            .padding(start = 18.dp, end = 16.dp, top = 14.dp, bottom = 14.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        // 左侧时间列
+        Column(
+            modifier = Modifier.width(56.dp),
+            horizontalAlignment = Alignment.Start,
+        ) {
+            Text(
+                text = startClock ?: "--:--",
+                color = if (isFinished) colors.tertiary else colors.ink,
+                fontFamily = DisplayFontFamily,
+                fontSize = 14.5.sp,
+                fontWeight = FontWeight.Bold,
+                style = LinenCobaltTypography.countPill,
+                maxLines = 1,
+            )
+            Spacer(Modifier.height(2.dp))
+            Text(
+                text = endClock ?: "--:--",
+                color = colors.tertiary,
+                fontFamily = DisplayFontFamily,
+                fontSize = 12.sp,
+                style = LinenCobaltTypography.monoSmall,
+                maxLines = 1,
+            )
+            Spacer(Modifier.height(4.dp))
+            Text(
+                text = nodeText,
+                color = colors.secondary,
+                fontFamily = DisplayFontFamily,
+                fontSize = 11.sp,
+                style = LinenCobaltTypography.monoSmall,
+                maxLines = 1,
+            )
+        }
+
+        Spacer(Modifier.width(12.dp))
+
+        // 右侧课程内容
+        Column(modifier = Modifier.weight(1f)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = item.course.name,
+                    color = if (isFinished) colors.secondary else colors.ink,
+                    style = LinenCobaltTypography.cardTitle,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f),
+                )
+                when (liveStatus) {
+                    is LiveCourseStatus.Ongoing -> {
+                        Spacer(Modifier.width(8.dp))
+                        LinenStatusBadge(
+                            text = "上课中 · 剩${liveStatus.remainingMinutes}分",
+                            isSuccess = true,
+                        )
+                    }
+                    is LiveCourseStatus.Upcoming -> {
+                        Spacer(Modifier.width(8.dp))
+                        val mins = liveStatus.minutesUntilStart
+                        val countdown = if (mins >= 60) {
+                            "${mins / 60}小时${mins % 60}分后"
+                        } else {
+                            "${mins}分钟后"
+                        }
+                        LinenPill(text = countdown, tone = LinenPillTone.COBALT)
+                    }
+                    is LiveCourseStatus.Finished -> {
+                        Spacer(Modifier.width(8.dp))
+                        LinenPill(text = "已结束", tone = LinenPillTone.NEUTRAL)
+                    }
+                    LiveCourseStatus.None -> Unit
+                }
+            }
+
+            Spacer(Modifier.height(6.dp))
+
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                if (item.node.room.isNotBlank()) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(
+                            imageVector = Icons.Rounded.LocationOn,
+                            contentDescription = null,
+                            tint = colors.secondary,
+                            modifier = Modifier.size(14.dp),
+                        )
+                        Spacer(Modifier.width(3.dp))
+                        Text(
+                            text = item.node.room,
+                            color = colors.secondary,
+                            style = LinenCobaltTypography.rowSub,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                }
+                if (item.node.teacher.isNotBlank()) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(
+                            imageVector = Icons.Rounded.Person,
+                            contentDescription = null,
+                            tint = colors.secondary,
+                            modifier = Modifier.size(14.dp),
+                        )
+                        Spacer(Modifier.width(3.dp))
+                        Text(
+                            text = item.node.teacher,
+                            color = colors.secondary,
+                            style = LinenCobaltTypography.rowSub,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun DateStripNavButton(
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    contentDescription: String,
+    onClick: () -> Unit,
+) {
+    val colors = LocalLinenColors.current
+    Box(
+        modifier = Modifier
+            .size(30.dp)
+            .clickable(role = Role.Button, onClick = onClick),
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = contentDescription,
+            tint = colors.secondary,
+            modifier = Modifier.size(20.dp),
+        )
+    }
+}

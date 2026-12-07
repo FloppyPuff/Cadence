@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Cadence</string>
+    <string name="widget_focus_label">Cadence · 下一节聚焦 (2×2)</string>
+    <string name="widget_focus_desc">实时显示进行中课程进度或下一节开课倒计时</string>
+    <string name="widget_today_label">Cadence · 今日日程列表 (4×2)</string>
+    <string name="widget_today_desc">展示当日课程时间轴，支持桌面原地切换今日/明日</string>
+    <string name="widget_dual_label">Cadence · 今明双列卡 (4×2)</string>
+    <string name="widget_dual_desc">左右双列同屏预览今天与明天的课程安排</string>
+    <string name="widget_week_label">Cadence · 整周课表网格 (4×4)</string>
+    <string name="widget_week_desc">桌面整周课表总览，高亮当天并显示冲突角标</string>
+</resources>

@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Minimalist Linen Cobalt 2x2 timetable grid within central 66dp safe zone (21..87) -->
+    <path
+        android:fillColor="#3B5BFD"
+        android:pathData="M33,31 L51,31 C53.2,31 55,32.8 55,35 L55,57 C55,59.2 53.2,61 51,61 L33,61 C30.8,61 29,59.2 29,57 L29,35 C29,32.8 30.8,31 33,31 Z" />
+    <path
+        android:fillColor="#8BA2FF"
+        android:pathData="M61,31 L75,31 C77.2,31 79,32.8 79,35 L79,45 C79,47.2 77.2,49 75,49 L61,49 C58.8,49 57,47.2 57,45 L57,35 C57,32.8 58.8,31 61,31 Z" />
+    <path
+        android:fillColor="#3B5BFD"
+        android:fillAlpha="0.30"
+        android:pathData="M33,65 L51,65 C53.2,65 55,66.8 55,69 L55,73 C55,75.2 53.2,77 51,77 L33,77 C30.8,77 29,75.2 29,73 L29,69 C29,66.8 30.8,65 33,65 Z" />
+    <path
+        android:fillColor="#3B5BFD"
+        android:pathData="M61,53 L75,53 C77.2,53 79,54.8 79,57 L79,73 C79,75.2 77.2,77 75,77 L61,77 C58.8,77 57,75.2 57,73 L57,57 C57,54.8 58.8,53 61,53 Z" />
+</vector>

@@ -1,0 +1,630 @@
+package app.cadence.android.widget.config
+
+import android.app.Activity
+import android.appwidget.AppWidgetManager
+import android.content.Intent
+import android.os.Bundle
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.VisibilityOff
+import androidx.compose.material.icons.rounded.Weekend
+import androidx.compose.material3.Icon
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.glance.appwidget.GlanceAppWidgetManager
+import androidx.glance.appwidget.state.getAppWidgetState
+import androidx.glance.appwidget.state.updateAppWidgetState
+import androidx.glance.state.PreferencesGlanceStateDefinition
+import app.cadence.android.data.local.db.ScheduleDatabase
+import app.cadence.android.data.local.db.entity.ScheduleTableEntity
+import app.cadence.android.data.local.prefs.UserPreferencesDataStore
+import app.cadence.android.ui.components.LinenFormCaption
+import app.cadence.android.ui.components.LinenGroupedCard
+import app.cadence.android.ui.components.LinenInsetDivider
+import app.cadence.android.ui.components.LinenTopBarIconButton
+import app.cadence.android.ui.components.LinenPill
+import app.cadence.android.ui.components.LinenPillTone
+import app.cadence.android.ui.components.LinenRuledSectionHead
+import app.cadence.android.ui.components.LinenSegmentedPillRow
+import app.cadence.android.ui.components.LinenSliderRow
+import app.cadence.android.ui.components.LinenSwitchRow
+import app.cadence.android.ui.components.linenEdgeArrivalHaptics
+import app.cadence.android.ui.components.linenPressScale
+import app.cadence.android.ui.haptics.LocalLinenHaptics
+import app.cadence.android.ui.theme.DisplayFontFamily
+import app.cadence.android.ui.theme.LinenCobaltRadius
+import app.cadence.android.ui.theme.LinenCobaltSpacing
+import app.cadence.android.ui.theme.LinenCobaltTheme
+import app.cadence.android.ui.theme.LinenCobaltTypography
+import app.cadence.android.ui.theme.LinenThemeMode
+import app.cadence.android.ui.theme.LocalLinenColors
+import app.cadence.android.widget.DualDayWidget
+import app.cadence.android.widget.DualDayWidgetReceiver
+import app.cadence.android.widget.FocusNextWidget
+import app.cadence.android.widget.FocusNextWidgetReceiver
+import app.cadence.android.widget.TodayListWidget
+import app.cadence.android.widget.TodayListWidgetReceiver
+import app.cadence.android.widget.WeekGridWidget
+import app.cadence.android.widget.WeekGridWidgetReceiver
+import app.cadence.android.widget.WidgetInstanceConfig
+import app.cadence.android.widget.WidgetPrefsKeys
+import app.cadence.android.widget.WidgetTextColorMode
+import app.cadence.android.widget.WidgetThemeMode
+import app.cadence.android.widget.WidgetThemeResolver
+import dagger.hilt.android.AndroidEntryPoint
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
+import javax.inject.Inject
+import kotlin.math.roundToInt
+
+@AndroidEntryPoint
+class WidgetConfigActivity : ComponentActivity() {
+
+    @Inject
+    lateinit var database: ScheduleDatabase
+
+    @Inject
+    lateinit var userPrefs: UserPreferencesDataStore
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        enableEdgeToEdge()
+        super.onCreate(savedInstanceState)
+
+        val appWidgetId = intent?.extras?.getInt(
+            AppWidgetManager.EXTRA_APPWIDGET_ID,
+            AppWidgetManager.INVALID_APPWIDGET_ID,
+        ) ?: AppWidgetManager.INVALID_APPWIDGET_ID
+
+        setResult(
+            Activity.RESULT_CANCELED,
+            Intent().putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, appWidgetId),
+        )
+
+        if (appWidgetId == AppWidgetManager.INVALID_APPWIDGET_ID) {
+            finish()
+            return
+        }
+
+        val providerClassName = AppWidgetManager.getInstance(this)
+            .getAppWidgetInfo(appWidgetId)
+            ?.provider
+            ?.className
+            .orEmpty()
+
+        setContent {
+            var appThemeMode by remember { mutableStateOf(LinenThemeMode.SYSTEM) }
+            var useDynamic by remember { mutableStateOf(false) }
+            var hapticsEnabled by remember { mutableStateOf(true) }
+            var schedules by remember { mutableStateOf<List<ScheduleTableEntity>>(emptyList()) }
+            var initialConfig by remember { mutableStateOf<WidgetInstanceConfig?>(null) }
+
+            LaunchedEffect(appWidgetId) {
+                val prefs = userPrefs.preferencesFlow.first()
+                appThemeMode = prefs.themeMode
+                useDynamic = prefs.useDynamicColor
+                hapticsEnabled = prefs.hapticsEnabled
+                schedules = database.scheduleTableDao().getAll()
+
+                val loaded = runCatching {
+                    val glanceId = GlanceAppWidgetManager(this@WidgetConfigActivity).getGlanceIdBy(appWidgetId)
+                    val state = getAppWidgetState(this@WidgetConfigActivity, PreferencesGlanceStateDefinition, glanceId)
+                    WidgetInstanceConfig.fromPreferences(state)
+                }.getOrDefault(WidgetInstanceConfig())
+                initialConfig = loaded
+            }
+
+            LinenCobaltTheme(
+                themeMode = appThemeMode,
+                useDynamicColor = useDynamic,
+                hapticsEnabled = hapticsEnabled,
+            ) {
+                val loadedConfig = initialConfig
+                if (loadedConfig != null) {
+                    WidgetConfigScreen(
+                        providerClassName = providerClassName,
+                        schedules = schedules,
+                        initialConfig = loadedConfig,
+                        onCancel = { finish() },
+                        onSaveConfig = { updated ->
+                            saveAndFinish(appWidgetId, providerClassName, updated)
+                        },
+                    )
+                }
+            }
+        }
+    }
+
+    private fun saveAndFinish(
+        appWidgetId: Int,
+        providerClassName: String,
+        config: WidgetInstanceConfig,
+    ) {
+        val manager = GlanceAppWidgetManager(this)
+        val activity = this
+        kotlinx.coroutines.MainScope().launch {
+            runCatching {
+                val glanceId = manager.getGlanceIdBy(appWidgetId)
+                updateAppWidgetState(activity, PreferencesGlanceStateDefinition, glanceId) { prefs ->
+                    prefs.toMutablePreferences().apply {
+                        this[WidgetPrefsKeys.SCHEDULE_ID] = config.scheduleId
+                        this[WidgetPrefsKeys.THEME_MODE] = config.themeMode.name
+                        this[WidgetPrefsKeys.BACKGROUND_ALPHA] = config.backgroundAlpha
+                        this[WidgetPrefsKeys.TEXT_COLOR_MODE] = config.textColorMode.name
+                        this[WidgetPrefsKeys.FONT_SIZE_DELTA] = config.fontSizeDelta
+                        this[WidgetPrefsKeys.HIDE_FINISHED] = config.hideFinished
+                        this[WidgetPrefsKeys.AUTO_SWITCH_TOMORROW] = config.autoSwitchTomorrow
+                        this[WidgetPrefsKeys.SHOW_WEEKEND] = config.showWeekend
+                    }
+                }
+                when {
+                    providerClassName.endsWith(FocusNextWidgetReceiver::class.java.simpleName) ->
+                        FocusNextWidget().update(activity, glanceId)
+                    providerClassName.endsWith(TodayListWidgetReceiver::class.java.simpleName) ->
+                        TodayListWidget().update(activity, glanceId)
+                    providerClassName.endsWith(DualDayWidgetReceiver::class.java.simpleName) ->
+                        DualDayWidget().update(activity, glanceId)
+                    providerClassName.endsWith(WeekGridWidgetReceiver::class.java.simpleName) ->
+                        WeekGridWidget().update(activity, glanceId)
+                    else -> {
+                        FocusNextWidget().update(activity, glanceId)
+                    }
+                }
+            }
+            setResult(
+                Activity.RESULT_OK,
+                Intent().putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, appWidgetId),
+            )
+            finish()
+        }
+    }
+}
+
+@Composable
+private fun WidgetConfigScreen(
+    providerClassName: String,
+    schedules: List<ScheduleTableEntity>,
+    initialConfig: WidgetInstanceConfig,
+    onCancel: () -> Unit,
+    onSaveConfig: (WidgetInstanceConfig) -> Unit,
+) {
+    val colors = LocalLinenColors.current
+    val haptics = LocalLinenHaptics.current
+    val context = LocalContext.current
+    val scrollState = rememberScrollState()
+    val topHairline = colors.hairline.copy(alpha = 0.72f)
+
+    var scheduleId by remember { mutableLongStateOf(initialConfig.scheduleId) }
+    var themeMode by remember { mutableStateOf(initialConfig.themeMode) }
+    var bgAlpha by remember { mutableFloatStateOf(initialConfig.backgroundAlpha) }
+    var textMode by remember { mutableStateOf(initialConfig.textColorMode) }
+    var fontDelta by remember { mutableIntStateOf(initialConfig.fontSizeDelta) }
+    var hideFinished by remember { mutableStateOf(initialConfig.hideFinished) }
+    var autoTomorrow by remember { mutableStateOf(initialConfig.autoSwitchTomorrow) }
+    var showWeekend by remember { mutableStateOf(initialConfig.showWeekend) }
+    var darkWallpaperPreview by remember { mutableStateOf(false) }
+
+    val liveConfig = WidgetInstanceConfig(
+        scheduleId = scheduleId,
+        themeMode = themeMode,
+        backgroundAlpha = bgAlpha,
+        textColorMode = textMode,
+        fontSizeDelta = fontDelta,
+        hideFinished = hideFinished,
+        autoSwitchTomorrow = autoTomorrow,
+        showWeekend = showWeekend,
+    )
+    val previewPalette = WidgetThemeResolver.resolve(context, liveConfig)
+    val isWeekWidget = providerClassName.endsWith(WeekGridWidgetReceiver::class.java.simpleName)
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(colors.paper),
+    ) {
+        // 顶部栏
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .drawBehind {
+                    drawRect(colors.paper)
+                    drawRect(topHairline, Offset(0f, size.height - 0.5.dp.toPx()), Size(size.width, 0.5.dp.toPx()))
+                }
+                .statusBarsPadding()
+                .padding(horizontal = LinenCobaltSpacing.margin, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            LinenTopBarIconButton(
+                icon = Icons.Rounded.Close,
+                contentDescription = "取消",
+                onClick = onCancel,
+            )
+            Spacer(Modifier.width(12.dp))
+            Text(
+                text = "小组件外观配置",
+                color = colors.ink,
+                style = LinenCobaltTypography.sectionHead,
+                modifier = Modifier.weight(1f),
+            )
+            val saveInteraction = remember { MutableInteractionSource() }
+            Box(
+                modifier = Modifier
+                    .linenPressScale(saveInteraction, pressedScale = 0.94f)
+                    .background(colors.cobaltFill, CircleShape)
+                    .clickable(
+                        interactionSource = saveInteraction,
+                        indication = null,
+                        role = Role.Button,
+                    ) {
+                        haptics.confirm()
+                        onSaveConfig(liveConfig)
+                    }
+                    .padding(horizontal = 18.dp, vertical = 8.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    text = "应用",
+                    color = colors.onCobalt,
+                    style = LinenCobaltTypography.action,
+                )
+            }
+        }
+
+        // 顶部固定实时预览舞台（模拟浅/暗桌面壁纸）
+        val wallpaperBrush = if (darkWallpaperPreview) {
+            Brush.linearGradient(listOf(Color(0xFF1E1B4B), Color(0xFF0F172A), Color(0xFF020617)))
+        } else {
+            Brush.linearGradient(listOf(Color(0xFFDBEAFE), Color(0xFFEDE9FE), Color(0xFFFCE7F3)))
+        }
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = LinenCobaltSpacing.margin, vertical = 12.dp),
+            contentAlignment = Alignment.Center,
+        ) {
+            Column(
+                modifier = Modifier
+                    .widthIn(max = 560.dp)
+                    .fillMaxWidth()
+                    .clip(LinenCobaltRadius.CardShape)
+                    .background(wallpaperBrush)
+                    .padding(14.dp),
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = "桌面预览",
+                        color = if (darkWallpaperPreview) Color.White.copy(alpha = 0.85f) else Color(0xFF334155),
+                        style = LinenCobaltTypography.caption.copy(fontWeight = FontWeight.SemiBold),
+                        modifier = Modifier.weight(1f),
+                    )
+                    LinenPill(
+                        text = if (darkWallpaperPreview) "切换浅色壁纸" else "切换深色壁纸",
+                        tone = LinenPillTone.COBALT,
+                        onClick = {
+                            haptics.tick()
+                            darkWallpaperPreview = !darkWallpaperPreview
+                        },
+                    )
+                }
+                Spacer(Modifier.height(10.dp))
+
+                // 模拟小组件缩略卡
+                val courseColors = WidgetThemeResolver.resolveListCourseColors(
+                    colorHex = "#4E6AF0",
+                    palette = previewPalette,
+                    isInProgress = true,
+                    isFinished = false,
+                )
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(18.dp))
+                        .background(previewPalette.background)
+                        .border(1.dp, previewPalette.border, RoundedCornerShape(18.dp))
+                        .padding(12.dp),
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            text = "周三 · 12月9日",
+                            color = previewPalette.textPrimary,
+                            fontSize = (12.5f + fontDelta).sp,
+                            fontWeight = FontWeight.Bold,
+                        )
+                        Spacer(Modifier.width(6.dp))
+                        Text(
+                            text = "第12周",
+                            color = previewPalette.textSecondary,
+                            fontSize = (11 + fontDelta).sp,
+                        )
+                        Spacer(Modifier.weight(1f))
+                        Box(
+                            modifier = Modifier
+                                .background(previewPalette.accentSoft, CircleShape)
+                                .padding(horizontal = 8.dp, vertical = 2.dp),
+                        ) {
+                            Text(
+                                text = "⇄明日",
+                                color = previewPalette.accent,
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.Bold,
+                            )
+                        }
+                    }
+                    Spacer(Modifier.height(8.dp))
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(courseColors.cardBackground)
+                            .padding(horizontal = 8.dp, vertical = 7.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(width = 3.dp, height = 26.dp)
+                                .background(courseColors.barColor, CircleShape),
+                        )
+                        Spacer(Modifier.width(8.dp))
+                        Column(modifier = Modifier.width(42.dp)) {
+                            Text(
+                                text = "08:00",
+                                color = courseColors.titleColor,
+                                fontFamily = DisplayFontFamily,
+                                fontSize = (11 + fontDelta).sp,
+                                fontWeight = FontWeight.Bold,
+                            )
+                            Text(
+                                text = "09:40",
+                                color = courseColors.subtitleColor,
+                                fontFamily = DisplayFontFamily,
+                                fontSize = (9.5f + fontDelta).sp,
+                            )
+                        }
+                        Spacer(Modifier.width(6.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "计算机网络A",
+                                color = courseColors.titleColor,
+                                fontSize = (13 + fontDelta).sp,
+                                fontWeight = FontWeight.Bold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            Text(
+                                text = "1-2节 · 进行中",
+                                color = previewPalette.success,
+                                fontSize = (10 + fontDelta).sp,
+                                fontWeight = FontWeight.SemiBold,
+                            )
+                        }
+                        Text(
+                            text = "@北3A203",
+                            color = courseColors.subtitleColor,
+                            fontSize = (11 + fontDelta).sp,
+                            fontWeight = FontWeight.Medium,
+                        )
+                    }
+                }
+            }
+        }
+
+        // 下方滚动配置项
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .weight(1f)
+                .linenEdgeArrivalHaptics(scrollState)
+                .verticalScroll(scrollState)
+                .padding(horizontal = LinenCobaltSpacing.margin, vertical = 4.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            Column(modifier = Modifier.widthIn(max = 560.dp).fillMaxWidth()) {
+                // 1. 绑定课表（多实例隔离）
+                LinenRuledSectionHead(title = "绑定课表（支持多实例独立显示）")
+                LinenGroupedCard {
+                    ScheduleBindRow(
+                        name = "跟随主应用当前课表",
+                        subtitle = "主应用切换课表时同步更新",
+                        selected = scheduleId == -1L,
+                        onClick = {
+                            haptics.tick()
+                            scheduleId = -1L
+                        },
+                    )
+                    schedules.forEach { s ->
+                        LinenInsetDivider()
+                        ScheduleBindRow(
+                            name = s.name,
+                            subtitle = "开学 ${s.startDate} · ${s.totalWeeks} 周",
+                            selected = scheduleId == s.id,
+                            onClick = {
+                                haptics.tick()
+                                scheduleId = s.id
+                            },
+                        )
+                    }
+                }
+
+                Spacer(Modifier.height(LinenCobaltSpacing.sectionGap))
+
+                // 2. 背景材质与透明度
+                LinenRuledSectionHead(title = "背景材质与文字对比度")
+                LinenGroupedCard {
+                    Column(modifier = Modifier.padding(16.dp)) {
+                        LinenFormCaption(text = "材质模式")
+                        val themeEntries = WidgetThemeMode.entries
+                        LinenSegmentedPillRow(
+                            options = themeEntries.map { it.label },
+                            selectedIndex = themeEntries.indexOf(themeMode).coerceAtLeast(0),
+                            onSelect = { idx ->
+                                val selected = themeEntries[idx]
+                                themeMode = selected
+                                if (selected == WidgetThemeMode.CUSTOM_ALPHA && bgAlpha > 0.75f) {
+                                    bgAlpha = 0.60f
+                                }
+                            },
+                        )
+                    }
+                    LinenInsetDivider()
+                    LinenSliderRow(
+                        label = "背景不透明度",
+                        valueText = "${(bgAlpha * 100).roundToInt()}%",
+                        value = bgAlpha,
+                        valueRange = 0f..1f,
+                        hapticBucketCount = 20,
+                        onValueChange = { bgAlpha = it },
+                    )
+                    LinenInsetDivider()
+                    Column(modifier = Modifier.padding(16.dp)) {
+                        LinenFormCaption(text = "文字颜色覆盖（适配深浅壁纸）")
+                        val textEntries = WidgetTextColorMode.entries
+                        LinenSegmentedPillRow(
+                            options = textEntries.map { it.label },
+                            selectedIndex = textEntries.indexOf(textMode).coerceAtLeast(0),
+                            onSelect = { idx -> textMode = textEntries[idx] },
+                        )
+                    }
+                    LinenInsetDivider()
+                    Column(modifier = Modifier.padding(16.dp)) {
+                        LinenFormCaption(text = "字号档位")
+                        val deltas = listOf(-1, 0, 1)
+                        LinenSegmentedPillRow(
+                            options = listOf("紧凑", "标准", "偏大"),
+                            selectedIndex = deltas.indexOf(fontDelta).coerceAtLeast(1),
+                            onSelect = { idx -> fontDelta = deltas[idx] },
+                        )
+                    }
+                }
+
+                Spacer(Modifier.height(LinenCobaltSpacing.sectionGap))
+
+                // 3. 显示行为开关
+                LinenRuledSectionHead(title = "智能显示行为")
+                LinenGroupedCard {
+                    LinenSwitchRow(
+                        icon = Icons.Rounded.VisibilityOff,
+                        label = "隐藏今日已结束课程",
+                        checked = hideFinished,
+                        onCheckedChange = { hideFinished = it },
+                    )
+                    LinenInsetDivider()
+                    LinenSwitchRow(
+                        icon = Icons.Rounded.AutoAwesome,
+                        label = "今日结课后自动预览明日",
+                        checked = autoTomorrow,
+                        onCheckedChange = { autoTomorrow = it },
+                    )
+                    if (isWeekWidget) {
+                        LinenInsetDivider()
+                        LinenSwitchRow(
+                            icon = Icons.Rounded.Weekend,
+                            label = "整周网格显示周末",
+                            checked = showWeekend,
+                            onCheckedChange = { showWeekend = it },
+                        )
+                    }
+                }
+            }
+            Spacer(Modifier.navigationBarsPadding().height(36.dp))
+        }
+    }
+}
+
+@Composable
+private fun ScheduleBindRow(
+    name: String,
+    subtitle: String,
+    selected: Boolean,
+    onClick: () -> Unit,
+) {
+    val colors = LocalLinenColors.current
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(role = Role.RadioButton, onClick = onClick)
+            .padding(horizontal = 16.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = name,
+                color = if (selected) colors.cobalt else colors.ink,
+                style = LinenCobaltTypography.rowLabel.copy(
+                    fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                ),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Text(
+                text = subtitle,
+                color = colors.secondary,
+                style = LinenCobaltTypography.rowSub,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+        if (selected) {
+            Icon(
+                imageVector = Icons.Rounded.Check,
+                contentDescription = null,
+                tint = colors.cobalt,
+                modifier = Modifier.size(18.dp),
+            )
+        }
+    }
+}

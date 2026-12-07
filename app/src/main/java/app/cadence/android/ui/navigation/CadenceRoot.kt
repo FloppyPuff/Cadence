@@ -1,0 +1,1060 @@
+package app.cadence.android.ui.navigation
+
+import android.Manifest
+import android.appwidget.AppWidgetManager
+import android.content.ComponentName
+import android.content.Intent
+import android.net.Uri
+import android.os.Build
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.CalendarMonth
+import androidx.compose.material.icons.rounded.CalendarViewWeek
+import androidx.compose.material.icons.rounded.EventRepeat
+import androidx.compose.material.icons.rounded.NotificationsActive
+import androidx.compose.material.icons.rounded.Palette
+import androidx.compose.material.icons.rounded.Schedule
+import androidx.compose.material.icons.rounded.Settings
+import androidx.compose.material.icons.rounded.SwapHoriz
+import androidx.compose.material.icons.rounded.Today
+import androidx.compose.material.icons.rounded.Vibration
+import androidx.compose.material.icons.rounded.Widgets
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import app.cadence.android.MainUiState
+import app.cadence.android.data.local.db.entity.CourseEntity
+import app.cadence.android.data.local.db.entity.CourseTimeNodeEntity
+import app.cadence.android.data.local.db.entity.ScheduleSwapEntity
+import app.cadence.android.data.local.db.entity.ScheduleTableEntity
+import app.cadence.android.data.local.db.entity.TimeSlotEntity
+import app.cadence.android.data.local.db.entity.TimeTableTemplateEntity
+import app.cadence.android.data.parser.BackupRestoreMode
+import app.cadence.android.data.parser.ParsedCourseItem
+import app.cadence.android.data.parser.PdfParseResult
+import app.cadence.android.data.parser.ScheduleBackupPayload
+import app.cadence.android.domain.model.CourseConflictGroup
+import app.cadence.android.domain.model.DayCourseItem
+import app.cadence.android.domain.usecase.BuildWeekGridUseCase
+import app.cadence.android.domain.usecase.CalculateCurrentWeekUseCase
+import app.cadence.android.domain.usecase.GetDayCoursesUseCase
+import app.cadence.android.domain.util.WeekRangeFormatter
+import app.cadence.android.reminder.ReminderScheduler
+import app.cadence.android.ui.appearance.AppearanceScreen
+import app.cadence.android.ui.components.ConfettiBurstOverlay
+import app.cadence.android.ui.components.LinenCollapsingTopBar
+import app.cadence.android.ui.components.LinenFloatingTabBar
+import app.cadence.android.ui.components.LinenGroupedCard
+import app.cadence.android.ui.components.LinenInsetDivider
+import app.cadence.android.ui.components.LinenListRow
+import app.cadence.android.ui.components.LinenModalDialog
+import app.cadence.android.ui.components.LinenPrimaryButton
+import app.cadence.android.ui.components.LinenRuledSectionHead
+import app.cadence.android.ui.components.LinenSecondaryButton
+import app.cadence.android.ui.components.LinenStatusBadge
+import app.cadence.android.ui.components.LinenSwitchRow
+import app.cadence.android.ui.components.LinenTabItem
+import app.cadence.android.ui.components.LinenToastMessage
+import app.cadence.android.ui.components.LinenToastOverlay
+import app.cadence.android.ui.components.linenEdgeArrivalHaptics
+import app.cadence.android.ui.components.linenPressScale
+import app.cadence.android.ui.editor.CourseEditorScreen
+import app.cadence.android.ui.editor.CourseEditorTarget
+import app.cadence.android.ui.editor.QuickScheduleSwitchSheet
+import app.cadence.android.ui.editor.ScheduleManagerScreen
+import app.cadence.android.ui.editor.TimeTemplateScreen
+import app.cadence.android.ui.haptics.LocalLinenHaptics
+import app.cadence.android.ui.importexport.ImportExportScreen
+import app.cadence.android.ui.reminder.ReminderSettingsScreen
+import app.cadence.android.ui.reminder.openAppNotificationSettings
+import app.cadence.android.ui.reminder.openPromotedNotificationSettings
+import app.cadence.android.ui.schedule.CourseDetailBottomSheet
+import app.cadence.android.ui.schedule.TodayScheduleScreen
+import app.cadence.android.ui.schedule.WeekScheduleScreen
+import app.cadence.android.ui.swap.SwapScreen
+import app.cadence.android.ui.widget.WidgetHubScreen
+import app.cadence.android.ui.theme.LinenCobaltSpacing
+import app.cadence.android.ui.theme.LinenCobaltTypography
+import app.cadence.android.ui.theme.LinenMotion
+import app.cadence.android.ui.theme.LinenThemeMode
+import app.cadence.android.ui.theme.LocalLinenColors
+import app.cadence.android.ui.theme.rememberReducedMotion
+import app.cadence.android.widget.DualDayWidgetReceiver
+import app.cadence.android.widget.FocusNextWidgetReceiver
+import app.cadence.android.widget.TodayListWidgetReceiver
+import app.cadence.android.widget.WeekGridWidgetReceiver
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.launch
+import kotlin.math.absoluteValue
+
+private const val TAB_TODAY = 0
+private const val TAB_SCHEDULE = 1
+private const val TAB_SETTINGS = 2
+
+data class DeepLinkRequest(
+    val scheduleId: Long? = null,
+    val courseId: Long? = null,
+    val nodeId: Long? = null,
+)
+
+private enum class SubScreen {
+    NONE,
+    SCHEDULE_MANAGER,
+    TIME_TEMPLATES,
+    SWAP_MANAGER,
+    APPEARANCE,
+    IMPORT_EXPORT,
+    REMINDER,
+    WIDGET_HUB,
+}
+
+@Composable
+fun CadenceRoot(
+    uiState: MainUiState,
+    deepLinkRequest: DeepLinkRequest?,
+    onDeepLinkConsumed: () -> Unit,
+    calculateCurrentWeek: CalculateCurrentWeekUseCase,
+    getDayCourses: GetDayCoursesUseCase,
+    buildWeekGrid: BuildWeekGridUseCase,
+    onSaveCourse: (CourseEntity, List<CourseTimeNodeEntity>, () -> Unit) -> Unit,
+    onDeleteCourseNode: (Long, Long, () -> Unit) -> Unit,
+    onDeleteWholeCourse: (Long, () -> Unit) -> Unit,
+    onSelectSchedule: (Long) -> Unit,
+    onSaveSchedule: (ScheduleTableEntity, Boolean, (String) -> Unit) -> Unit,
+    onUpdateScheduleDirect: (ScheduleTableEntity) -> Unit,
+    onDeleteSchedule: (ScheduleTableEntity, (Result<Unit>) -> Unit) -> Unit,
+    onBindTemplateToActiveSchedule: (Long, () -> Unit) -> Unit,
+    onSaveTemplate: (TimeTableTemplateEntity, List<TimeSlotEntity>, (String) -> Unit) -> Unit,
+    onDeleteTemplate: (TimeTableTemplateEntity, (Result<Unit>) -> Unit) -> Unit,
+    onSaveSwap: (ScheduleSwapEntity, () -> Unit) -> Unit,
+    onDeleteSwap: (Long, () -> Unit) -> Unit,
+    onParsePdfUri: suspend (Uri) -> Result<PdfParseResult>,
+    onImportParsedCourses: (List<ParsedCourseItem>, Long?, String?, Boolean, () -> Unit) -> Unit,
+    onBuildJsonBackup: suspend () -> String,
+    onRestoreJsonBackup: suspend (ScheduleBackupPayload, BackupRestoreMode) -> Result<Int>,
+    onBuildIcsContent: suspend () -> Result<Pair<String, Int>>,
+    onThemeModeChange: (LinenThemeMode) -> Unit,
+    onDynamicColorChange: (Boolean) -> Unit,
+    onHapticsEnabledChange: (Boolean) -> Unit,
+    onNotificationGuideCompleted: () -> Unit,
+) {
+    val colors = LocalLinenColors.current
+    val haptics = LocalLinenHaptics.current
+    val context = LocalContext.current
+    val lifecycleOwner = LocalLifecycleOwner.current
+    val reducedMotion = rememberReducedMotion()
+    val coroutineScope = rememberCoroutineScope()
+    val liveUpdateSupported = remember { ReminderScheduler.isLiveUpdateSupported() }
+
+    // 冷启动默认落在「课表」Tab（索引 1）；今日(0) 向左滑、设置(2) 向右滑均可跟手切入课表
+    val tabPagerState = rememberPagerState(initialPage = TAB_SCHEDULE, pageCount = { 3 })
+    val selectedTab by remember { derivedStateOf { tabPagerState.targetPage } }
+    var lastProgrammaticTarget by remember { mutableIntStateOf(-1) }
+
+    fun navigateToTab(targetTab: Int, animate: Boolean = true) {
+        val clamped = targetTab.coerceIn(TAB_TODAY, TAB_SETTINGS)
+        if (tabPagerState.currentPage == clamped && tabPagerState.targetPage == clamped) return
+        lastProgrammaticTarget = clamped
+        coroutineScope.launch {
+            if (!animate || reducedMotion) {
+                tabPagerState.scrollToPage(clamped)
+            } else {
+                tabPagerState.animateScrollToPage(
+                    page = clamped,
+                    animationSpec = tween(
+                        durationMillis = LinenMotion.TAB_CAPSULE_LEAD_MS,
+                        easing = LinenMotion.EmphasizedEasing,
+                    ),
+                )
+            }
+        }
+    }
+
+    LaunchedEffect(tabPagerState) {
+        snapshotFlow { tabPagerState.settledPage }
+            .distinctUntilChanged()
+            .drop(1)
+            .collect { settled ->
+                if (settled == lastProgrammaticTarget) {
+                    lastProgrammaticTarget = -1
+                } else {
+                    lastProgrammaticTarget = -1
+                    haptics.tick()
+                }
+            }
+    }
+
+    var activeSubScreen by remember { mutableStateOf(SubScreen.NONE) }
+    var showQuickScheduleSheet by remember { mutableStateOf(false) }
+    var activeToast by remember { mutableStateOf<LinenToastMessage?>(null) }
+    var nextToastId by remember { mutableLongStateOf(1L) }
+    var confettiTrigger by remember { mutableIntStateOf(0) }
+
+    var activeDetailGroup by remember { mutableStateOf<CourseConflictGroup?>(null) }
+    var pendingDeleteItem by remember { mutableStateOf<DayCourseItem?>(null) }
+    var editorTarget by remember { mutableStateOf<CourseEditorTarget?>(null) }
+    var showNotificationGuide by remember { mutableStateOf(false) }
+    var guideNotifGranted by remember { mutableStateOf(ReminderScheduler.hasNotificationPermission(context)) }
+    var guidePromotedGranted by remember { mutableStateOf(ReminderScheduler.canPostPromotedNotifications(context)) }
+
+    // 首次使用时检测并引导开启通知与流体云权限
+    LaunchedEffect(uiState.isReady, uiState.preferences.notificationGuideCompleted) {
+        if (!uiState.isReady || uiState.preferences.notificationGuideCompleted) return@LaunchedEffect
+        val hasNotif = ReminderScheduler.hasNotificationPermission(context)
+        val hasPromoted = ReminderScheduler.canPostPromotedNotifications(context)
+        guideNotifGranted = hasNotif
+        guidePromotedGranted = hasPromoted
+        if (hasNotif && (!liveUpdateSupported || hasPromoted)) {
+            onNotificationGuideCompleted()
+        } else {
+            showNotificationGuide = true
+        }
+    }
+
+    DisposableEffect(lifecycleOwner, showNotificationGuide) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME && showNotificationGuide) {
+                val hasNotif = ReminderScheduler.hasNotificationPermission(context)
+                val hasPromoted = ReminderScheduler.canPostPromotedNotifications(context)
+                guideNotifGranted = hasNotif
+                guidePromotedGranted = hasPromoted
+                if (hasNotif && (!liveUpdateSupported || hasPromoted)) {
+                    uiState.activeSchedule?.let { sched ->
+                        if (!sched.reminderEnabled) {
+                            onUpdateScheduleDirect(sched.copy(reminderEnabled = true))
+                        }
+                    }
+                    coroutineScope.launch { ReminderScheduler.scheduleNext(context) }
+                    showNotificationGuide = false
+                    onNotificationGuideCompleted()
+                }
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+
+    val showToast: (String, Boolean) -> Unit = remember {
+        { message, isError ->
+            val id = nextToastId++
+            activeToast = LinenToastMessage(id = id, message = message, isError = isError)
+        }
+    }
+
+    val onboardingNotifLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission(),
+    ) { granted ->
+        guideNotifGranted = granted
+        guidePromotedGranted = ReminderScheduler.canPostPromotedNotifications(context)
+        if (granted) {
+            uiState.activeSchedule?.let { sched ->
+                if (!sched.reminderEnabled) {
+                    onUpdateScheduleDirect(sched.copy(reminderEnabled = true))
+                }
+            }
+            coroutineScope.launch { ReminderScheduler.scheduleNext(context) }
+            if (liveUpdateSupported && !guidePromotedGranted) {
+                haptics.confirm()
+                showToast("通知权限已开启，继续开启流体云权限即可展示状态栏胶囊", false)
+            } else {
+                haptics.confirm()
+                showNotificationGuide = false
+                onNotificationGuideCompleted()
+                showToast("流体云上课提醒已开启", false)
+            }
+        } else {
+            haptics.reject()
+            showNotificationGuide = false
+            onNotificationGuideCompleted()
+            showToast("未授予通知权限，可随时在「设置 → 流体云上课提醒」中开启", true)
+        }
+    }
+
+    val tabItems = remember {
+        listOf(
+            LinenTabItem(label = "今日", icon = Icons.Rounded.Today),
+            LinenTabItem(label = "课表", icon = Icons.Rounded.CalendarViewWeek),
+            LinenTabItem(
+                label = "设置",
+                icon = Icons.Rounded.Settings,
+                rotateDegreesOnSelect = 32f,
+            ),
+        )
+    }
+
+    val sortedTimeSlots = remember(uiState.activeTemplate) {
+        uiState.activeTemplate?.sortedSlots.orEmpty()
+    }
+
+    // 处理来自桌面小组件或课前提醒通知的 DeepLink（切课表 / 直达课程详情弹窗）
+    LaunchedEffect(deepLinkRequest, uiState.isReady, uiState.activeSchedule?.id, uiState.courses) {
+        val req = deepLinkRequest ?: return@LaunchedEffect
+        if (!uiState.isReady) return@LaunchedEffect
+
+        if (req.scheduleId != null && uiState.activeSchedule?.id != req.scheduleId) {
+            if (uiState.allSchedules.any { it.id == req.scheduleId }) {
+                onSelectSchedule(req.scheduleId)
+                return@LaunchedEffect
+            }
+        }
+
+        lastProgrammaticTarget = TAB_SCHEDULE
+        tabPagerState.scrollToPage(TAB_SCHEDULE)
+        activeSubScreen = SubScreen.NONE
+        editorTarget = null
+
+        val targetCourseId = req.courseId
+        if (targetCourseId != null) {
+            val foundCourse = uiState.courses.firstOrNull { it.course.id == targetCourseId }
+            val foundNode = foundCourse?.nodes?.firstOrNull { it.id == req.nodeId }
+                ?: foundCourse?.nodes?.firstOrNull()
+            if (foundCourse != null && foundNode != null) {
+                val weekNum = uiState.currentWeekInfo?.displayWeek ?: 1
+                val item = DayCourseItem(
+                    course = foundCourse.course,
+                    node = foundNode,
+                    isCurrentWeek = weekNum in foundNode.weeks,
+                )
+                activeDetailGroup = CourseConflictGroup(
+                    primary = item,
+                    allItems = listOf(item),
+                    spanStartNode = item.startNode,
+                    spanEndNode = item.endNode,
+                )
+            }
+        }
+        onDeepLinkConsumed()
+    }
+    val hasFullOverlay = editorTarget != null || activeSubScreen != SubScreen.NONE
+    // 仅在「今日」与「设置」页允许横向滑入「课表」；在「课表」页禁用外层滑动以彻底避免与翻周手势冲突
+    // 基于 settledPage 判定，保证滑入课表的收尾惯性动画完整落位不被中途截断
+    val canSwipeToSchedule by remember(hasFullOverlay) {
+        derivedStateOf { !hasFullOverlay && tabPagerState.settledPage != TAB_SCHEDULE }
+    }
+
+    val overlayEnter = if (reducedMotion) {
+        fadeIn(tween(LinenMotion.REDUCED_MOTION_FADE_MS))
+    } else {
+        fadeIn(tween(220, easing = LinenMotion.EmphasizedEasing)) +
+            slideInVertically(tween(280, easing = LinenMotion.EmphasizedEasing)) { it / 14 }
+    }
+    val overlayExit = if (reducedMotion) {
+        fadeOut(tween(LinenMotion.REDUCED_MOTION_FADE_MS))
+    } else {
+        fadeOut(tween(180, easing = LinenMotion.EmphasizedEasing)) +
+            slideOutVertically(tween(220, easing = LinenMotion.EmphasizedEasing)) { it / 16 }
+    }
+
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(colors.paper),
+    ) {
+        HorizontalPager(
+            state = tabPagerState,
+            userScrollEnabled = canSwipeToSchedule,
+            beyondViewportPageCount = 1,
+            key = { it },
+            modifier = Modifier.fillMaxSize(),
+        ) { page ->
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .graphicsLayer {
+                        if (!reducedMotion) {
+                            val pageOffset = (
+                                (tabPagerState.currentPage - page) +
+                                    tabPagerState.currentPageOffsetFraction
+                                ).absoluteValue.coerceIn(0f, 1f)
+                            alpha = 1f - 0.14f * pageOffset
+                            val scale = 1f - 0.02f * pageOffset
+                            scaleX = scale
+                            scaleY = scale
+                        }
+                    },
+            ) {
+                when (page) {
+                    TAB_TODAY -> TodayScheduleScreen(
+                        schedule = uiState.activeSchedule,
+                        timeSlots = sortedTimeSlots,
+                        courses = uiState.courses,
+                        swaps = uiState.swaps,
+                        getDayCourses = getDayCourses,
+                        onAddCourse = { day, node ->
+                            editorTarget = CourseEditorTarget(
+                                prefillDayOfWeek = day,
+                                prefillStartNode = node,
+                            )
+                        },
+                        onOpenCourseDetail = { group -> activeDetailGroup = group },
+                    )
+
+                    TAB_SCHEDULE -> WeekScheduleScreen(
+                        schedule = uiState.activeSchedule,
+                        timeSlots = sortedTimeSlots,
+                        courses = uiState.courses,
+                        swaps = uiState.swaps,
+                        currentWeekInfo = uiState.currentWeekInfo,
+                        buildWeekGrid = buildWeekGrid,
+                        onJumpToTodayTab = { navigateToTab(TAB_TODAY) },
+                        onAddCourse = { day, node ->
+                            editorTarget = CourseEditorTarget(
+                                prefillDayOfWeek = day,
+                                prefillStartNode = node,
+                            )
+                        },
+                        onOpenCourseDetail = { group -> activeDetailGroup = group },
+                        onSwitchScheduleHint = { showQuickScheduleSheet = true },
+                    )
+
+                    TAB_SETTINGS -> SettingsTab(
+                        uiState = uiState,
+                        refreshWidgetsKey = activeSubScreen == SubScreen.NONE && tabPagerState.settledPage == TAB_SETTINGS,
+                        onOpenScheduleManager = { activeSubScreen = SubScreen.SCHEDULE_MANAGER },
+                        onOpenTimeTemplates = { activeSubScreen = SubScreen.TIME_TEMPLATES },
+                        onOpenSwapManager = { activeSubScreen = SubScreen.SWAP_MANAGER },
+                        onOpenAppearance = { activeSubScreen = SubScreen.APPEARANCE },
+                        onOpenImportExport = { activeSubScreen = SubScreen.IMPORT_EXPORT },
+                        onOpenReminder = { activeSubScreen = SubScreen.REMINDER },
+                        onOpenWidgetHub = { activeSubScreen = SubScreen.WIDGET_HUB },
+                        onHapticsEnabledChange = onHapticsEnabledChange,
+                    )
+                }
+            }
+        }
+
+        // 常驻底部悬浮胶囊 Tab 栏（打开全屏子页或课程编辑器时隐去）
+        if (!hasFullOverlay) {
+            LinenFloatingTabBar(
+                items = tabItems,
+                selectedIndex = selectedTab,
+                onSelect = { navigateToTab(it) },
+                modifier = Modifier.align(Alignment.BottomCenter),
+            )
+        }
+
+        // 子页 1：多课表管理
+        AnimatedVisibility(
+            visible = activeSubScreen == SubScreen.SCHEDULE_MANAGER,
+            enter = overlayEnter,
+            exit = overlayExit,
+        ) {
+            ScheduleManagerScreen(
+                schedules = uiState.allSchedules,
+                activeScheduleId = uiState.activeSchedule?.id,
+                templates = uiState.allTemplates,
+                onBack = { activeSubScreen = SubScreen.NONE },
+                onSelectSchedule = { id ->
+                    onSelectSchedule(id)
+                    showToast("已切换当前课表", false)
+                },
+                onSaveSchedule = { entity, switchToIt ->
+                    onSaveSchedule(entity, switchToIt) { msg -> showToast(msg, false) }
+                },
+                onDeleteSchedule = { entity ->
+                    onDeleteSchedule(entity) { result ->
+                        result.fold(
+                            onSuccess = { showToast("已删除「${entity.name}」", false) },
+                            onFailure = { e ->
+                                haptics.reject()
+                                showToast(e.message ?: "删除失败", true)
+                            },
+                        )
+                    }
+                },
+                onValidationError = { msg -> showToast(msg, true) },
+            )
+        }
+
+        // 子页 2：作息时间模板管理
+        AnimatedVisibility(
+            visible = activeSubScreen == SubScreen.TIME_TEMPLATES,
+            enter = overlayEnter,
+            exit = overlayExit,
+        ) {
+            TimeTemplateScreen(
+                templates = uiState.allTemplates,
+                allSchedules = uiState.allSchedules,
+                activeSchedule = uiState.activeSchedule,
+                onBack = { activeSubScreen = SubScreen.NONE },
+                onBindTemplateToActiveSchedule = { templateId ->
+                    onBindTemplateToActiveSchedule(templateId) {
+                        showToast("已绑定到当前课表", false)
+                    }
+                },
+                onSaveTemplate = { template, slots ->
+                    onSaveTemplate(template, slots) { msg -> showToast(msg, false) }
+                },
+                onDeleteTemplate = { template ->
+                    onDeleteTemplate(template) { result ->
+                        result.fold(
+                            onSuccess = { showToast("已删除模板「${template.name}」", false) },
+                            onFailure = { e ->
+                                haptics.reject()
+                                showToast(e.message ?: "删除失败", true)
+                            },
+                        )
+                    }
+                },
+                onValidationError = { msg -> showToast(msg, true) },
+            )
+        }
+
+        // 子页 3：法定节假日调休与放假管理
+        val activeSchedule = uiState.activeSchedule
+        AnimatedVisibility(
+            visible = activeSubScreen == SubScreen.SWAP_MANAGER && activeSchedule != null,
+            enter = overlayEnter,
+            exit = overlayExit,
+        ) {
+            if (activeSchedule != null) {
+                SwapScreen(
+                    schedule = activeSchedule,
+                    swaps = uiState.swaps,
+                    calculateCurrentWeek = calculateCurrentWeek,
+                    onBack = { activeSubScreen = SubScreen.NONE },
+                    onSaveSwap = { swap ->
+                        onSaveSwap(swap) {
+                            showToast("调休规则已生效", false)
+                        }
+                    },
+                    onDeleteSwap = { swapId ->
+                        onDeleteSwap(swapId) {
+                            showToast("已移除调休记录", false)
+                        }
+                    },
+                    onValidationError = { msg -> showToast(msg, true) },
+                )
+            }
+        }
+
+        // 子页 4：外观深度自定义
+        AnimatedVisibility(
+            visible = activeSubScreen == SubScreen.APPEARANCE && activeSchedule != null,
+            enter = overlayEnter,
+            exit = overlayExit,
+        ) {
+            if (activeSchedule != null) {
+                AppearanceScreen(
+                    schedule = activeSchedule,
+                    themeMode = uiState.preferences.themeMode,
+                    useDynamicColor = uiState.preferences.useDynamicColor,
+                    onBack = { activeSubScreen = SubScreen.NONE },
+                    onUpdateSchedule = onUpdateScheduleDirect,
+                    onThemeModeChange = onThemeModeChange,
+                    onDynamicColorChange = onDynamicColorChange,
+                    onToast = showToast,
+                )
+            }
+        }
+
+        // 子页 5：PDF 课表导入、JSON 备份恢复与 ICS 日历导出
+        AnimatedVisibility(
+            visible = activeSubScreen == SubScreen.IMPORT_EXPORT,
+            enter = overlayEnter,
+            exit = overlayExit,
+        ) {
+            ImportExportScreen(
+                activeSchedule = uiState.activeSchedule,
+                coursesCount = uiState.courses.size,
+                onBack = { activeSubScreen = SubScreen.NONE },
+                onParsePdfUri = onParsePdfUri,
+                onImportParsedCourses = onImportParsedCourses,
+                onBuildJsonBackup = onBuildJsonBackup,
+                onRestoreJsonBackup = onRestoreJsonBackup,
+                onBuildIcsContent = onBuildIcsContent,
+                onCelebrateSuccess = { msg ->
+                    confettiTrigger++
+                    navigateToTab(TAB_SCHEDULE, animate = false)
+                    showToast(msg, false)
+                },
+                onToast = showToast,
+            )
+        }
+
+        // 子页 6：流体云上课提醒
+        AnimatedVisibility(
+            visible = activeSubScreen == SubScreen.REMINDER && activeSchedule != null,
+            enter = overlayEnter,
+            exit = overlayExit,
+        ) {
+            if (activeSchedule != null) {
+                ReminderSettingsScreen(
+                    schedule = activeSchedule,
+                    onBack = { activeSubScreen = SubScreen.NONE },
+                    onUpdateSchedule = onUpdateScheduleDirect,
+                    onToast = showToast,
+                )
+            }
+        }
+
+        // 子页 7：桌面小组件中心
+        AnimatedVisibility(
+            visible = activeSubScreen == SubScreen.WIDGET_HUB,
+            enter = overlayEnter,
+            exit = overlayExit,
+        ) {
+            WidgetHubScreen(
+                onBack = { activeSubScreen = SubScreen.NONE },
+                onToast = showToast,
+            )
+        }
+
+        // 全屏课程新建 / 编辑页
+        AnimatedVisibility(
+            visible = editorTarget != null && activeSchedule != null,
+            enter = overlayEnter,
+            exit = overlayExit,
+        ) {
+            val currentTarget = editorTarget
+            if (currentTarget != null && activeSchedule != null) {
+                CourseEditorScreen(
+                    schedule = activeSchedule,
+                    timeSlots = sortedTimeSlots,
+                    existingCourseCount = uiState.courses.size,
+                    target = currentTarget,
+                    onBack = { editorTarget = null },
+                    onValidationError = { msg -> showToast(msg, true) },
+                    onSaveCourse = { courseEntity, nodeEntities ->
+                        val isUpdate = courseEntity.id != 0L
+                        onSaveCourse(courseEntity, nodeEntities) {
+                            editorTarget = null
+                            showToast(if (isUpdate) "课程已更新" else "已添加课程「${courseEntity.name}」", false)
+                        }
+                    },
+                )
+            }
+        }
+
+        // 课表顶栏快捷切换课表抽屉
+        if (showQuickScheduleSheet) {
+            QuickScheduleSwitchSheet(
+                schedules = uiState.allSchedules,
+                activeScheduleId = uiState.activeSchedule?.id,
+                onSelectSchedule = { id ->
+                    onSelectSchedule(id)
+                    showToast("已切换当前课表", false)
+                },
+                onOpenFullManager = { activeSubScreen = SubScreen.SCHEDULE_MANAGER },
+                onDismiss = { showQuickScheduleSheet = false },
+            )
+        }
+
+        // 课程详情抽屉
+        activeDetailGroup?.let { group ->
+            CourseDetailBottomSheet(
+                group = group,
+                timeSlots = sortedTimeSlots,
+                onEditCourse = { courseId ->
+                    val found = uiState.courses.firstOrNull { it.course.id == courseId }
+                    if (found != null) {
+                        editorTarget = CourseEditorTarget(editingCourse = found)
+                    }
+                },
+                onRequestDelete = { item -> pendingDeleteItem = item },
+                onDismiss = { activeDetailGroup = null },
+            )
+        }
+
+        // 删除课程确认模态对话框
+        val targetDelete = pendingDeleteItem
+        val targetCourseNodeCount = remember(targetDelete, uiState.courses) {
+            if (targetDelete == null) 0
+            else uiState.courses.firstOrNull { it.course.id == targetDelete.course.id }?.nodes?.size ?: 1
+        }
+        LinenModalDialog(
+            visible = targetDelete != null,
+            onDismissRequest = { pendingDeleteItem = null },
+            title = if (targetDelete != null) "删除「${targetDelete.course.name}」" else "",
+            dismissButton = {
+                LinenSecondaryButton(
+                    text = "取消",
+                    onClick = {
+                        haptics.click()
+                        pendingDeleteItem = null
+                    },
+                )
+            },
+            confirmButton = {
+                LinenSecondaryButton(
+                    text = if (targetCourseNodeCount > 1) "删除整门课" else "确认删除",
+                    isDanger = true,
+                    onClick = {
+                        val item = targetDelete ?: return@LinenSecondaryButton
+                        haptics.confirm()
+                        pendingDeleteItem = null
+                        onDeleteWholeCourse(item.course.id) {
+                            showToast("已删除「${item.course.name}」", false)
+                        }
+                    },
+                )
+            },
+        ) {
+            if (targetDelete != null) {
+                val slotDesc = "${WeekRangeFormatter.dayOfWeekFullLabel(targetDelete.node.dayOfWeek)} 第 ${targetDelete.startNode}-${targetDelete.endNode} 节"
+                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Text(
+                        text = if (targetCourseNodeCount > 1) {
+                            "该课程共有 $targetCourseNodeCount 个上课时段。你可以仅删除当前时段（$slotDesc），或直接删除整门课程。"
+                        } else {
+                            "确认要删除「${targetDelete.course.name}」（$slotDesc）吗？此操作无法撤销。"
+                        },
+                        color = colors.secondary,
+                        style = LinenCobaltTypography.body,
+                    )
+                    if (targetCourseNodeCount > 1) {
+                        LinenSecondaryButton(
+                            text = "仅删除当前时段（$slotDesc）",
+                            onClick = {
+                                haptics.confirm()
+                                pendingDeleteItem = null
+                                onDeleteCourseNode(targetDelete.course.id, targetDelete.node.id) {
+                                    showToast("已删除该上课时段", false)
+                                }
+                            },
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                    }
+                }
+            }
+        }
+
+        // 首次使用通知与流体云权限引导弹窗
+        LinenModalDialog(
+            visible = showNotificationGuide && pendingDeleteItem == null,
+            onDismissRequest = {
+                showNotificationGuide = false
+                onNotificationGuideCompleted()
+            },
+            title = "开启流体云上课提醒",
+            dismissButton = {
+                LinenSecondaryButton(
+                    text = "暂不开启",
+                    onClick = {
+                        haptics.click()
+                        showNotificationGuide = false
+                        onNotificationGuideCompleted()
+                    },
+                )
+            },
+            confirmButton = {
+                LinenPrimaryButton(
+                    text = if (!guideNotifGranted) "立即开启" else "去开流体云权限",
+                    onClick = {
+                        haptics.click()
+                        if (!guideNotifGranted) {
+                            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                                onboardingNotifLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                            } else {
+                                showNotificationGuide = false
+                                onNotificationGuideCompleted()
+                                openAppNotificationSettings(context)
+                            }
+                        } else {
+                            uiState.activeSchedule?.let { sched ->
+                                if (!sched.reminderEnabled) {
+                                    onUpdateScheduleDirect(sched.copy(reminderEnabled = true))
+                                }
+                            }
+                            coroutineScope.launch { ReminderScheduler.scheduleNext(context) }
+                            showNotificationGuide = false
+                            onNotificationGuideCompleted()
+                            openPromotedNotificationSettings(context)
+                        }
+                    },
+                )
+            },
+        ) {
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Text(
+                    text = "允许通知后，Cadence 将在课前与上课中通过顶部流体云胶囊展示教室、下课时间与连堂进度；纯本地零轮询，不额外耗电。",
+                    color = colors.secondary,
+                    style = LinenCobaltTypography.body,
+                )
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(colors.well, RoundedCornerShape(12.dp))
+                        .padding(horizontal = 14.dp, vertical = 12.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            text = "系统通知权限",
+                            color = colors.ink,
+                            style = LinenCobaltTypography.rowLabel,
+                            modifier = Modifier.weight(1f),
+                        )
+                        LinenStatusBadge(
+                            text = if (guideNotifGranted) "已开启" else "待开启",
+                            isSuccess = guideNotifGranted,
+                        )
+                    }
+                    if (liveUpdateSupported) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(
+                                text = "流体云 / 实况通知权限",
+                                color = colors.ink,
+                                style = LinenCobaltTypography.rowLabel,
+                                modifier = Modifier.weight(1f),
+                            )
+                            LinenStatusBadge(
+                                text = if (guidePromotedGranted) "已开启" else "待开启",
+                                isSuccess = guidePromotedGranted,
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        // 钴蓝单色彩带撒花叠加层（PDF 导入 / 备份恢复成功触发，减弱动态效果自动跳过）
+        ConfettiBurstOverlay(
+            trigger = confettiTrigger,
+            modifier = Modifier.fillMaxSize(),
+        )
+
+        // 悬浮提示微胶囊
+        LinenToastOverlay(
+            toast = activeToast,
+            onDismiss = { activeToast = null },
+            bottomPadding = if (hasFullOverlay) 24.dp else 84.dp,
+            modifier = Modifier.align(Alignment.BottomCenter),
+        )
+    }
+}
+
+@Composable
+private fun SettingsTab(
+    uiState: MainUiState,
+    refreshWidgetsKey: Boolean,
+    onOpenScheduleManager: () -> Unit,
+    onOpenTimeTemplates: () -> Unit,
+    onOpenSwapManager: () -> Unit,
+    onOpenAppearance: () -> Unit,
+    onOpenImportExport: () -> Unit,
+    onOpenReminder: () -> Unit,
+    onOpenWidgetHub: () -> Unit,
+    onHapticsEnabledChange: (Boolean) -> Unit,
+) {
+    val colors = LocalLinenColors.current
+    val haptics = LocalLinenHaptics.current
+    val context = LocalContext.current
+    val lifecycleOwner = LocalLifecycleOwner.current
+    val scrollState = rememberScrollState()
+
+    var resumeTick by remember { mutableIntStateOf(0) }
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                resumeTick++
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+
+    val placedWidgetCount = remember(refreshWidgetsKey, resumeTick) {
+        val manager = AppWidgetManager.getInstance(context)
+        val receivers = listOf(
+            FocusNextWidgetReceiver::class.java,
+            TodayListWidgetReceiver::class.java,
+            DualDayWidgetReceiver::class.java,
+            WeekGridWidgetReceiver::class.java,
+        )
+        receivers.sumOf { cls ->
+            runCatching { manager.getAppWidgetIds(ComponentName(context, cls)).size }.getOrDefault(0)
+        }
+    }
+
+    val themeShortLabel = when (uiState.preferences.themeMode) {
+        LinenThemeMode.SYSTEM -> "跟随系统"
+        LinenThemeMode.LIGHT -> "浅色"
+        LinenThemeMode.DARK -> "深色"
+    }
+    val appearanceSummary = if (uiState.activeSchedule?.appearance?.backgroundUri != null) {
+        "$themeShortLabel · 已设壁纸"
+    } else {
+        themeShortLabel
+    }
+
+    Box(modifier = Modifier.fillMaxSize()) {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .linenEdgeArrivalHaptics(scrollState)
+                .verticalScroll(scrollState)
+                .statusBarsPadding()
+                .padding(top = 68.dp, start = LinenCobaltSpacing.margin, end = LinenCobaltSpacing.margin),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            Column(modifier = Modifier.widthIn(max = 560.dp).fillMaxWidth()) {
+                // 分组 1：课表
+                LinenRuledSectionHead(title = "课表")
+                LinenGroupedCard {
+                    LinenListRow(
+                        icon = Icons.Rounded.CalendarMonth,
+                        label = "课表管理",
+                        trailingText = "${uiState.schedulesCount} 个",
+                        onClick = onOpenScheduleManager,
+                    )
+                    LinenInsetDivider()
+                    LinenListRow(
+                        icon = Icons.Rounded.Schedule,
+                        label = "作息时间",
+                        trailingText = uiState.activeTemplate?.template?.name ?: "默认作息",
+                        onClick = onOpenTimeTemplates,
+                    )
+                    LinenInsetDivider()
+                    LinenListRow(
+                        icon = Icons.Rounded.EventRepeat,
+                        label = "调休与放假",
+                        trailingText = if (uiState.swaps.isNotEmpty()) "${uiState.swaps.size} 条" else null,
+                        onClick = onOpenSwapManager,
+                    )
+                    LinenInsetDivider()
+                    LinenListRow(
+                        icon = Icons.Rounded.SwapHoriz,
+                        label = "导入与备份",
+                        trailingText = "PDF · 备份 · 日历",
+                        onClick = onOpenImportExport,
+                    )
+                }
+
+                Spacer(Modifier.height(LinenCobaltSpacing.sectionGap))
+
+                // 分组 2：显示与组件
+                LinenRuledSectionHead(title = "显示与组件")
+                LinenGroupedCard {
+                    LinenListRow(
+                        icon = Icons.Rounded.Palette,
+                        label = "外观与主题",
+                        trailingText = appearanceSummary,
+                        onClick = onOpenAppearance,
+                    )
+                    LinenInsetDivider()
+                    LinenListRow(
+                        icon = Icons.Rounded.Widgets,
+                        label = "桌面小组件",
+                        trailingText = if (placedWidgetCount > 0) "已添加 $placedWidgetCount 个" else "4 款样式",
+                        onClick = onOpenWidgetHub,
+                    )
+                }
+
+                Spacer(Modifier.height(LinenCobaltSpacing.sectionGap))
+
+                // 分组 3：提醒与交互
+                LinenRuledSectionHead(title = "提醒与交互")
+                LinenGroupedCard {
+                    LinenListRow(
+                        icon = Icons.Rounded.NotificationsActive,
+                        label = "流体云上课提醒",
+                        trailingText = if (uiState.activeSchedule?.reminderEnabled == true) {
+                            val mins = uiState.activeSchedule.reminderMinutesBefore.coerceIn(0, 30)
+                            if (mins == 0) "开课时弹出" else "提前 $mins 分钟"
+                        } else {
+                            "已关闭"
+                        },
+                        onClick = onOpenReminder,
+                    )
+                    LinenInsetDivider()
+                    LinenSwitchRow(
+                        icon = Icons.Rounded.Vibration,
+                        label = "触感反馈",
+                        checked = uiState.preferences.hapticsEnabled,
+                        onCheckedChange = onHapticsEnabledChange,
+                    )
+                }
+
+                Spacer(Modifier.height(16.dp))
+                val footerInteraction = remember { MutableInteractionSource() }
+                Box(
+                    modifier = Modifier.fillMaxWidth(),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        text = "Build with ❤ by FloppyPuff",
+                        color = colors.tertiary,
+                        style = LinenCobaltTypography.caption,
+                        textAlign = TextAlign.Center,
+                        modifier = Modifier
+                            .linenPressScale(footerInteraction, pressedScale = 0.96f)
+                            .clickable(
+                                interactionSource = footerInteraction,
+                                indication = null,
+                                role = Role.Button,
+                            ) {
+                                haptics.click()
+                                val intent = Intent(
+                                    Intent.ACTION_VIEW,
+                                    Uri.parse("https://github.com/FloppyPuff"),
+                                )
+                                runCatching { context.startActivity(intent) }
+                            }
+                            .padding(horizontal = 12.dp, vertical = 6.dp),
+                    )
+                }
+            }
+            Spacer(Modifier.navigationBarsPadding().height(108.dp))
+        }
+
+        LinenCollapsingTopBar(
+            title = "设置",
+            scrollState = scrollState,
+        )
+    }
+}

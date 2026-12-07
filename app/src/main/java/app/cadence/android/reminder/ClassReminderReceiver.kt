@@ -1,0 +1,110 @@
+package app.cadence.android.reminder
+
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.Intent
+import app.cadence.android.widget.WidgetRefreshHelper
+import app.cadence.android.widget.WidgetUpdateScheduler
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+
+/**
+ * 接收单次课前提醒闹钟 -> 走单槽位流体云状态机推送实况通知 -> 链式注册下一节课闹钟并刷新小组件。
+ */
+class ClassReminderReceiver : BroadcastReceiver() {
+
+    override fun onReceive(context: Context, intent: Intent) {
+        val scheduleId = intent.getLongExtra(ReminderScheduler.EXTRA_SCHEDULE_ID, -1L)
+        val courseId = intent.getLongExtra(ReminderScheduler.EXTRA_COURSE_ID, -1L)
+        val nodeId = intent.getLongExtra(ReminderScheduler.EXTRA_NODE_ID, -1L)
+        val courseName = intent.getStringExtra(ReminderScheduler.EXTRA_COURSE_NAME).orEmpty()
+        val room = intent.getStringExtra(ReminderScheduler.EXTRA_ROOM).orEmpty()
+        val teacher = intent.getStringExtra(ReminderScheduler.EXTRA_TEACHER).orEmpty()
+        val startTime = intent.getStringExtra(ReminderScheduler.EXTRA_START_TIME).orEmpty()
+        val endTime = intent.getStringExtra(ReminderScheduler.EXTRA_END_TIME).orEmpty()
+        val classStartMillis = intent.getLongExtra(ReminderScheduler.EXTRA_CLASS_START_MILLIS, 0L)
+        val classEndMillis = intent.getLongExtra(ReminderScheduler.EXTRA_CLASS_END_MILLIS, 0L)
+        val startNode = intent.getIntExtra(ReminderScheduler.EXTRA_START_NODE, 1)
+        val endNode = intent.getIntExtra(ReminderScheduler.EXTRA_END_NODE, startNode)
+        val colorHex = intent.getStringExtra(ReminderScheduler.EXTRA_COLOR_HEX).orEmpty()
+        val subSlots = LiveUpdateFormatter.decodeSubSlots(
+            intent.getStringExtra(ReminderScheduler.EXTRA_SUB_SLOTS),
+        )
+
+        val pendingResult = goAsync()
+        CoroutineScope(Dispatchers.IO).launch {
+            try {
+                val handledByStateMachine = runCatching {
+                    ReminderScheduler.syncInProgressLiveUpdateIfNeeded(
+                        context = context,
+                        forceFromAlarm = true,
+                    )
+                }.getOrDefault(false)
+
+                if (!handledByStateMachine && courseName.isNotBlank()) {
+                    val nowMs = System.currentTimeMillis()
+                    val fallbackPhase = if (classStartMillis > 0L && nowMs >= classStartMillis - 30_000L) {
+                        LiveUpdatePhase.IN_CLASS
+                    } else {
+                        LiveUpdatePhase.PRE_CLASS
+                    }
+                    ReminderScheduler.showClassNotification(
+                        context = context,
+                        payload = ClassNotificationPayload(
+                            scheduleId = scheduleId,
+                            courseId = courseId,
+                            nodeId = nodeId,
+                            courseName = courseName,
+                            room = room,
+                            teacher = teacher,
+                            startTimeText = startTime,
+                            endTimeText = endTime,
+                            classStartMillis = classStartMillis,
+                            classEndMillis = classEndMillis,
+                            startNode = startNode,
+                            endNode = endNode,
+                            colorHex = colorHex,
+                            subSlots = subSlots,
+                            phase = fallbackPhase,
+                        ),
+                    )
+                }
+
+                ReminderScheduler.scheduleNext(context)
+                WidgetRefreshHelper.refreshAll(context)
+                WidgetUpdateScheduler.scheduleNextTick(context)
+            } finally {
+                pendingResult.finish()
+            }
+        }
+    }
+}
+
+/**
+ * 开机自启、系统时间/时区变更恢复接收器：重新排程流体云上课提醒与小组件定时刷新。
+ */
+class BootCompletedReceiver : BroadcastReceiver() {
+
+    override fun onReceive(context: Context, intent: Intent) {
+        val action = intent.action ?: return
+        if (action != Intent.ACTION_BOOT_COMPLETED &&
+            action != Intent.ACTION_TIME_CHANGED &&
+            action != Intent.ACTION_TIMEZONE_CHANGED
+        ) {
+            return
+        }
+
+        val pendingResult = goAsync()
+        CoroutineScope(Dispatchers.IO).launch {
+            try {
+                WidgetRefreshHelper.refreshAll(context)
+                WidgetUpdateScheduler.scheduleNextTick(context)
+                WidgetUpdateScheduler.ensureDailyFallbackWorker(context)
+                ReminderScheduler.scheduleNext(context)
+            } finally {
+                pendingResult.finish()
+            }
+        }
+    }
+}

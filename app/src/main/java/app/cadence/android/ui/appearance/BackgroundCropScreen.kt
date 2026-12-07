@@ -1,0 +1,812 @@
+package app.cadence.android.ui.appearance
+
+import android.graphics.Bitmap
+import android.net.Uri
+import androidx.activity.compose.BackHandler
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.spring
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.calculateCentroid
+import androidx.compose.foundation.gestures.calculatePan
+import androidx.compose.foundation.gestures.calculateZoom
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.GridView
+import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material3.Icon
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.PointerId
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.positionChange
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import app.cadence.android.ui.components.linenPressScale
+import app.cadence.android.ui.haptics.LocalLinenHaptics
+import app.cadence.android.ui.theme.LinenCobaltTypography
+import app.cadence.android.ui.theme.LinenCoursePalette
+import app.cadence.android.ui.theme.LinenUiFont
+import app.cadence.android.ui.theme.LocalLinenColors
+import kotlinx.coroutines.launch
+import kotlin.math.min
+import kotlin.math.roundToInt
+
+/**
+ * 原生壁纸级背景图裁切与实时课表预览页：
+ * - 裁切框居中锁定当前手机屏幕比例（零多余比例选项、所见即所得）；
+ * - 仅移动/双指缩放底层背景图，最小缩放自动铺满选区（绝不露出黑边）；
+ * - 拖拽或缩小越过图片边界时带柔和阻尼，松手后通过物理弹簧自动归位贴齐图片边界。
+ */
+@Composable
+fun BackgroundCropScreen(
+    sourceUri: Uri?,
+    existingFilePath: String?,
+    scheduleId: Long,
+    previousPath: String?,
+    dimAlpha: Float,
+    cardCornerDp: Int,
+    cardAlpha: Float,
+    fontSizeSp: Int,
+    showGridLines: Boolean,
+    showTeacher: Boolean,
+    onCancel: () -> Unit,
+    onCroppedSaved: (String) -> Unit,
+    onError: (String) -> Unit,
+) {
+    BackHandler(onBack = onCancel)
+
+    val colors = LocalLinenColors.current
+    val haptics = LocalLinenHaptics.current
+    val context = LocalContext.current
+    val density = LocalDensity.current
+    val scope = rememberCoroutineScope()
+    val config = LocalConfiguration.current
+    val screenAspect = remember(config.screenWidthDp, config.screenHeightDp) {
+        (config.screenWidthDp.toFloat() / config.screenHeightDp.coerceAtLeast(1).toFloat())
+            .coerceIn(0.35f, 1.5f)
+    }
+
+    var editableBitmap by remember(sourceUri, existingFilePath) { mutableStateOf<Bitmap?>(null) }
+    var isLoading by remember(sourceUri, existingFilePath) { mutableStateOf(true) }
+    var isSaving by remember { mutableStateOf(false) }
+
+    LaunchedEffect(sourceUri, existingFilePath) {
+        isLoading = true
+        val bmp = ScheduleBackgroundStore.loadEditableBitmap(
+            context = context,
+            sourceUri = sourceUri,
+            filePath = existingFilePath,
+        )
+        editableBitmap = bmp
+        isLoading = false
+        if (bmp == null) {
+            haptics.reject()
+            onError("图片读取失败，请尝试其他图片")
+            onCancel()
+        }
+    }
+
+    DisposableEffect(editableBitmap) {
+        val current = editableBitmap
+        onDispose {
+            if (current != null && !current.isRecycled) {
+                current.recycle()
+            }
+        }
+    }
+
+    val imageBitmap = remember(editableBitmap) { editableBitmap?.asImageBitmap() }
+
+    var viewportSize by remember { mutableStateOf(IntSize.Zero) }
+    var showScheduleOverlay by remember { mutableStateOf(true) }
+
+    // 使用 Animatable 驱动缩放与平移，确保手势零重组且松手越界时丝滑弹簧归位
+    val scaleAnim = remember { Animatable(1f) }
+    val panXAnim = remember { Animatable(0f) }
+    val panYAnim = remember { Animatable(0f) }
+
+    val edgePadPx = with(density) { 20.dp.toPx() }
+    val cropRect = remember(viewportSize, screenAspect, edgePadPx) {
+        val vpW = viewportSize.width.toFloat()
+        val vpH = viewportSize.height.toFloat()
+        if (vpW <= 1f || vpH <= 1f) {
+            Rect.Zero
+        } else {
+            val availW = (vpW - edgePadPx * 2f).coerceAtLeast(100f)
+            val availH = (vpH - edgePadPx * 2f).coerceAtLeast(100f)
+            val boxW: Float
+            val boxH: Float
+            if (availW / availH > screenAspect) {
+                boxH = availH * 0.94f
+                boxW = (boxH * screenAspect).coerceAtMost(availW)
+            } else {
+                boxW = availW * 0.94f
+                boxH = (boxW / screenAspect).coerceAtMost(availH)
+            }
+            val left = (vpW - boxW) / 2f
+            val top = (vpH - boxH) / 2f
+            Rect(left, top, left + boxW, top + boxH)
+        }
+    }
+
+    val minCoverScale = remember(editableBitmap, viewportSize, cropRect) {
+        val bmp = editableBitmap
+        if (bmp == null || cropRect.isEmpty) {
+            1f
+        } else {
+            CropMath.computeMinCoverScale(
+                bitmapWidth = bmp.width,
+                bitmapHeight = bmp.height,
+                viewportWidth = viewportSize.width.toFloat(),
+                viewportHeight = viewportSize.height.toFloat(),
+                cropWidth = cropRect.width,
+                cropHeight = cropRect.height,
+            )
+        }
+    }
+    val maxScale = (minCoverScale * 5f).coerceAtLeast(5f)
+
+    // 图片或视口就绪时，自动按最小铺满倍率居中展示（零黑边）
+    LaunchedEffect(editableBitmap, minCoverScale, cropRect) {
+        if (editableBitmap != null && !cropRect.isEmpty) {
+            scaleAnim.snapTo(minCoverScale)
+            panXAnim.snapTo(0f)
+            panYAnim.snapTo(0f)
+        }
+    }
+
+    val snapBackSpec = remember {
+        spring<Float>(
+            dampingRatio = 0.82f,
+            stiffness = Spring.StiffnessMediumLow,
+        )
+    }
+
+    fun settleWithinImageBounds() {
+        val bmp = editableBitmap ?: return
+        if (cropRect.isEmpty || viewportSize.width <= 0 || viewportSize.height <= 0) return
+
+        val targetScale = scaleAnim.value.coerceIn(minCoverScale, maxScale)
+        val bounds = CropMath.computePanBounds(
+            bitmapWidth = bmp.width,
+            bitmapHeight = bmp.height,
+            viewportWidth = viewportSize.width.toFloat(),
+            viewportHeight = viewportSize.height.toFloat(),
+            userScale = targetScale,
+            cropLeft = cropRect.left,
+            cropTop = cropRect.top,
+            cropRight = cropRect.right,
+            cropBottom = cropRect.bottom,
+        )
+        val targetPanX = panXAnim.value.coerceIn(bounds.minX, bounds.maxX)
+        val targetPanY = panYAnim.value.coerceIn(bounds.minY, bounds.maxY)
+
+        scope.launch {
+            launch {
+                if (scaleAnim.value != targetScale) {
+                    scaleAnim.animateTo(targetScale, snapBackSpec)
+                }
+            }
+            launch {
+                if (panXAnim.value != targetPanX) {
+                    panXAnim.animateTo(targetPanX, snapBackSpec)
+                }
+            }
+            launch {
+                if (panYAnim.value != targetPanY) {
+                    panYAnim.animateTo(targetPanY, snapBackSpec)
+                }
+            }
+        }
+    }
+
+    val darkSurface = Color(0xFF0C0D10)
+    val dockSurface = Color(0xFF16181D)
+    val dockHairline = Color(0xFF2A2E37)
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(darkSurface),
+    ) {
+        // 顶栏
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .background(dockSurface)
+                .statusBarsPadding()
+                .padding(horizontal = 16.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            val closeInteraction = remember { MutableInteractionSource() }
+            Box(
+                modifier = Modifier
+                    .size(36.dp)
+                    .linenPressScale(closeInteraction, pressedScale = 0.92f)
+                    .background(Color(0xFF22252C), CircleShape)
+                    .clickable(
+                        interactionSource = closeInteraction,
+                        indication = null,
+                        role = Role.Button,
+                    ) {
+                        haptics.click()
+                        onCancel()
+                    },
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Close,
+                    contentDescription = "取消",
+                    tint = Color(0xFFF5F7FA),
+                    modifier = Modifier.size(19.dp),
+                )
+            }
+            Spacer(Modifier.width(12.dp))
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = "调整背景构图",
+                    color = Color(0xFFF5F7FA),
+                    style = LinenCobaltTypography.cardTitle,
+                    maxLines = 1,
+                )
+                Text(
+                    text = "单指拖动 · 双指缩放，自动贴合屏幕不留黑边",
+                    color = Color(0xFF9BA3B3),
+                    style = LinenCobaltTypography.caption,
+                    maxLines = 1,
+                )
+            }
+            val applyInteraction = remember { MutableInteractionSource() }
+            Box(
+                modifier = Modifier
+                    .linenPressScale(applyInteraction, pressedScale = 0.94f, enabled = !isSaving && editableBitmap != null)
+                    .background(colors.cobaltFill, CircleShape)
+                    .clickable(
+                        interactionSource = applyInteraction,
+                        indication = null,
+                        enabled = !isSaving && editableBitmap != null,
+                        role = Role.Button,
+                    ) {
+                        val bmp = editableBitmap ?: return@clickable
+                        if (cropRect.isEmpty || viewportSize.width <= 0 || viewportSize.height <= 0) return@clickable
+                        isSaving = true
+                        scope.launch {
+                            // 保存前强制夹紧到图片有效边界，杜绝任何黑边
+                            val finalScale = scaleAnim.value.coerceIn(minCoverScale, maxScale)
+                            val bounds = CropMath.computePanBounds(
+                                bitmapWidth = bmp.width,
+                                bitmapHeight = bmp.height,
+                                viewportWidth = viewportSize.width.toFloat(),
+                                viewportHeight = viewportSize.height.toFloat(),
+                                userScale = finalScale,
+                                cropLeft = cropRect.left,
+                                cropTop = cropRect.top,
+                                cropRight = cropRect.right,
+                                cropBottom = cropRect.bottom,
+                            )
+                            val finalPanX = panXAnim.value.coerceIn(bounds.minX, bounds.maxX)
+                            val finalPanY = panYAnim.value.coerceIn(bounds.minY, bounds.maxY)
+
+                            val srcCrop = CropMath.mapViewportCropToBitmapRect(
+                                bitmapWidth = bmp.width,
+                                bitmapHeight = bmp.height,
+                                viewportWidth = viewportSize.width.toFloat(),
+                                viewportHeight = viewportSize.height.toFloat(),
+                                userScale = finalScale,
+                                panX = finalPanX,
+                                panY = finalPanY,
+                                cropLeft = cropRect.left,
+                                cropTop = cropRect.top,
+                                cropRight = cropRect.right,
+                                cropBottom = cropRect.bottom,
+                            )
+                            val saved = ScheduleBackgroundStore.saveCroppedBitmap(
+                                context = context,
+                                source = bmp,
+                                cropRect = srcCrop,
+                                scheduleId = scheduleId,
+                                previousPath = previousPath,
+                            )
+                            isSaving = false
+                            if (saved != null) {
+                                haptics.confirm()
+                                onCroppedSaved(saved)
+                            } else {
+                                haptics.reject()
+                                onError("裁切保存失败，请重试")
+                            }
+                        }
+                    }
+                    .padding(horizontal = 18.dp, vertical = 8.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    text = if (isSaving) "保存中…" else "应用",
+                    color = colors.onCobalt,
+                    style = LinenCobaltTypography.action,
+                )
+            }
+        }
+
+        // 中央纯背景交互画布（固定居中屏幕比例课表框 + 仅拖放背景图）
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .weight(1f)
+                .clipToBounds()
+                .onSizeChanged { viewportSize = it }
+                .pointerInput(editableBitmap, cropRect, minCoverScale, maxScale) {
+                    val bmp = editableBitmap ?: return@pointerInput
+                    if (cropRect.isEmpty) return@pointerInput
+
+                    awaitEachGesture {
+                        val firstDown = awaitFirstDown(requireUnconsumed = false)
+                        val vpW = size.width.toFloat()
+                        val vpH = size.height.toFloat()
+
+                        var activeSinglePointerId: PointerId? = firstDown.id
+                        var wasMultiTouch = false
+
+                        try {
+                            while (true) {
+                                val event = awaitPointerEvent()
+                                val activeChanges = event.changes.filter { it.pressed }
+                                if (activeChanges.isEmpty()) break
+
+                                if (activeChanges.size >= 2) {
+                                    wasMultiTouch = true
+                                    activeSinglePointerId = null
+
+                                    val zoom = event.calculateZoom()
+                                    val pan = event.calculatePan()
+                                    val centroid = event.calculateCentroid(useCurrent = true)
+                                    val oldScale = scaleAnim.value
+                                    // 允许轻微弹性缩到 0.82 * minCoverScale，松手即弹簧回位
+                                    val minElasticScale = minCoverScale * 0.82f
+                                    val maxElasticScale = maxScale * 1.15f
+                                    val newScale = (oldScale * zoom).coerceIn(minElasticScale, maxElasticScale)
+                                    val scaleRatio = newScale / oldScale
+
+                                    val cx = centroid.x - vpW / 2f
+                                    val cy = centroid.y - vpH / 2f
+                                    val nextPanX = (panXAnim.value - cx) * scaleRatio + cx + pan.x
+                                    val nextPanY = (panYAnim.value - cy) * scaleRatio + cy + pan.y
+
+                                    scope.launch {
+                                        scaleAnim.snapTo(newScale)
+                                        panXAnim.snapTo(nextPanX)
+                                        panYAnim.snapTo(nextPanY)
+                                    }
+                                    activeChanges.forEach { it.consume() }
+                                } else {
+                                    val change = activeChanges.first()
+                                    // 双指退回单指或切换手指首帧仅重设锚点，彻底杜绝跳动
+                                    if (wasMultiTouch || activeSinglePointerId != change.id) {
+                                        wasMultiTouch = false
+                                        activeSinglePointerId = change.id
+                                        change.consume()
+                                        continue
+                                    }
+
+                                    val delta = change.positionChange()
+                                    if (delta != Offset.Zero) {
+                                        change.consume()
+                                        val bounds = CropMath.computePanBounds(
+                                            bitmapWidth = bmp.width,
+                                            bitmapHeight = bmp.height,
+                                            viewportWidth = vpW,
+                                            viewportHeight = vpH,
+                                            userScale = scaleAnim.value.coerceAtLeast(minCoverScale),
+                                            cropLeft = cropRect.left,
+                                            cropTop = cropRect.top,
+                                            cropRight = cropRect.right,
+                                            cropBottom = cropRect.bottom,
+                                        )
+                                        // 越出图片边界时施加 0.28x 橡皮筋阻尼，提示已达边界
+                                        val curX = panXAnim.value
+                                        val curY = panYAnim.value
+                                        val dampX = if ((curX < bounds.minX && delta.x < 0f) || (curX > bounds.maxX && delta.x > 0f)) 0.28f else 1f
+                                        val dampY = if ((curY < bounds.minY && delta.y < 0f) || (curY > bounds.maxY && delta.y > 0f)) 0.28f else 1f
+                                        scope.launch {
+                                            panXAnim.snapTo(curX + delta.x * dampX)
+                                            panYAnim.snapTo(curY + delta.y * dampY)
+                                        }
+                                    }
+                                }
+                            }
+                        } finally {
+                            // 松手后自动平滑弹簧归位到图片合法边界内，确保选区永不露黑边
+                            settleWithinImageBounds()
+                        }
+                    }
+                },
+            contentAlignment = Alignment.Center,
+        ) {
+            if (isLoading || imageBitmap == null) {
+                Text(
+                    text = "正在加载高清原图…",
+                    color = Color(0xFF9BA3B3),
+                    style = LinenCobaltTypography.body,
+                )
+            } else {
+                // 底层可缩放平移原图（graphicsLayer 读取 Animatable，零重组）
+                Image(
+                    bitmap = imageBitmap,
+                    contentDescription = null,
+                    contentScale = ContentScale.Fit,
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .graphicsLayer {
+                            val s = scaleAnim.value
+                            scaleX = s
+                            scaleY = s
+                            translationX = panXAnim.value
+                            translationY = panYAnim.value
+                        },
+                )
+
+                // 固定居中手机比例框内的实时课表叠加预览
+                if (!cropRect.isEmpty && showScheduleOverlay) {
+                    val boxWdp = with(density) { cropRect.width.toDp() }
+                    val boxHdp = with(density) { cropRect.height.toDp() }
+                    CropLiveScheduleOverlay(
+                        dimAlpha = dimAlpha,
+                        cardCornerDp = cardCornerDp,
+                        cardAlpha = cardAlpha,
+                        fontSizeSp = fontSizeSp,
+                        showGridLines = showGridLines,
+                        showTeacher = showTeacher,
+                        modifier = Modifier
+                            .align(Alignment.TopStart)
+                            .offset { IntOffset(cropRect.left.roundToInt(), cropRect.top.roundToInt()) }
+                            .size(width = boxWdp, height = boxHdp)
+                            .clipToBounds(),
+                    )
+                }
+
+                // 外部暗化遮罩 + 简洁屏幕比例边框
+                if (!cropRect.isEmpty) {
+                    val accentColor = colors.cobalt
+                    Canvas(modifier = Modifier.fillMaxSize()) {
+                        val scrim = Color.Black.copy(alpha = 0.64f)
+                        drawRect(scrim, Offset.Zero, Size(size.width, cropRect.top.coerceAtLeast(0f)))
+                        drawRect(scrim, Offset(0f, cropRect.bottom), Size(size.width, (size.height - cropRect.bottom).coerceAtLeast(0f)))
+                        drawRect(scrim, Offset(0f, cropRect.top), Size(cropRect.left.coerceAtLeast(0f), cropRect.height.coerceAtLeast(0f)))
+                        drawRect(scrim, Offset(cropRect.right, cropRect.top), Size((size.width - cropRect.right).coerceAtLeast(0f), cropRect.height.coerceAtLeast(0f)))
+
+                        drawRect(
+                            color = Color.White.copy(alpha = 0.88f),
+                            topLeft = cropRect.topLeft,
+                            size = cropRect.size,
+                            style = Stroke(width = 1.25.dp.toPx()),
+                        )
+
+                        // 四角克制 L 形构图标记（仅视觉边界提示，不可拖拽移框）
+                        val arm = min(18.dp.toPx(), min(cropRect.width, cropRect.height) * 0.12f)
+                        val cornerStroke = 2.75.dp.toPx()
+                        drawLine(accentColor, Offset(cropRect.left, cropRect.top), Offset(cropRect.left + arm, cropRect.top), cornerStroke)
+                        drawLine(accentColor, Offset(cropRect.left, cropRect.top), Offset(cropRect.left, cropRect.top + arm), cornerStroke)
+                        drawLine(accentColor, Offset(cropRect.right - arm, cropRect.top), Offset(cropRect.right, cropRect.top), cornerStroke)
+                        drawLine(accentColor, Offset(cropRect.right, cropRect.top), Offset(cropRect.right, cropRect.top + arm), cornerStroke)
+                        drawLine(accentColor, Offset(cropRect.left, cropRect.bottom), Offset(cropRect.left + arm, cropRect.bottom), cornerStroke)
+                        drawLine(accentColor, Offset(cropRect.left, cropRect.bottom - arm), Offset(cropRect.left, cropRect.bottom), cornerStroke)
+                        drawLine(accentColor, Offset(cropRect.right - arm, cropRect.bottom), Offset(cropRect.right, cropRect.bottom), cornerStroke)
+                        drawLine(accentColor, Offset(cropRect.right, cropRect.bottom - arm), Offset(cropRect.right, cropRect.bottom), cornerStroke)
+                    }
+                }
+            }
+        }
+
+        // 极简单行底栏（仅保留实时课表预览开关 + 重置）
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .background(dockSurface)
+                .drawBehind {
+                    drawRect(dockHairline, Offset.Zero, Size(size.width, 0.75.dp.toPx()))
+                }
+                .navigationBarsPadding()
+                .padding(horizontal = 16.dp, vertical = 12.dp),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            val previewInteraction = remember { MutableInteractionSource() }
+            Row(
+                modifier = Modifier
+                    .weight(1f)
+                    .height(40.dp)
+                    .linenPressScale(previewInteraction, pressedScale = 0.96f)
+                    .background(
+                        color = if (showScheduleOverlay) colors.cobaltSoft else Color(0xFF22252C),
+                        shape = CircleShape,
+                    )
+                    .clickable(
+                        interactionSource = previewInteraction,
+                        indication = null,
+                        role = Role.Switch,
+                    ) {
+                        haptics.click()
+                        showScheduleOverlay = !showScheduleOverlay
+                    }
+                    .padding(horizontal = 14.dp),
+                horizontalArrangement = Arrangement.Center,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.GridView,
+                    contentDescription = null,
+                    tint = if (showScheduleOverlay) colors.cobalt else Color(0xFF9BA3B3),
+                    modifier = Modifier.size(16.dp),
+                )
+                Spacer(Modifier.width(6.dp))
+                Text(
+                    text = if (showScheduleOverlay) "实时课表预览：开" else "实时课表预览：关",
+                    color = if (showScheduleOverlay) colors.cobalt else Color(0xFFD5D9E2),
+                    fontFamily = LinenUiFont,
+                    fontSize = 13.5.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                )
+            }
+
+            val resetInteraction = remember { MutableInteractionSource() }
+            Row(
+                modifier = Modifier
+                    .height(40.dp)
+                    .linenPressScale(resetInteraction, pressedScale = 0.95f)
+                    .background(Color(0xFF22252C), CircleShape)
+                    .clickable(
+                        interactionSource = resetInteraction,
+                        indication = null,
+                        role = Role.Button,
+                    ) {
+                        haptics.tick()
+                        scope.launch {
+                            launch { scaleAnim.animateTo(minCoverScale, snapBackSpec) }
+                            launch { panXAnim.animateTo(0f, snapBackSpec) }
+                            launch { panYAnim.animateTo(0f, snapBackSpec) }
+                        }
+                    }
+                    .padding(horizontal = 16.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Refresh,
+                    contentDescription = null,
+                    tint = Color(0xFFD5D9E2),
+                    modifier = Modifier.size(16.dp),
+                )
+                Spacer(Modifier.width(4.dp))
+                Text(
+                    text = "重置",
+                    color = Color(0xFFD5D9E2),
+                    fontFamily = LinenUiFont,
+                    fontSize = 13.5.sp,
+                    fontWeight = FontWeight.Medium,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun CropLiveScheduleOverlay(
+    dimAlpha: Float,
+    cardCornerDp: Int,
+    cardAlpha: Float,
+    fontSizeSp: Int,
+    showGridLines: Boolean,
+    showTeacher: Boolean,
+    modifier: Modifier = Modifier,
+) {
+    val colors = LocalLinenColors.current
+    val shape = RoundedCornerShape(cardCornerDp.coerceIn(4, 16).dp)
+    val gridLineColor = colors.hairline.copy(alpha = if (colors.isDark) 0.40f else 0.55f)
+    val clampedDim = dimAlpha.coerceIn(0f, 0.8f)
+
+    Box(
+        modifier = modifier.drawBehind {
+            if (clampedDim > 0.005f) {
+                drawRect(Color.Black.copy(alpha = clampedDim))
+            }
+        },
+    ) {
+        Column(modifier = Modifier.fillMaxSize()) {
+            // 模拟半透星期表头
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(colors.paper.copy(alpha = 0.84f))
+                    .padding(horizontal = 6.dp, vertical = 5.dp),
+                horizontalArrangement = Arrangement.SpaceEvenly,
+            ) {
+                listOf("一", "二", "三", "四", "五").forEachIndexed { idx, d ->
+                    Text(
+                        text = d,
+                        color = if (idx == 2) colors.cobalt else colors.secondary,
+                        fontFamily = LinenUiFont,
+                        fontSize = 10.sp,
+                        fontWeight = if (idx == 2) FontWeight.Bold else FontWeight.Medium,
+                    )
+                }
+            }
+
+            // 模拟网格 + 3 张莫兰迪样板课卡
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(1f)
+                    .drawBehind {
+                        if (showGridLines) {
+                            val stroke = 0.5.dp.toPx()
+                            val rowH = size.height / 5f
+                            val colW = size.width / 5f
+                            for (r in 1..4) {
+                                drawLine(gridLineColor, Offset(0f, r * rowH), Offset(size.width, r * rowH), stroke)
+                            }
+                            for (c in 1..4) {
+                                drawLine(gridLineColor, Offset(c * colW, 0f), Offset(c * colW, size.height), stroke)
+                            }
+                        }
+                    }
+                    .padding(3.dp),
+                horizontalArrangement = Arrangement.spacedBy(3.dp),
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    MiniOverlayCard(
+                        title = "计算机网络",
+                        room = "北3A203",
+                        teacher = if (showTeacher) "蒋巍巍" else "",
+                        hex = "#4E6AF0",
+                        cardAlpha = cardAlpha,
+                        fontSizeSp = (fontSizeSp - 2).coerceAtLeast(8),
+                        shape = shape,
+                        modifier = Modifier.fillMaxWidth().height(64.dp),
+                    )
+                }
+                Spacer(Modifier.weight(1f))
+                Column(modifier = Modifier.weight(1f)) {
+                    Spacer(Modifier.height(42.dp))
+                    MiniOverlayCard(
+                        title = "操作系统",
+                        room = "北3C403",
+                        teacher = if (showTeacher) "彭春" else "",
+                        hex = "#0EA5A4",
+                        cardAlpha = cardAlpha,
+                        fontSizeSp = (fontSizeSp - 2).coerceAtLeast(8),
+                        shape = shape,
+                        modifier = Modifier.fillMaxWidth().height(64.dp),
+                    )
+                }
+                Spacer(Modifier.weight(1f))
+                Column(modifier = Modifier.weight(1f)) {
+                    Spacer(Modifier.height(16.dp))
+                    MiniOverlayCard(
+                        title = "体系结构",
+                        room = "北2A212",
+                        teacher = if (showTeacher) "王若帆" else "",
+                        hex = "#D47248",
+                        cardAlpha = cardAlpha,
+                        fontSizeSp = (fontSizeSp - 2).coerceAtLeast(8),
+                        shape = shape,
+                        modifier = Modifier.fillMaxWidth().height(60.dp),
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun MiniOverlayCard(
+    title: String,
+    room: String,
+    teacher: String,
+    hex: String,
+    cardAlpha: Float,
+    fontSizeSp: Int,
+    shape: RoundedCornerShape,
+    modifier: Modifier = Modifier,
+) {
+    val colors = LocalLinenColors.current
+    val style = LinenCoursePalette.resolveCardStyle(hex, colors.isDark, cardAlpha)
+    Box(
+        modifier = modifier
+            .background(style.container, shape)
+            .border(0.75.dp, style.border, shape)
+            .drawBehind {
+                val barW = 2.dp.toPx()
+                drawRoundRect(
+                    color = style.accentBar,
+                    topLeft = Offset(2.dp.toPx(), 4.dp.toPx()),
+                    size = Size(barW, (size.height - 8.dp.toPx()).coerceAtLeast(6.dp.toPx())),
+                    cornerRadius = CornerRadius(barW / 2f, barW / 2f),
+                )
+            }
+            .padding(start = 6.dp, end = 3.dp, top = 3.dp, bottom = 3.dp),
+    ) {
+        Column {
+            Text(
+                text = title,
+                color = style.titleColor,
+                fontFamily = LinenUiFont,
+                fontSize = fontSizeSp.sp,
+                lineHeight = (fontSizeSp + 2).sp,
+                fontWeight = FontWeight.SemiBold,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Text(
+                text = "@$room",
+                color = style.subtitleColor,
+                fontFamily = LinenUiFont,
+                fontSize = (fontSizeSp - 1).coerceAtLeast(7).sp,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            if (teacher.isNotBlank()) {
+                Text(
+                    text = teacher,
+                    color = style.subtitleColor.copy(alpha = 0.85f),
+                    fontFamily = LinenUiFont,
+                    fontSize = (fontSizeSp - 1).coerceAtLeast(7).sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
+    }
+}

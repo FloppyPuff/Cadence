@@ -1,0 +1,115 @@
+package app.cadence.android.widget
+
+import android.content.Context
+import android.content.Intent
+import android.net.Uri
+import androidx.glance.action.Action
+import androidx.glance.appwidget.action.actionStartActivity
+import androidx.glance.appwidget.updateAll
+import app.cadence.android.MainActivity
+import app.cadence.android.data.local.db.ScheduleDatabase
+import app.cadence.android.data.local.db.entity.CourseWithNodes
+import app.cadence.android.data.local.db.entity.ScheduleSwapEntity
+import app.cadence.android.data.local.db.entity.ScheduleTableEntity
+import app.cadence.android.data.local.db.entity.TimeSlotEntity
+import app.cadence.android.data.local.prefs.UserPreferencesDataStore
+import dagger.hilt.EntryPoint
+import dagger.hilt.InstallIn
+import dagger.hilt.android.EntryPointAccessors
+import dagger.hilt.components.SingletonComponent
+import kotlinx.coroutines.flow.first
+
+@EntryPoint
+@InstallIn(SingletonComponent::class)
+interface WidgetEntryPoint {
+    fun database(): ScheduleDatabase
+    fun prefsDataStore(): UserPreferencesDataStore
+    fun widgetDataMapper(): WidgetDataMapper
+}
+
+data class LoadedWidgetSource(
+    val schedule: ScheduleTableEntity?,
+    val courses: List<CourseWithNodes>,
+    val swaps: List<ScheduleSwapEntity>,
+    val timeSlots: List<TimeSlotEntity>,
+)
+
+object WidgetDataLoader {
+
+    fun entryPoint(context: Context): WidgetEntryPoint =
+        EntryPointAccessors.fromApplication(context.applicationContext, WidgetEntryPoint::class.java)
+
+    suspend fun loadForConfig(
+        context: Context,
+        config: WidgetInstanceConfig,
+    ): LoadedWidgetSource {
+        val ep = entryPoint(context)
+        val db = ep.database()
+        val prefs = ep.prefsDataStore().preferencesFlow.first()
+        val scheduleDao = db.scheduleTableDao()
+
+        val targetId = if (config.scheduleId > 0L) config.scheduleId else prefs.activeScheduleId
+        val schedule = targetId?.let { scheduleDao.getById(it) } ?: scheduleDao.getFirst()
+            ?: return LoadedWidgetSource(null, emptyList(), emptyList(), emptyList())
+
+        val courses = db.courseDao().getCoursesWithNodes(schedule.id)
+        val swaps = db.scheduleSwapDao().getBySchedule(schedule.id)
+        val templateWithSlots = db.timeTableTemplateDao().getByIdWithSlots(schedule.timeTableTemplateId)
+        val timeSlots = templateWithSlots?.sortedSlots.orEmpty()
+
+        return LoadedWidgetSource(
+            schedule = schedule,
+            courses = courses,
+            swaps = swaps,
+            timeSlots = timeSlots,
+        )
+    }
+}
+
+object WidgetDeepLinks {
+    const val SCHEME = "cadence"
+
+    fun openScheduleAction(context: Context, scheduleId: Long): Action {
+        val intent = Intent(context, MainActivity::class.java).apply {
+            action = Intent.ACTION_VIEW
+            data = Uri.parse("$SCHEME://schedule/$scheduleId")
+            flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
+        }
+        return actionStartActivity(intent)
+    }
+
+    fun openCourseAction(
+        context: Context,
+        scheduleId: Long,
+        courseId: Long,
+        nodeId: Long,
+    ): Action {
+        val intent = Intent(context, MainActivity::class.java).apply {
+            action = Intent.ACTION_VIEW
+            data = Uri.parse("$SCHEME://course/$courseId/node/$nodeId?scheduleId=$scheduleId")
+            flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
+        }
+        return actionStartActivity(intent)
+    }
+
+    fun buildCourseIntent(
+        context: Context,
+        scheduleId: Long,
+        courseId: Long,
+        nodeId: Long,
+    ): Intent = Intent(context, MainActivity::class.java).apply {
+        action = Intent.ACTION_VIEW
+        data = Uri.parse("$SCHEME://course/$courseId/node/$nodeId?scheduleId=$scheduleId")
+        flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
+    }
+}
+
+object WidgetRefreshHelper {
+    suspend fun refreshAll(context: Context) {
+        val appContext = context.applicationContext
+        runCatching { FocusNextWidget().updateAll(appContext) }
+        runCatching { TodayListWidget().updateAll(appContext) }
+        runCatching { DualDayWidget().updateAll(appContext) }
+        runCatching { WeekGridWidget().updateAll(appContext) }
+    }
+}

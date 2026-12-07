@@ -1,0 +1,21 @@
+# Local machine & secrets (never commit)
+local.properties
+signing.properties
+*.jks
+*.keystore
+*.p12
+
+# Build & IDE
+.gradle/
+build/
+app/build/
+.idea/
+*.iml
+captures/
+.cxx/
+.kotlin/
+
+# OS & misc
+.DS_Store
+Thumbs.db
+*.log
