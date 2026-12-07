@@ -614,19 +614,20 @@ fun CadenceRoot(
             }
 
             // Z=1 第一层容器变形浮层：承载 7 个二级设置页 + 同窗口全屏 CourseDetailScreen；
-            // 当 Z=2 课程编辑页从详情内推入时，本层同步退入景深并让出预测性返回优先级，编辑返回后原锚点完好保留。
+            // 注意：绝不能在空载的 Z=1 兄弟节点上常驻全屏 pointerInput（会截断下层 Z=0 主页命中测试），
+            // 仅当 Z=1 自身可见且 Z=2 盖在上方时，由 ContainerTransformHost 内部按需拦截触摸。
             val activeSchedule = uiState.activeSchedule
             ContainerTransformHost(
                 controller = primaryController,
                 predictiveBackEnabled = !editorController.isVisible && pendingDeleteItem == null && !showNotificationGuide,
+                blockTouchesProvider = { editorController.shouldBlockUnderlyingTouches },
                 modifier = Modifier
                     .fillMaxSize()
                     .depthBackgroundTransition(
                         depthProgressProvider = { editorController.effectiveDepthProgress },
                         isDark = colors.isDark,
                         reducedMotion = reducedMotion,
-                    )
-                    .blockUnderlyingTouches { editorController.shouldBlockUnderlyingTouches },
+                    ),
             ) { route, dismissPrimary ->
                 when (route) {
                     is PrimaryOverlayRoute.CourseDetail -> CourseDetailScreen(

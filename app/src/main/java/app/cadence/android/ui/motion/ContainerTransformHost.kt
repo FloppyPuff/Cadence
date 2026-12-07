@@ -391,6 +391,7 @@ fun <T : Any> ContainerTransformHost(
     controller: ContainerTransformController<T>,
     modifier: Modifier = Modifier,
     predictiveBackEnabled: Boolean = true,
+    blockTouchesProvider: (() -> Boolean)? = null,
     content: @Composable (payload: T, dismiss: () -> Unit) -> Unit,
 ) {
     val colors = LocalLinenColors.current
@@ -516,6 +517,13 @@ fun <T : Any> ContainerTransformHost(
             Box(
                 modifier = Modifier
                     .fillMaxSize()
+                    .then(
+                        if (blockTouchesProvider != null) {
+                            Modifier.blockUnderlyingTouches(blockTouchesProvider)
+                        } else {
+                            Modifier
+                        },
+                    )
                     .drawWithContent {
                         val p = controller.flightProgress.value.coerceIn(0f, 1f)
                         val pBack = controller.predictiveProgress.value.coerceIn(0f, 1f)
