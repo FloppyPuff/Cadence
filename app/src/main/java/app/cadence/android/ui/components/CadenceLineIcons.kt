@@ -549,6 +549,26 @@ object CadenceLineIcons {
         }
     }
 
+    /** 动画速度（1.75dp 圆头线性动效圆球 + 流体速度尾迹） */
+    val MotionSpeed: ImageVector by lazy {
+        lineIcon("CadenceLineMotionSpeed") {
+            strokePath {
+                // 右侧主体动效圆球
+                moveTo(20.1f, 12f)
+                arcTo(4.35f, 4.35f, 0f, true, true, 11.4f, 12f)
+                arcTo(4.35f, 4.35f, 0f, true, true, 20.1f, 12f)
+                close()
+                // 左侧三条错落流体速度线
+                moveTo(5.6f, 8.2f)
+                horizontalLineTo(9.4f)
+                moveTo(3.5f, 12f)
+                horizontalLineTo(8.6f)
+                moveTo(5.6f, 15.8f)
+                horizontalLineTo(9.4f)
+            }
+        }
+    }
+
     /** 在后台线程预热所有常用矢量图标路径，消除冷启动首次切页时的 lazy 构建毛刺 */
     fun warmUp() {
         Plus
@@ -578,5 +598,6 @@ object CadenceLineIcons {
         BellRing
         AlarmClock
         PlayOutline
+        MotionSpeed
     }
 }

@@ -61,6 +61,7 @@ import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.draw.dropShadow
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -71,6 +72,8 @@ import androidx.compose.ui.graphics.shadow.Shadow
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.ParentDataModifier
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
@@ -107,6 +110,7 @@ import app.cadence.android.ui.components.LinenTopBarIconButton
 import app.cadence.android.ui.components.linenEdgeArrivalHaptics
 import app.cadence.android.ui.components.linenPressScale
 import app.cadence.android.ui.haptics.LocalLinenHaptics
+import app.cadence.android.ui.motion.LocalMotionAnchorRegistry
 import app.cadence.android.ui.motion.SharedMotionKeys
 import app.cadence.android.ui.motion.motionAnchor
 import app.cadence.android.ui.theme.DisplayFontFamily
@@ -745,11 +749,19 @@ private fun WeekGridPage(
             }
         }
 
-        // 可滚动节次网格
+        // 可滚动节次网格：静止态（!isUpdatesFrozen）记录可视滚动窗口边界，防底部卡片收起时戳穿悬浮底栏
+        val anchorRegistry = LocalMotionAnchorRegistry.current
+        val gridViewportHolder = remember { arrayOfNulls<Rect>(1) }
+        val gridViewportProvider = remember(gridViewportHolder) { { gridViewportHolder[0] } }
         Column(
             modifier = Modifier
                 .fillMaxWidth()
                 .weight(1f)
+                .onGloballyPositioned { coords ->
+                    if (coords.isAttached && anchorRegistry?.isUpdatesFrozen != true) {
+                        gridViewportHolder[0] = coords.boundsInRoot()
+                    }
+                }
                 .linenEdgeArrivalHaptics(scrollState)
                 .verticalScroll(scrollState),
         ) {
@@ -945,6 +957,8 @@ private fun WeekGridPage(
                                             cornerRadiusDp = cornerDp.value,
                                             surfaceColor = anchorStyle.container,
                                             accentColor = anchorStyle.accentBar,
+                                            viewportClipProvider = gridViewportProvider,
+                                            respectBottomOccludingBar = true,
                                         ),
                                 )
                             }

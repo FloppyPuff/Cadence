@@ -22,6 +22,7 @@ import app.cadence.android.data.parser.BackupRestoreMode
 import app.cadence.android.data.parser.ParsedCourseItem
 import app.cadence.android.data.parser.ScheduleBackupPayload
 import app.cadence.android.ui.theme.LinenCoursePalette
+import app.cadence.android.ui.motion.MotionSpeedPreset
 import app.cadence.android.ui.theme.LinenThemeMode
 import app.cadence.android.widget.WidgetUpdateScheduler
 import dagger.hilt.android.qualifiers.ApplicationContext
@@ -385,6 +386,10 @@ class ScheduleRepositoryImpl @Inject constructor(
 
     override suspend fun setHapticsEnabled(enabled: Boolean) {
         prefsDataStore.setHapticsEnabled(enabled)
+    }
+
+    override suspend fun setMotionSpeed(preset: MotionSpeedPreset) {
+        prefsDataStore.setMotionSpeed(preset)
     }
 
     override suspend fun setNotificationGuideCompleted(completed: Boolean) {

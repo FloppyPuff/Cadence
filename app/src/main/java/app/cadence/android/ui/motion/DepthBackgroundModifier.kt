@@ -51,6 +51,7 @@ fun Modifier.depthBackgroundTransition(
     }
     .drawWithContent {
         drawContent()
+        if (reducedMotion) return@drawWithContent
         val p = depthProgressProvider().coerceIn(0f, 1f)
         if (p > 0.002f) {
             val scrimAlpha = ContainerMotionTokens.computeDepthScrimAlpha(p, isDark)

@@ -27,34 +27,134 @@ class ContainerMotionMathTest {
     }
 
     @Test
-    fun `asymmetric crossfade avoids blank white gap while closing and keeps surface opaque`() {
-        // Opening: source 0% -> 24% (1 -> 0), target 18% -> 72% (0 -> 1)
+    fun `MotionSpeedPreset maps all four tiers to expected physics stiffness and OFF degradation`() {
+        val elegant = ContainerMotionTokens.profileFor(MotionSpeedPreset.ELEGANT)
+        val smooth = ContainerMotionTokens.profileFor(MotionSpeedPreset.SMOOTH)
+        val snappy = ContainerMotionTokens.profileFor(MotionSpeedPreset.SNAPPY)
+        val off = ContainerMotionTokens.profileFor(MotionSpeedPreset.OFF)
+
+        assertEquals(175f, elegant.boundsSpring.stiffness, 0.01f)
+        assertEquals(0.85f, elegant.boundsSpring.dampingRatio, 0.001f)
+        assertEquals(260f, smooth.boundsSpring.stiffness, 0.01f)
+        assertEquals(0.86f, smooth.boundsSpring.dampingRatio, 0.001f)
+        assertEquals(400f, snappy.boundsSpring.stiffness, 0.01f)
+        assertEquals(0.88f, snappy.boundsSpring.dampingRatio, 0.001f)
+
+        // Stiffness strictly increases from ELEGANT -> SMOOTH -> SNAPPY (including tab bar spring)
+        assertTrue(elegant.boundsSpring.stiffness < smooth.boundsSpring.stiffness)
+        assertTrue(smooth.boundsSpring.stiffness < snappy.boundsSpring.stiffness)
+        assertTrue(elegant.tabExpandSpring.stiffness < smooth.tabExpandSpring.stiffness)
+        assertTrue(smooth.tabExpandSpring.stiffness < snappy.tabExpandSpring.stiffness)
+
+        // Default BoundsSpring matches new default SMOOTH tier
+        assertEquals(smooth.boundsSpring.stiffness, ContainerMotionTokens.BoundsSpring.stiffness, 0.01f)
+
+        // OFF disables container transform and depth blur and falls back to 120ms lightweight fade
+        assertTrue(elegant.isContainerTransformEnabled && elegant.isDepthBlurEnabled)
+        assertTrue(smooth.isContainerTransformEnabled && smooth.isDepthBlurEnabled)
+        assertTrue(snappy.isContainerTransformEnabled && snappy.isDepthBlurEnabled)
+        assertTrue(!off.isContainerTransformEnabled)
+        assertTrue(!off.isDepthBlurEnabled)
+        assertEquals(120, off.fadeDurationMs)
+    }
+
+    @Test
+    fun `staggered crossfade eliminates dual-title ghosting while keeping surface opaque down to 0_06f`() {
+        // Opening: source fades out rapidly 0.00 -> 0.16, target fades in 0.14 -> 0.36
         assertEquals(1f, ContainerMotionTokens.computeSourceContentAlpha(0f, isClosing = false), 0.001f)
-        assertTrue(ContainerMotionTokens.computeSourceContentAlpha(0.12f, isClosing = false) in 0.45f..0.55f)
-        assertEquals(0f, ContainerMotionTokens.computeSourceContentAlpha(0.24f, isClosing = false), 0.001f)
+        assertEquals(0.5f, ContainerMotionTokens.computeSourceContentAlpha(0.08f, isClosing = false), 0.001f)
+        assertEquals(0f, ContainerMotionTokens.computeSourceContentAlpha(0.16f, isClosing = false), 0.001f)
 
-        assertEquals(0f, ContainerMotionTokens.computeTargetContentAlpha(0.18f, isClosing = false), 0.001f)
-        assertTrue(ContainerMotionTokens.computeTargetContentAlpha(0.45f, isClosing = false) in 0.45f..0.55f)
-        assertEquals(1f, ContainerMotionTokens.computeTargetContentAlpha(0.72f, isClosing = false), 0.001f)
+        assertEquals(0f, ContainerMotionTokens.computeTargetContentAlpha(0.14f, isClosing = false), 0.001f)
+        assertTrue(ContainerMotionTokens.computeTargetContentAlpha(0.25f, isClosing = false) in 0.45f..0.55f)
+        assertEquals(1f, ContainerMotionTokens.computeTargetContentAlpha(0.36f, isClosing = false), 0.001f)
+        // Main flight (0.36..1.00) has pure target content with zero source overlay
+        assertEquals(0f, ContainerMotionTokens.computeSourceContentAlpha(0.36f, isClosing = false), 0.001f)
+        assertEquals(1f, ContainerMotionTokens.computeTargetContentAlpha(0.50f, isClosing = false), 0.001f)
 
-        // Closing: target stays legible down past 0.22f (0.52 -> 0.18), source emerges 0.45 -> 0.15 -> ZERO blank white gap!
-        assertTrue(ContainerMotionTokens.computeTargetContentAlpha(0.25f, isClosing = true) > 0.15f)
-        assertEquals(0f, ContainerMotionTokens.computeTargetContentAlpha(0.18f, isClosing = true), 0.001f)
-        assertEquals(0f, ContainerMotionTokens.computeSourceContentAlpha(0.45f, isClosing = true), 0.001f)
-        assertEquals(1f, ContainerMotionTokens.computeSourceContentAlpha(0.15f, isClosing = true), 0.001f)
-        for (step in 15..52) {
+        // Closing: target stays 100% clear from 1.00 -> 0.30, fades out 0.30 -> 0.16; source emerges 0.18 -> 0.04
+        assertEquals(1f, ContainerMotionTokens.computeTargetContentAlpha(0.50f, isClosing = true), 0.001f)
+        assertEquals(1f, ContainerMotionTokens.computeTargetContentAlpha(0.30f, isClosing = true), 0.001f)
+        assertEquals(0f, ContainerMotionTokens.computeTargetContentAlpha(0.16f, isClosing = true), 0.001f)
+
+        assertEquals(0f, ContainerMotionTokens.computeSourceContentAlpha(0.30f, isClosing = true), 0.001f)
+        assertEquals(0f, ContainerMotionTokens.computeSourceContentAlpha(0.18f, isClosing = true), 0.001f)
+        assertEquals(1f, ContainerMotionTokens.computeSourceContentAlpha(0.04f, isClosing = true), 0.001f)
+
+        // Zero simultaneous medium-opacity overlap outside the tiny 0.16..0.18 handoff window
+        for (step in 20..95) {
             val p = step / 100f
-            val combined = ContainerMotionTokens.computeTargetContentAlpha(p, isClosing = true) +
-                ContainerMotionTokens.computeSourceContentAlpha(p, isClosing = true)
-            assertTrue("No mid-flight blank white gap at p=$p (combined=$combined)", combined >= 0.75f)
+            val srcOpen = ContainerMotionTokens.computeSourceContentAlpha(p, isClosing = false)
+            val srcClose = ContainerMotionTokens.computeSourceContentAlpha(p, isClosing = true)
+            assertEquals("No source ghosting at p=$p when opening", 0f, srcOpen, 0.001f)
+            assertEquals("No source ghosting at p=$p when closing", 0f, srcClose, 0.001f)
         }
 
-        // Opaque container surface stays strictly 1f down to 0.02f when anchor is valid
+        // Opaque container surface stays strictly 1f for all progress >= 0.06f when anchor is valid
         assertEquals(1f, ContainerMotionTokens.computeContainerSurfaceAlpha(0.50f, hasValidAnchor = true), 0.001f)
-        assertEquals(1f, ContainerMotionTokens.computeContainerSurfaceAlpha(0.10f, hasValidAnchor = true), 0.001f)
-        assertEquals(1f, ContainerMotionTokens.computeContainerSurfaceAlpha(0.02f, hasValidAnchor = true), 0.001f)
-        assertEquals(0.5f, ContainerMotionTokens.computeContainerSurfaceAlpha(0.01f, hasValidAnchor = true), 0.001f)
+        assertEquals(1f, ContainerMotionTokens.computeContainerSurfaceAlpha(0.06f, hasValidAnchor = true), 0.001f)
+        assertEquals(0.5f, ContainerMotionTokens.computeContainerSurfaceAlpha(0.03f, hasValidAnchor = true), 0.001f)
         assertEquals(0f, ContainerMotionTokens.computeContainerSurfaceAlpha(0f, hasValidAnchor = true), 0.001f)
+    }
+
+    @Test
+    fun `source snapshot scale never exceeds 1_0x for narrow 7-column course cards`() {
+        // 7-column narrow card (144px wide) inside wide mid-flight container (420px / 1080px): MUST stay clamped at 1.0x!
+        assertEquals(1f, ContainerMotionTokens.computeSourceSnapshotScale(containerWidthPx = 420f, sourceWidthPx = 144f), 0.0001f)
+        assertEquals(1f, ContainerMotionTokens.computeSourceSnapshotScale(containerWidthPx = 1080f, sourceWidthPx = 144f), 0.0001f)
+        assertEquals(1f, ContainerMotionTokens.computeSourceSnapshotScale(containerWidthPx = 144f, sourceWidthPx = 144f), 0.0001f)
+        // Only scales down if container is somehow narrower than source
+        assertEquals(0.5f, ContainerMotionTokens.computeSourceSnapshotScale(containerWidthPx = 72f, sourceWidthPx = 144f), 0.0001f)
+        assertEquals(0.01f, ContainerMotionTokens.computeSourceSnapshotScale(containerWidthPx = 0f, sourceWidthPx = 144f), 0.0001f)
+    }
+
+    @Test
+    fun `bottom-occluded course cards clip cleanly above floating tab bar and freeze bar top during depth scale`() {
+        val registry = MotionAnchorRegistry()
+        val viewport = Size(1080f, 2400f)
+        val gridViewport = Rect(0f, 260f, 1080f, 2320f)
+        val floatingBarTopPx = 2120f
+        val bottomCourseKey = SharedMotionKeys.courseCard("week_13", courseId = 99L, dayOfWeek = 5, startSection = 8)
+
+        // Register stationary bottom floating bar top
+        registry.updateBottomOccludingTopPx(floatingBarTopPx)
+
+        // Course card spans y=1900..2260 (partially behind the floating tab bar at y=2120)
+        registry.registerOrUpdate(
+            key = bottomCourseKey,
+            boundsInRoot = Rect(740f, 1900f, 890f, 2260f),
+            cornerRadiusDp = 12f,
+            surfaceColor = Color.White,
+            accentColor = Color.Blue,
+            graphicsLayer = null,
+            viewportClipRect = gridViewport,
+            respectBottomOccludingBar = true,
+        )
+
+        val clipped = registry.resolveValidBounds(bottomCourseKey, viewport)
+        assertNotNull(clipped)
+        assertEquals(1900f, clipped!!.top, 0.01f)
+        assertEquals(floatingBarTopPx, clipped.bottom, 0.01f)
+
+        // During depth scale freeze, shifted floating bar top (e.g. 2060f) MUST NOT overwrite stationary top
+        registry.bindFreezeUpdatesProvider { true }
+        registry.updateBottomOccludingTopPx(2060f)
+        assertEquals(floatingBarTopPx, registry.getBottomOccludingTopPx()!!, 0.01f)
+        assertEquals(floatingBarTopPx, registry.resolveValidBounds(bottomCourseKey, viewport)!!.bottom, 0.01f)
+
+        // Card completely hidden below floating bar -> returns null for safe shrink-fade fallback
+        registry.bindFreezeUpdatesProvider { false }
+        registry.registerOrUpdate(
+            key = bottomCourseKey,
+            boundsInRoot = Rect(740f, 2115f, 890f, 2340f),
+            cornerRadiusDp = 12f,
+            surfaceColor = Color.White,
+            accentColor = Color.Blue,
+            graphicsLayer = null,
+            viewportClipRect = gridViewport,
+            respectBottomOccludingBar = true,
+        )
+        assertNull(registry.resolveValidBounds(bottomCourseKey, viewport))
     }
 
     @Test

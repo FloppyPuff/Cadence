@@ -33,6 +33,7 @@ class MainActivity : ComponentActivity() {
                 themeMode = uiState.preferences.themeMode,
                 useDynamicColor = uiState.preferences.useDynamicColor,
                 hapticsEnabled = uiState.preferences.hapticsEnabled,
+                motionSpeed = uiState.preferences.motionSpeed,
             ) {
                 CadenceRoot(
                     uiState = uiState,
@@ -61,6 +62,7 @@ class MainActivity : ComponentActivity() {
                     onThemeModeChange = viewModel::setThemeMode,
                     onDynamicColorChange = viewModel::setUseDynamicColor,
                     onHapticsEnabledChange = viewModel::setHapticsEnabled,
+                    onMotionSpeedChange = viewModel::setMotionSpeed,
                     onNotificationGuideCompleted = viewModel::markNotificationGuideCompleted,
                 )
             }

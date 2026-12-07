@@ -26,6 +26,7 @@ import app.cadence.android.domain.model.CurrentWeekInfo
 import app.cadence.android.domain.usecase.BuildWeekGridUseCase
 import app.cadence.android.domain.usecase.CalculateCurrentWeekUseCase
 import app.cadence.android.domain.usecase.GetDayCoursesUseCase
+import app.cadence.android.ui.motion.MotionSpeedPreset
 import app.cadence.android.ui.theme.LinenThemeMode
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -317,6 +318,12 @@ class MainViewModel @Inject constructor(
     fun setHapticsEnabled(enabled: Boolean) {
         viewModelScope.launch {
             repository.setHapticsEnabled(enabled)
+        }
+    }
+
+    fun setMotionSpeed(preset: MotionSpeedPreset) {
+        viewModelScope.launch {
+            repository.setMotionSpeed(preset)
         }
     }
 

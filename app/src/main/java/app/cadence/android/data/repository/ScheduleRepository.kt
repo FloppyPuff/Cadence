@@ -12,6 +12,7 @@ import app.cadence.android.data.local.prefs.UserPreferences
 import app.cadence.android.data.parser.BackupRestoreMode
 import app.cadence.android.data.parser.ParsedCourseItem
 import app.cadence.android.data.parser.ScheduleBackupPayload
+import app.cadence.android.ui.motion.MotionSpeedPreset
 import app.cadence.android.ui.theme.LinenThemeMode
 import kotlinx.coroutines.flow.Flow
 
@@ -57,5 +58,6 @@ interface ScheduleRepository {
     suspend fun setThemeMode(mode: LinenThemeMode)
     suspend fun setUseDynamicColor(enabled: Boolean)
     suspend fun setHapticsEnabled(enabled: Boolean)
+    suspend fun setMotionSpeed(preset: MotionSpeedPreset)
     suspend fun setNotificationGuideCompleted(completed: Boolean)
 }

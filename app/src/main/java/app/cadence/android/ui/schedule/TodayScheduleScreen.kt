@@ -60,7 +60,10 @@ import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.dropShadow
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
@@ -97,6 +100,7 @@ import app.cadence.android.ui.components.LinenStatusBadge
 import app.cadence.android.ui.components.linenEdgeArrivalHaptics
 import app.cadence.android.ui.components.linenPressScale
 import app.cadence.android.ui.haptics.LocalLinenHaptics
+import app.cadence.android.ui.motion.LocalMotionAnchorRegistry
 import app.cadence.android.ui.motion.SharedMotionKeys
 import app.cadence.android.ui.motion.motionAnchor
 import app.cadence.android.ui.theme.DisplayFontFamily
@@ -654,9 +658,17 @@ private fun DaySchedulePageContent(
     val colors = LocalLinenColors.current
     val haptics = LocalLinenHaptics.current
     val scrollState = rememberScrollState()
+    val anchorRegistry = LocalMotionAnchorRegistry.current
+    val listViewportHolder = remember { arrayOfNulls<Rect>(1) }
+    val listViewportProvider = remember(listViewportHolder) { { listViewportHolder[0] } }
 
     Column(
         modifier = modifier
+            .onGloballyPositioned { coords ->
+                if (coords.isAttached && anchorRegistry?.isUpdatesFrozen != true) {
+                    listViewportHolder[0] = coords.boundsInRoot()
+                }
+            }
             .linenEdgeArrivalHaptics(scrollState)
             .verticalScroll(scrollState)
             .padding(top = 18.dp, start = LinenCobaltSpacing.margin, end = LinenCobaltSpacing.margin),
@@ -845,6 +857,7 @@ private fun DaySchedulePageContent(
                                     dayOfWeek = item.node.dayOfWeek,
                                     startSection = item.startNode,
                                 ),
+                                viewportClipProvider = listViewportProvider,
                                 startClock = startClock,
                                 endClock = endClock,
                                 liveStatus = status,
@@ -904,6 +917,7 @@ private fun computeLiveCourseStatus(
 private fun DayTimelineCard(
     item: DayCourseItem,
     anchorKey: String,
+    viewportClipProvider: () -> Rect?,
     startClock: String?,
     endClock: String?,
     liveStatus: LiveCourseStatus,
@@ -928,7 +942,10 @@ private fun DayTimelineCard(
                 key = anchorKey,
                 cornerRadiusDp = 16f,
                 surfaceColor = colors.card,
-                accentColor = cardStyle.accentBar,
+                // 「今日」时间轴卡片为纯白/深灰实体底板 + 左侧 3dp 竖条，绝不向整张底板叠加强调色（消除落地 1 帧闪蓝/绿）
+                accentColor = Color.Transparent,
+                viewportClipProvider = viewportClipProvider,
+                respectBottomOccludingBar = true,
             )
             .clickable(
                 interactionSource = interaction,

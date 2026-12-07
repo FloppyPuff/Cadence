@@ -13,6 +13,10 @@ import androidx.compose.ui.graphics.drawscope.ContentDrawScope
 import androidx.compose.ui.node.DelegatableNode
 import androidx.compose.ui.node.DrawModifierNode
 import androidx.compose.ui.node.invalidateDraw
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
+import app.cadence.android.ui.motion.ContainerMotionTokens
+import app.cadence.android.ui.motion.rememberEffectiveMotionSpeed
 import kotlinx.coroutines.Job
 import androidx.compose.animation.expandHorizontally
 import androidx.compose.animation.expandVertically
@@ -1365,7 +1369,8 @@ fun LinenSegmentedPillRow(
     if (options.isEmpty()) return
     val colors = LocalLinenColors.current
     val haptics = LocalLinenHaptics.current
-    val reducedMotion = rememberReducedMotion()
+    val motionProfile = ContainerMotionTokens.profileFor(rememberEffectiveMotionSpeed())
+    val reducedMotion = !motionProfile.isContainerTransformEnabled
     val hasValidSelection = selectedIndex in options.indices
     val maxIndex = (options.size - 1).coerceAtLeast(0)
 
@@ -1395,11 +1400,11 @@ fun LinenSegmentedPillRow(
 
     val targetPos = lastValidIndex.toFloat()
     val leadSpec = tween<Float>(
-        durationMillis = if (reducedMotion || snapPosition) 0 else 280,
+        durationMillis = if (reducedMotion || snapPosition) 0 else motionProfile.segmentedLeadMs,
         easing = LinenMotion.EmphasizedEasing,
     )
     val trailSpec = tween<Float>(
-        durationMillis = if (reducedMotion || snapPosition) 0 else 380,
+        durationMillis = if (reducedMotion || snapPosition) 0 else motionProfile.segmentedTrailMs,
         easing = LinenMotion.EmphasizedEasing,
     )
 
@@ -1598,6 +1603,7 @@ fun LinenFloatingTabBar(
     swipePositionProvider: (() -> Float)? = null,
     isSwipeActive: Boolean = false,
     barWidth: Dp? = null,
+    onBarTopPositioned: ((Float) -> Unit)? = null,
 ) {
     if (items.isEmpty()) return
 
@@ -1613,11 +1619,14 @@ fun LinenFloatingTabBar(
 
     val colors = LocalLinenColors.current
     val haptics = LocalLinenHaptics.current
-    val reducedMotion = rememberReducedMotion()
+    val motionProfile = ContainerMotionTokens.profileFor(rememberEffectiveMotionSpeed())
+    val reducedMotion = !motionProfile.isContainerTransformEnabled
+    val tabExpandSpring by rememberUpdatedState(motionProfile.tabExpandSpring)
     val density = LocalDensity.current
     val scope = rememberCoroutineScope()
     val currentSelectedIndex by rememberUpdatedState(clampedSelected)
     val currentOnSelect by rememberUpdatedState(onSelect)
+    val currentOnBarTopPositioned by rememberUpdatedState(onBarTopPositioned)
 
     var isDragging by remember { mutableStateOf(false) }
     var dragVisualIndex by remember { mutableIntStateOf(clampedSelected) }
@@ -1639,21 +1648,22 @@ fun LinenFloatingTabBar(
     val dragBoost = remember { Animatable(0f) }
     val velocityStretch = remember { Animatable(0f) }
 
-    // 驱动各槽位在 56.dp <-> 112.dp 之间平滑横向展开/收起
+    // 驱动各槽位在 56.dp <-> 112.dp 之间平滑横向展开/收起（随全局动画速度档位联动）
     LaunchedEffect(visualSelectedIndex, reducedMotion) {
+        val springSpec = tabExpandSpring
         for (i in 0 until tabCount) {
             val target = if (i == visualSelectedIndex) 1f else 0f
             launch {
                 if (reducedMotion) {
                     expandWeights[i].snapTo(target)
                 } else {
-                    expandWeights[i].animateTo(target, LinenMotion.TabExpandSpring)
+                    expandWeights[i].animateTo(target, springSpec)
                 }
             }
         }
     }
 
-    // 非拖拽态切换 Tab 时驱动底层液态胶囊追随与速度微果冻拉伸
+    // 非拖拽态切换 Tab 时驱动底层液态胶囊追随与速度微果冻拉伸（随全局动画速度档位联动）
     LaunchedEffect(clampedSelected, reducedMotion) {
         if (isDragging) return@LaunchedEffect
         dragVisualIndex = clampedSelected
@@ -1664,12 +1674,13 @@ fun LinenFloatingTabBar(
             overscrollNorm.snapTo(0f)
             velocityStretch.snapTo(0f)
         } else {
+            val springSpec = tabExpandSpring
             val impulse = (leapDist * 0.65f).coerceIn(0.38f, 1f)
             launch {
                 velocityStretch.snapTo(impulse)
-                velocityStretch.animateTo(0f, LinenMotion.TabExpandSpring)
+                velocityStretch.animateTo(0f, springSpec)
             }
-            capsulePos.animateTo(target, LinenMotion.TabExpandSpring)
+            capsulePos.animateTo(target, springSpec)
         }
     }
 
@@ -1740,6 +1751,11 @@ fun LinenFloatingTabBar(
                 modifier = Modifier
                     .width(effectiveBarWidth)
                     .height(TAB_BAR_HEIGHT)
+                    .onGloballyPositioned { coords ->
+                        if (coords.isAttached) {
+                            currentOnBarTopPositioned?.invoke(coords.boundsInRoot().top)
+                        }
+                    }
                     .then(outerShadowModifier)
                     .background(outerSurfaceBrush, CircleShape)
                     .border(0.8.dp, outerRimBrush, CircleShape)
@@ -1857,19 +1873,20 @@ fun LinenFloatingTabBar(
                             } finally {
                                 val wasDragging = dragStarted
                                 isDragging = false
+                                val springSpec = tabExpandSpring
                                 scope.launch {
-                                    overscrollNorm.animateTo(0f, LinenMotion.TabExpandSpring)
+                                    overscrollNorm.animateTo(0f, springSpec)
                                 }
                                 scope.launch {
-                                    velocityStretch.animateTo(0f, LinenMotion.TabExpandSpring)
+                                    velocityStretch.animateTo(0f, springSpec)
                                 }
                                 scope.launch {
-                                    dragBoost.animateTo(0f, LinenMotion.TabExpandSpring)
+                                    dragBoost.animateTo(0f, springSpec)
                                 }
                                 if (wasDragging) {
                                     val settleTarget = resolvedTargetIndex.toFloat()
                                     scope.launch {
-                                        capsulePos.animateTo(settleTarget, LinenMotion.TabExpandSpring)
+                                        capsulePos.animateTo(settleTarget, springSpec)
                                     }
                                 }
                             }

@@ -22,6 +22,8 @@ import androidx.compose.ui.platform.LocalView
 import androidx.core.view.WindowCompat
 import app.cadence.android.ui.haptics.LocalLinenHaptics
 import app.cadence.android.ui.haptics.rememberLinenHapticController
+import app.cadence.android.ui.motion.LocalMotionSpeedPreset
+import app.cadence.android.ui.motion.MotionSpeedPreset
 
 enum class LinenThemeMode {
     SYSTEM,
@@ -66,6 +68,7 @@ fun LinenCobaltTheme(
     themeMode: LinenThemeMode = LinenThemeMode.SYSTEM,
     useDynamicColor: Boolean = false,
     hapticsEnabled: Boolean = true,
+    motionSpeed: MotionSpeedPreset = MotionSpeedPreset.SMOOTH,
     content: @Composable () -> Unit,
 ) {
     val dark = resolveDarkTheme(themeMode)
@@ -156,6 +159,7 @@ fun LinenCobaltTheme(
         LocalLinenColors provides colors,
         LocalDarkTheme provides dark,
         LocalReducedMotion provides reducedMotion,
+        LocalMotionSpeedPreset provides motionSpeed,
         LocalLinenHaptics provides haptics,
         LocalOverscrollFactory provides null,
     ) {

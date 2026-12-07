@@ -27,8 +27,11 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.material3.Icon
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.PagerState
 import androidx.compose.foundation.pager.rememberPagerState
@@ -90,6 +93,7 @@ import app.cadence.android.ui.components.LinenModalDialog
 import app.cadence.android.ui.components.LinenPrimaryButton
 import app.cadence.android.ui.components.LinenRuledSectionHead
 import app.cadence.android.ui.components.LinenSecondaryButton
+import app.cadence.android.ui.components.LinenSegmentedPillRow
 import app.cadence.android.ui.components.LinenStatusBadge
 import app.cadence.android.ui.components.LinenSwitchRow
 import app.cadence.android.ui.components.LinenTabItem
@@ -104,14 +108,17 @@ import app.cadence.android.ui.editor.ScheduleManagerScreen
 import app.cadence.android.ui.editor.TimeTemplateScreen
 import app.cadence.android.ui.haptics.LocalLinenHaptics
 import app.cadence.android.ui.importexport.ImportExportScreen
+import app.cadence.android.ui.motion.ContainerMotionTokens
 import app.cadence.android.ui.motion.ContainerTransformHost
 import app.cadence.android.ui.motion.LocalMotionAnchorRegistry
 import app.cadence.android.ui.motion.MotionAnchorRegistry
+import app.cadence.android.ui.motion.MotionSpeedPreset
 import app.cadence.android.ui.motion.SharedMotionKeys
 import app.cadence.android.ui.motion.blockUnderlyingTouches
 import app.cadence.android.ui.motion.depthBackgroundTransition
 import app.cadence.android.ui.motion.motionAnchor
 import app.cadence.android.ui.motion.rememberContainerTransformController
+import app.cadence.android.ui.motion.rememberEffectiveMotionSpeed
 import app.cadence.android.ui.reminder.ReminderSettingsScreen
 import app.cadence.android.ui.reminder.openAppNotificationSettings
 import app.cadence.android.ui.reminder.openPromotedNotificationSettings
@@ -125,7 +132,6 @@ import app.cadence.android.ui.theme.LinenCobaltTypography
 import app.cadence.android.ui.theme.LinenMotion
 import app.cadence.android.ui.theme.LinenThemeMode
 import app.cadence.android.ui.theme.LocalLinenColors
-import app.cadence.android.ui.theme.rememberReducedMotion
 import app.cadence.android.widget.DualDayWidgetReceiver
 import app.cadence.android.widget.FocusNextWidgetReceiver
 import app.cadence.android.widget.TodayListWidgetReceiver
@@ -192,13 +198,16 @@ fun CadenceRoot(
     onThemeModeChange: (LinenThemeMode) -> Unit,
     onDynamicColorChange: (Boolean) -> Unit,
     onHapticsEnabledChange: (Boolean) -> Unit,
+    onMotionSpeedChange: (MotionSpeedPreset) -> Unit,
     onNotificationGuideCompleted: () -> Unit,
 ) {
     val colors = LocalLinenColors.current
     val haptics = LocalLinenHaptics.current
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
-    val reducedMotion = rememberReducedMotion()
+    val effectiveMotionSpeed = rememberEffectiveMotionSpeed()
+    val motionProfile = ContainerMotionTokens.profileFor(effectiveMotionSpeed)
+    val reducedMotion = !motionProfile.isContainerTransformEnabled
     val coroutineScope = rememberCoroutineScope()
     val liveUpdateSupported = remember { ReminderScheduler.isLiveUpdateSupported() }
 
@@ -219,13 +228,14 @@ fun CadenceRoot(
         if (tabPagerState.currentPage == clamped && tabPagerState.targetPage == clamped) return
         lastProgrammaticTarget = clamped
         coroutineScope.launch {
-            if (!animate || reducedMotion) {
+            val scrollMs = motionProfile.tabPagerScrollMs
+            if (!animate || reducedMotion || scrollMs <= 0) {
                 tabPagerState.scrollToPage(clamped)
             } else {
                 tabPagerState.animateScrollToPage(
                     page = clamped,
                     animationSpec = tween(
-                        durationMillis = LinenMotion.TAB_CAPSULE_LEAD_MS,
+                        durationMillis = scrollMs,
                         easing = LinenMotion.EmphasizedEasing,
                     ),
                 )
@@ -599,16 +609,21 @@ fun CadenceRoot(
                                 onOpenReminder = stableOpenReminder,
                                 onOpenWidgetHub = stableOpenWidgetHub,
                                 onHapticsEnabledChange = onHapticsEnabledChange,
+                                onMotionSpeedChange = onMotionSpeedChange,
                             )
                         }
                     }
                 }
 
-                // 底部悬浮横向展开 Tab 栏与主空间同层，随母页同步进出景深模糊
+                // 底部悬浮横向展开 Tab 栏与主空间同层，随母页同步进出景深模糊；
+                // 仅在静止态（!anchorRegistry.isUpdatesFrozen）上报底栏真实上沿坐标，防止景深缩放期间视差漂移。
                 CadenceFloatingTabOverlay(
                     tabPagerState = tabPagerState,
                     items = tabItems,
                     onSelect = { navigateToTab(it) },
+                    onBarTopPositioned = { barTopPx ->
+                        anchorRegistry.updateBottomOccludingTopPx(barTopPx)
+                    },
                     modifier = Modifier.align(Alignment.BottomCenter),
                 )
             }
@@ -1006,6 +1021,7 @@ private fun CadenceFloatingTabOverlay(
     tabPagerState: PagerState,
     items: List<LinenTabItem>,
     onSelect: (Int) -> Unit,
+    onBarTopPositioned: (Float) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val selectedTab by remember(tabPagerState) {
@@ -1015,6 +1031,7 @@ private fun CadenceFloatingTabOverlay(
         items = items,
         selectedIndex = selectedTab,
         onSelect = onSelect,
+        onBarTopPositioned = onBarTopPositioned,
         modifier = modifier,
     )
 }
@@ -1031,6 +1048,7 @@ private fun SettingsTab(
     onOpenReminder: () -> Unit,
     onOpenWidgetHub: () -> Unit,
     onHapticsEnabledChange: (Boolean) -> Unit,
+    onMotionSpeedChange: (MotionSpeedPreset) -> Unit,
 ) {
     val colors = LocalLinenColors.current
     val haptics = LocalLinenHaptics.current
@@ -1207,6 +1225,39 @@ private fun SettingsTab(
                         checked = uiState.preferences.hapticsEnabled,
                         onCheckedChange = onHapticsEnabledChange,
                     )
+                    LinenInsetDivider()
+                    val motionPresets = remember { MotionSpeedPreset.entries }
+                    val motionLabels = remember { motionPresets.map { it.label } }
+                    val selectedMotionIndex = motionPresets.indexOf(uiState.preferences.motionSpeed).coerceAtLeast(0)
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp, vertical = 14.dp),
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Icon(
+                                imageVector = CadenceLineIcons.MotionSpeed,
+                                contentDescription = null,
+                                tint = colors.secondary,
+                                modifier = Modifier.size(20.dp),
+                            )
+                            Spacer(Modifier.width(12.dp))
+                            Text(
+                                text = "动画速度",
+                                color = colors.ink,
+                                style = LinenCobaltTypography.rowLabel,
+                                modifier = Modifier.weight(1f),
+                            )
+                        }
+                        Spacer(Modifier.height(12.dp))
+                        LinenSegmentedPillRow(
+                            options = motionLabels,
+                            selectedIndex = selectedMotionIndex,
+                            onSelect = { idx -> onMotionSpeedChange(motionPresets[idx]) },
+                        )
+                    }
                 }
 
                 Spacer(Modifier.height(16.dp))

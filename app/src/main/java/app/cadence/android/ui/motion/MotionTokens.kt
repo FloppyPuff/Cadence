@@ -5,14 +5,61 @@ import android.view.RoundedCorner
 import androidx.compose.animation.core.SpringSpec
 import androidx.compose.animation.core.spring
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.ReadOnlyComposable
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
+import app.cadence.android.ui.theme.LocalReducedMotion
 import kotlin.math.abs
 import kotlin.math.pow
 import kotlin.math.roundToInt
 import kotlin.math.sign
+
+/**
+ * 全局动效速度档位：
+ * - [ELEGANT] 优雅（~480ms）：从容大开大合的旗舰流体手感；
+ * - [SMOOTH] 舒缓（默认，~360ms）：兼顾流畅丝滑与效率的 ColorOS 流体质感；
+ * - [SNAPPY] 灵敏（~260ms）：紧致利落的快响应物理弹簧；
+ * - [OFF] 关闭（120ms 轻淡入淡出）：跳过容器形变与高斯模糊。
+ */
+enum class MotionSpeedPreset(val label: String) {
+    ELEGANT("优雅"),
+    SMOOTH("舒缓"),
+    SNAPPY("灵敏"),
+    OFF("关闭"),
+}
+
+/**
+ * 与 [MotionSpeedPreset] 一一对应的物理弹簧与节奏配置，确保所有档位均由物理刚度驱动而非线性拉长 Tween。
+ */
+@Immutable
+data class MotionSpeedProfile(
+    val preset: MotionSpeedPreset,
+    val boundsSpring: SpringSpec<Float>,
+    val predictiveCancelSpring: SpringSpec<Float>,
+    val predictiveCommitSpring: SpringSpec<Float>,
+    val tabExpandSpring: SpringSpec<Float>,
+    val tabPagerScrollMs: Int,
+    val segmentedLeadMs: Int,
+    val segmentedTrailMs: Int,
+    val fadeDurationMs: Int,
+    val isContainerTransformEnabled: Boolean,
+    val isDepthBlurEnabled: Boolean,
+)
+
+val LocalMotionSpeedPreset = staticCompositionLocalOf { MotionSpeedPreset.SMOOTH }
+
+/**
+ * 读取当前生效的动效速度档位：始终尊重系统级“移除动画”无障碍开关（开启时强制按 [MotionSpeedPreset.OFF] 处理）。
+ */
+@Composable
+@ReadOnlyComposable
+fun rememberEffectiveMotionSpeed(): MotionSpeedPreset {
+    return if (LocalReducedMotion.current) MotionSpeedPreset.OFF else LocalMotionSpeedPreset.current
+}
 
 /**
  * ColorOS 级「原位共享容器变形 + 景深退场 + 2D 预测性返回」物理曲线与视觉参数中心。
@@ -20,26 +67,80 @@ import kotlin.math.sign
  */
 object ContainerMotionTokens {
 
-    /** 容器边界弹簧：快启柔收、无多余晃动 */
-    val BoundsSpring: SpringSpec<Float> = spring(
-        dampingRatio = 0.86f,
-        stiffness = 400f,
-        visibilityThreshold = 0.001f,
+    /** 关闭档 / 系统移除动画降级轻量淡入淡出时长（ms） */
+    const val REDUCED_MOTION_FADE_MS = 120
+
+    private val ElegantProfile = MotionSpeedProfile(
+        preset = MotionSpeedPreset.ELEGANT,
+        boundsSpring = spring(dampingRatio = 0.85f, stiffness = 175f, visibilityThreshold = 0.001f),
+        predictiveCancelSpring = spring(dampingRatio = 0.87f, stiffness = 195f, visibilityThreshold = 0.001f),
+        predictiveCommitSpring = spring(dampingRatio = 0.85f, stiffness = 190f, visibilityThreshold = 0.001f),
+        tabExpandSpring = spring(dampingRatio = 0.72f, stiffness = 240f),
+        tabPagerScrollMs = 380,
+        segmentedLeadMs = 340,
+        segmentedTrailMs = 460,
+        fadeDurationMs = REDUCED_MOTION_FADE_MS,
+        isContainerTransformEnabled = true,
+        isDepthBlurEnabled = true,
     )
 
-    /** 预测性返回取消（滑回边缘松手）回弹至全屏的弹簧 */
-    val PredictiveCancelSpring: SpringSpec<Float> = spring(
-        dampingRatio = 0.88f,
-        stiffness = 420f,
-        visibilityThreshold = 0.001f,
+    private val SmoothProfile = MotionSpeedProfile(
+        preset = MotionSpeedPreset.SMOOTH,
+        boundsSpring = spring(dampingRatio = 0.86f, stiffness = 260f, visibilityThreshold = 0.001f),
+        predictiveCancelSpring = spring(dampingRatio = 0.88f, stiffness = 285f, visibilityThreshold = 0.001f),
+        predictiveCommitSpring = spring(dampingRatio = 0.86f, stiffness = 280f, visibilityThreshold = 0.001f),
+        tabExpandSpring = spring(dampingRatio = 0.70f, stiffness = 320f),
+        tabPagerScrollMs = 320,
+        segmentedLeadMs = 280,
+        segmentedTrailMs = 380,
+        fadeDurationMs = REDUCED_MOTION_FADE_MS,
+        isContainerTransformEnabled = true,
+        isDepthBlurEnabled = true,
     )
 
-    /** 预测性返回提交（松手飞回源卡片槽位）的吸回弹簧 */
-    val PredictiveCommitSpring: SpringSpec<Float> = spring(
-        dampingRatio = 0.86f,
-        stiffness = 420f,
-        visibilityThreshold = 0.001f,
+    private val SnappyProfile = MotionSpeedProfile(
+        preset = MotionSpeedPreset.SNAPPY,
+        boundsSpring = spring(dampingRatio = 0.88f, stiffness = 400f, visibilityThreshold = 0.001f),
+        predictiveCancelSpring = spring(dampingRatio = 0.88f, stiffness = 420f, visibilityThreshold = 0.001f),
+        predictiveCommitSpring = spring(dampingRatio = 0.86f, stiffness = 420f, visibilityThreshold = 0.001f),
+        tabExpandSpring = spring(dampingRatio = 0.68f, stiffness = 420f),
+        tabPagerScrollMs = 240,
+        segmentedLeadMs = 220,
+        segmentedTrailMs = 300,
+        fadeDurationMs = REDUCED_MOTION_FADE_MS,
+        isContainerTransformEnabled = true,
+        isDepthBlurEnabled = true,
     )
+
+    private val OffProfile = MotionSpeedProfile(
+        preset = MotionSpeedPreset.OFF,
+        boundsSpring = spring(dampingRatio = 1f, stiffness = 1000f, visibilityThreshold = 0.001f),
+        predictiveCancelSpring = spring(dampingRatio = 1f, stiffness = 1000f, visibilityThreshold = 0.001f),
+        predictiveCommitSpring = spring(dampingRatio = 1f, stiffness = 1000f, visibilityThreshold = 0.001f),
+        tabExpandSpring = spring(dampingRatio = 1f, stiffness = 1000f),
+        tabPagerScrollMs = 0,
+        segmentedLeadMs = 0,
+        segmentedTrailMs = 0,
+        fadeDurationMs = REDUCED_MOTION_FADE_MS,
+        isContainerTransformEnabled = false,
+        isDepthBlurEnabled = false,
+    )
+
+    fun profileFor(preset: MotionSpeedPreset): MotionSpeedProfile = when (preset) {
+        MotionSpeedPreset.ELEGANT -> ElegantProfile
+        MotionSpeedPreset.SMOOTH -> SmoothProfile
+        MotionSpeedPreset.SNAPPY -> SnappyProfile
+        MotionSpeedPreset.OFF -> OffProfile
+    }
+
+    /** 默认容器边界弹簧（指向新默认「舒缓」档） */
+    val BoundsSpring: SpringSpec<Float> get() = SmoothProfile.boundsSpring
+
+    /** 默认预测性返回取消回弹弹簧 */
+    val PredictiveCancelSpring: SpringSpec<Float> get() = SmoothProfile.predictiveCancelSpring
+
+    /** 默认预测性返回提交吸回弹簧 */
+    val PredictiveCommitSpring: SpringSpec<Float> get() = SmoothProfile.predictiveCommitSpring
 
     /** 底层母页与悬浮底栏最大退场缩放 */
     const val DEPTH_MIN_SCALE = 0.95f
@@ -54,8 +155,8 @@ object ContainerMotionTokens {
     /** 容器飞行中段饱满悬浮大圆角（dp） */
     const val MID_FLIGHT_CORNER_DP = 34f
 
-    /** 收起末段容器实体底板保持完全不透明的下限阈值（仅最后 0.02 -> 0 贴合槽位时瞬时交接） */
-    const val SURFACE_OPAQUE_FLOOR = 0.02f
+    /** 收起末段容器实体底板保持 100% 完全不透明的下限阈值（progress >= 0.06f 严格全不透明） */
+    const val SURFACE_OPAQUE_FLOOR = 0.06f
 
     /** 收起末段底层源槽位保持隐藏的阈值（直至容器完全贴合原位 <= 0.015f 再交回，消除最后 ~50ms 视差重影） */
     const val SOURCE_REVEAL_PROGRESS_THRESHOLD = 0.015f
@@ -68,13 +169,10 @@ object ContainerMotionTokens {
     const val PREDICTIVE_MAX_X_FRACTION = 0.085f
     const val PREDICTIVE_MAX_Y_FRACTION = 0.08f
 
-    /** 无障碍降级纯淡入淡出时长（ms） */
-    const val REDUCED_MOTION_FADE_MS = 160
-
     /**
      * 飞行容器实体底板透明度：
-     * - 有有效源锚点时，只要 `progress >= 0.08f`，底板严格保持 `alpha = 1f` 完全不透明，彻底隔绝底层母页穿透；
-     * - 仅在最后贴合源槽位的极短收尾区间（`0.08f -> 0f`）平滑淡出交接；
+     * - 有有效源锚点时，只要 `progress >= 0.06f`，底板严格保持 `alpha = 1f` 完全不透明，彻底隔绝底层母页穿透；
+     * - 仅在最后贴合源槽位的极短收尾区间（`0.06f -> 0f`）平滑淡出交接；
      * - 无有效锚点降级时（如删除/漂移），随进度平滑淡出。
      */
     fun computeContainerSurfaceAlpha(progress: Float, hasValidAnchor: Boolean): Float {
@@ -84,44 +182,44 @@ object ContainerMotionTokens {
     }
 
     /**
-     * 源卡片快照内容透明度（非对称交错叠化）：
-     * - 展开（isClosing = false）：`0% -> 24%` 快速淡出；
-     * - 收回（isClosing = true）：在 `45% -> 15%` 提前平滑浮现，与目标页无缝接棒，消除中段白板空窗。
+     * 源卡片快照内容透明度（近原位极速错峰交接，彻底消除上下双标题叠影）：
+     * - 展开（isClosing = false）：`0.00f -> 0.16f` 快速淡出；
+     * - 收回（isClosing = true）：待目标页退净后在 `0.18f -> 0.04f` 迅速浮现。
      */
     fun computeSourceContentAlpha(progress: Float, isClosing: Boolean): Float {
         val p = progress.coerceIn(0f, 1f)
         return if (!isClosing) {
-            (1f - inverseLerp(0.00f, 0.24f, p)).coerceIn(0f, 1f)
+            (1f - inverseLerp(0.00f, 0.16f, p)).coerceIn(0f, 1f)
         } else {
-            (1f - inverseLerp(0.15f, 0.45f, p)).coerceIn(0f, 1f)
+            (1f - inverseLerp(0.04f, 0.18f, p)).coerceIn(0f, 1f)
         }
     }
 
     /**
-     * 源卡片主题色底衬锚点透明度（消除彩色窄格变全屏时的视觉割裂）：
-     * - 展开：`0% -> 18%` 柔化退场；
-     * - 收回：`28% -> 4%` 柔和浮现。
+     * 源卡片主题色微柔底衬透明度（仅用于彩色课表块，与源快照同步错峰）：
+     * - 展开：`0.00f -> 0.14f` 快速退场；
+     * - 收回：`0.16f -> 0.04f` 柔和浮现。
      */
     fun computeSourceAccentAlpha(progress: Float, isClosing: Boolean): Float {
         val p = progress.coerceIn(0f, 1f)
         return if (!isClosing) {
-            (1f - inverseLerp(0.00f, 0.18f, p)).coerceIn(0f, 1f)
+            (1f - inverseLerp(0.00f, 0.14f, p)).coerceIn(0f, 1f)
         } else {
-            (1f - inverseLerp(0.04f, 0.28f, p)).coerceIn(0f, 1f)
+            (1f - inverseLerp(0.04f, 0.16f, p)).coerceIn(0f, 1f)
         }
     }
 
     /**
-     * 目标页内容透明度（非对称交错叠化）：
-     * - 展开：`18% -> 72%` 柔和浮现；
-     * - 收回：`52% -> 18%` 保留更久清晰可读，配合源快照 `45% -> 15%` 柔和接棒，杜绝白板发空。
+     * 目标页内容透明度（近原位极速错峰交接，把主体飞行时间留给清晰无重影的目标页）：
+     * - 展开：`0.14f -> 0.36f` 快速淡入；
+     * - 收回：`1.00f -> 0.30f` 保持 100% 清晰，集中在 `0.30f -> 0.16f` 快速淡出。
      */
     fun computeTargetContentAlpha(progress: Float, isClosing: Boolean): Float {
         val p = progress.coerceIn(0f, 1f)
         return if (!isClosing) {
-            inverseLerp(0.18f, 0.72f, p).coerceIn(0f, 1f)
+            inverseLerp(0.14f, 0.36f, p).coerceIn(0f, 1f)
         } else {
-            inverseLerp(0.18f, 0.52f, p).coerceIn(0f, 1f)
+            inverseLerp(0.16f, 0.30f, p).coerceIn(0f, 1f)
         }
     }
 
@@ -129,6 +227,50 @@ object ContainerMotionTokens {
     fun computeEqualWidthScale(containerWidthPx: Float, rootWidthPx: Float): Float {
         if (rootWidthPx <= 1f) return 1f
         return (containerWidthPx / rootWidthPx).coerceIn(0.01f, 1f)
+    }
+
+    /**
+     * 源卡片快照在飞行容器内的严格等比防放大缩放因子：
+     * - 最大缩放恒不超过 `1.0f`，彻底杜绝 7 列窄课表卡片在较宽飞行容器中被放大成 1.5–2.5x 巨型字体；
+     * - 容器宽于源卡片时保持 `1.0f` 原字号居中锚定，周边空白由实体同色底板自然填充；
+     * - 仅当容器窄于源卡片宽度时才等比缩入（底部被视口裁切的卡片高度变小时仍保持 1.0f，由外层圆角框自然裁切）。
+     */
+    fun computeSourceSnapshotScale(containerWidthPx: Float, sourceWidthPx: Float): Float {
+        if (sourceWidthPx <= 1f) return 1f
+        return (containerWidthPx / sourceWidthPx).coerceIn(0.01f, 1f)
+    }
+
+    /**
+     * 计算源锚点与可视滚动视口 / 悬浮底栏安全区的有效可见交集矩形：
+     * - 防止位于课表底部、部分被悬浮底栏遮挡的卡片在收起末段戳穿并盖住悬浮底栏；
+     * - 若卡片完全被底栏或滚动视口遮挡（有效宽/高过小），返回 `null` 触发安全原位微缩淡出。
+     */
+    fun clipAnchorToVisibleBounds(
+        rawBounds: Rect,
+        viewportClipRect: Rect?,
+        bottomOccludingTopPx: Float?,
+        minVisibleDimensionPx: Float = 20f,
+    ): Rect? {
+        if (rawBounds.width <= 1f || rawBounds.height <= 1f) return null
+        var left = rawBounds.left
+        var top = rawBounds.top
+        var right = rawBounds.right
+        var bottom = rawBounds.bottom
+
+        if (viewportClipRect != null) {
+            left = maxOf(left, viewportClipRect.left)
+            top = maxOf(top, viewportClipRect.top)
+            right = minOf(right, viewportClipRect.right)
+            bottom = minOf(bottom, viewportClipRect.bottom)
+        }
+        if (bottomOccludingTopPx != null && bottomOccludingTopPx > 0f) {
+            bottom = minOf(bottom, bottomOccludingTopPx)
+        }
+
+        if (right - left < minVisibleDimensionPx || bottom - top < minVisibleDimensionPx) {
+            return null
+        }
+        return Rect(left = left, top = top, right = right, bottom = bottom)
     }
 
     /**

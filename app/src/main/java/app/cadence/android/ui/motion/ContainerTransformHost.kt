@@ -16,6 +16,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
@@ -38,7 +39,6 @@ import androidx.compose.ui.graphics.rememberGraphicsLayer
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.unit.dp
 import app.cadence.android.ui.theme.LocalLinenColors
-import app.cadence.android.ui.theme.rememberReducedMotion
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
@@ -56,6 +56,7 @@ data class ContainerTransformEntry<T : Any>(
     val payload: T,
     val anchorKey: String?,
     val initialRect: Rect?,
+    val initialRawTopOffsetPx: Float,
     val sourceCornerDp: Float,
     val sourceSurfaceColor: Color,
     val sourceAccentColor: Color,
@@ -63,18 +64,23 @@ data class ContainerTransformEntry<T : Any>(
 )
 
 /**
- * 全程可打断容器变形物理状态机（单一数据源版）：
+ * 全程可打断容器变形物理状态机（单一数据源 + 4 档速度联动版）：
  * - 单一连续进度 `flightProgress`（`0f` 源槽位 <-> `1f` 全屏）与 2D 预测性返回进度 `predictiveProgress` 统一驱动；
  * - 母页隐藏锚点严格且唯一地由 [hiddenAnchorKey] 从 [currentEntry] 实时派生，杜绝高频连点抢占时错误行变空白；
- * - 飞行容器实体底板在 `progress >= 0.08f` 期间严格保持 `alpha = 1f` 完全不透明，彻底隔绝底层母页穿透；
+ * - 飞行容器实体底板在 `progress >= 0.06f` 期间严格保持 `alpha = 1f` 完全不透明，彻底隔绝底层母页穿透；
  * - 所有动画数值均在 `graphicsLayer` / `drawWithContent` 绘制阶段读取，120Hz 零重组。
  */
 @Stable
 class ContainerTransformController<T : Any>(
     private val scope: CoroutineScope,
     private val anchorRegistry: MotionAnchorRegistry,
-    private val isReducedMotion: () -> Boolean,
+    private val motionSpeedProvider: () -> MotionSpeedPreset,
 ) {
+    private val activeProfile: MotionSpeedProfile
+        get() = ContainerMotionTokens.profileFor(motionSpeedProvider())
+
+    private val isSimpleFadeMode: Boolean
+        get() = !activeProfile.isContainerTransformEnabled
     var currentEntry: ContainerTransformEntry<T>? by mutableStateOf(null)
         private set
 
@@ -104,6 +110,7 @@ class ContainerTransformController<T : Any>(
      */
     val hiddenAnchorKey: String?
         get() {
+            if (isSimpleFadeMode) return null
             val entry = currentEntry ?: return null
             if (fallbackFadeOut) return null
             val key = entry.anchorKey ?: return null
@@ -114,10 +121,10 @@ class ContainerTransformController<T : Any>(
             return key
         }
 
-    /** 供底层 `MainSpaceLayer` 同步景深退场使用（预测性返回拖动时实时回弹清晰） */
+    /** 供底层 `MainSpaceLayer` 同步景深退场使用（预测性返回拖动时实时回弹清晰；关闭档归零零开销） */
     val effectiveDepthProgress: Float
         get() {
-            if (currentEntry == null) return 0f
+            if (currentEntry == null || !activeProfile.isDepthBlurEnabled) return 0f
             val base = flightProgress.value.coerceIn(0f, 1f)
             val back = predictiveProgress.value.coerceIn(0f, 1f)
             return (base * (1f - back * 0.65f)).coerceIn(0f, 1f)
@@ -150,11 +157,12 @@ class ContainerTransformController<T : Any>(
             commitStartRect = null
             commitStartCornerDp = null
             activeAnimationJob = scope.launch {
+                val profile = activeProfile
                 predictiveProgress.snapTo(0f)
-                if (isReducedMotion()) {
-                    flightProgress.animateTo(1f, tween(ContainerMotionTokens.REDUCED_MOTION_FADE_MS))
+                if (!profile.isContainerTransformEnabled) {
+                    flightProgress.animateTo(1f, tween(profile.fadeDurationMs))
                 } else {
-                    flightProgress.animateTo(1f, ContainerMotionTokens.BoundsSpring)
+                    flightProgress.animateTo(1f, profile.boundsSpring)
                 }
             }
             return
@@ -164,12 +172,17 @@ class ContainerTransformController<T : Any>(
         activeAnimationJob?.cancel()
         val snap = anchorKey?.let { anchorRegistry.snapshot(it) }
         val validRect = anchorKey?.let { anchorRegistry.resolveValidBounds(it, rootSize) }
-            ?: snap?.boundsInRoot?.takeIf { it.width > 1f && it.height > 1f }
+        val rawTopOffset = if (snap != null && validRect != null) {
+            (snap.boundsInRoot.top - validRect.top).coerceAtMost(0f)
+        } else {
+            0f
+        }
 
         val entry = ContainerTransformEntry(
             payload = payload,
             anchorKey = anchorKey,
             initialRect = validRect,
+            initialRawTopOffsetPx = rawTopOffset,
             sourceCornerDp = snap?.cornerRadiusDp ?: fallbackCornerDp,
             sourceSurfaceColor = snap?.surfaceColor ?: fallbackSurfaceColor,
             sourceAccentColor = snap?.accentColor ?: fallbackAccentColor,
@@ -184,12 +197,13 @@ class ContainerTransformController<T : Any>(
         currentEntry = entry
 
         activeAnimationJob = scope.launch {
+            val profile = activeProfile
             predictiveProgress.snapTo(0f)
             flightProgress.snapTo(0f)
-            if (isReducedMotion()) {
-                flightProgress.animateTo(1f, tween(ContainerMotionTokens.REDUCED_MOTION_FADE_MS))
+            if (!profile.isContainerTransformEnabled) {
+                flightProgress.animateTo(1f, tween(profile.fadeDurationMs))
             } else {
-                flightProgress.animateTo(1f, ContainerMotionTokens.BoundsSpring)
+                flightProgress.animateTo(1f, profile.boundsSpring)
             }
         }
     }
@@ -215,10 +229,11 @@ class ContainerTransformController<T : Any>(
         fallbackFadeOut = (liveRect == null)
 
         activeAnimationJob = scope.launch {
-            if (isReducedMotion()) {
-                flightProgress.animateTo(0f, tween(ContainerMotionTokens.REDUCED_MOTION_FADE_MS))
+            val profile = activeProfile
+            if (!profile.isContainerTransformEnabled) {
+                flightProgress.animateTo(0f, tween(profile.fadeDurationMs))
             } else {
-                flightProgress.animateTo(0f, ContainerMotionTokens.BoundsSpring)
+                flightProgress.animateTo(0f, profile.boundsSpring)
             }
             finishDismiss(entry)
         }
@@ -269,12 +284,21 @@ class ContainerTransformController<T : Any>(
         commitStartRect = null
         commitStartCornerDp = null
         activeAnimationJob = scope.launch {
+            val profile = activeProfile
             launch {
-                predictiveProgress.animateTo(0f, ContainerMotionTokens.PredictiveCancelSpring)
+                if (!profile.isContainerTransformEnabled) {
+                    predictiveProgress.snapTo(0f)
+                } else {
+                    predictiveProgress.animateTo(0f, profile.predictiveCancelSpring)
+                }
                 predictiveTouchYDeltaPx = 0f
             }
             if (flightProgress.value < 0.999f) {
-                flightProgress.animateTo(1f, ContainerMotionTokens.BoundsSpring)
+                if (!profile.isContainerTransformEnabled) {
+                    flightProgress.animateTo(1f, tween(profile.fadeDurationMs))
+                } else {
+                    flightProgress.animateTo(1f, profile.boundsSpring)
+                }
             }
         }
     }
@@ -323,13 +347,14 @@ class ContainerTransformController<T : Any>(
         commitStartCornerDp = startCorner
 
         activeAnimationJob = scope.launch {
+            val profile = activeProfile
             predictiveProgress.snapTo(0f)
             predictiveTouchYDeltaPx = 0f
             flightProgress.snapTo(1f)
-            if (isReducedMotion()) {
-                flightProgress.animateTo(0f, tween(ContainerMotionTokens.REDUCED_MOTION_FADE_MS))
+            if (!profile.isContainerTransformEnabled) {
+                flightProgress.animateTo(0f, tween(profile.fadeDurationMs))
             } else {
-                flightProgress.animateTo(0f, ContainerMotionTokens.PredictiveCommitSpring)
+                flightProgress.animateTo(0f, profile.predictiveCommitSpring)
             }
             finishDismiss(expectedEntry)
         }
@@ -338,6 +363,13 @@ class ContainerTransformController<T : Any>(
     internal fun resolveLiveReturnRect(entry: ContainerTransformEntry<T>): Rect? {
         val key = entry.anchorKey ?: return null
         return anchorRegistry.resolveValidBounds(key, rootSize)
+    }
+
+    internal fun resolveLiveRawTopOffsetPx(entry: ContainerTransformEntry<T>, visibleRect: Rect?): Float {
+        if (visibleRect == null) return entry.initialRawTopOffsetPx
+        val key = entry.anchorKey ?: return entry.initialRawTopOffsetPx
+        val snap = anchorRegistry.snapshot(key) ?: return entry.initialRawTopOffsetPx
+        return (snap.boundsInRoot.top - visibleRect.top).coerceAtMost(0f)
     }
 
     private fun finishDismiss(entry: ContainerTransformEntry<T>) {
@@ -358,12 +390,12 @@ fun <T : Any> rememberContainerTransformController(
     bindToRegistry: Boolean = true,
 ): ContainerTransformController<T> {
     val scope = rememberCoroutineScope()
-    val reducedMotion = rememberReducedMotion()
+    val effectiveSpeed by rememberUpdatedState(rememberEffectiveMotionSpeed())
     val controller = remember(scope, anchorRegistry) {
         ContainerTransformController<T>(
             scope = scope,
             anchorRegistry = anchorRegistry,
-            isReducedMotion = { reducedMotion },
+            motionSpeedProvider = { effectiveSpeed },
         )
     }
     if (bindToRegistry) {
@@ -380,9 +412,10 @@ fun <T : Any> rememberContainerTransformController(
 }
 
 /**
- * 旗舰级容器变形承载浮层（120Hz 零重组 + FillWidth 等宽微缩裁切 + 2D 预测性返回）：
+ * 旗舰级容器变形承载浮层（120Hz 零重组 + FillWidth 等宽微缩裁切 + 2D 预测性返回 + 4 档速度联动）：
  * - 目标页始终按全屏宽度只布局一次，每帧位移/等比缩放/圆角裁切/叠化全部在绘制阶段完成；
- * - 飞行容器实体底板在 `progress >= 0.02f` 期间严格保持 `alpha = 1f` 不透明，彻底隔绝底层母页穿透；
+ * - 飞行容器实体底板在 `progress >= 0.06f` 期间严格保持 `alpha = 1f` 不透明，彻底隔绝底层母页穿透；
+ * - 源快照严格等比且最大缩放 `<= 1.0f`，绝不对 7 列窄课表卡片放大拉伸产生巨型字体；
  * - 静止满屏态（`flightProgress >= 0.999f && predictiveProgress <= 0.001f`）完全释放裁切层，零常驻性能损耗。
  */
 @Composable
@@ -394,7 +427,8 @@ fun <T : Any> ContainerTransformHost(
     content: @Composable (payload: T, dismiss: () -> Unit) -> Unit,
 ) {
     val colors = LocalLinenColors.current
-    val reducedMotion = rememberReducedMotion()
+    val effectiveSpeed = rememberEffectiveMotionSpeed()
+    val simpleFadeMode = !ContainerMotionTokens.profileFor(effectiveSpeed).isContainerTransformEnabled
     val screenCornerDp = rememberScreenCornerRadiusDp()
     val entry = controller.currentEntry
 
@@ -456,7 +490,7 @@ fun <T : Any> ContainerTransformHost(
                 val p = controller.flightProgress.value.coerceIn(0f, 1f)
                 val pBack = controller.predictiveProgress.value.coerceIn(0f, 1f)
 
-                if (reducedMotion) {
+                if (simpleFadeMode) {
                     return fullRect to 0f
                 }
 
@@ -546,15 +580,15 @@ fun <T : Any> ContainerTransformHost(
                         val hasAnchor = !controller.fallbackFadeOut &&
                             (entry.initialRect != null || controller.resolveLiveReturnRect(entry) != null)
 
-                        // 核心修复：有锚点时 progress >= 0.08f 容器实体底板严格保持 alpha = 1f 完全不透明，彻底隔绝底层穿透
-                        val containerSurfaceAlpha = if (reducedMotion) {
+                        // 核心保证：有锚点时 progress >= 0.06f 容器实体底板严格保持 alpha = 1f 完全不透明，彻底隔绝底层穿透
+                        val containerSurfaceAlpha = if (simpleFadeMode) {
                             p
                         } else {
                             ContainerMotionTokens.computeContainerSurfaceAlpha(p, hasValidAnchor = hasAnchor)
                         }
 
                         // 飞行/浮窗期间外轮廓轻柔实体边界投影，提升悬浮层次
-                        if (!reducedMotion && (pBack > 0.01f || p < 0.98f)) {
+                        if (!simpleFadeMode && (pBack > 0.01f || p < 0.98f)) {
                             val elevFactor = if (pBack > 0.01f) pBack else kotlin.math.sin(p * Math.PI).toFloat()
                             val pad = (2.dp.toPx() * elevFactor).coerceAtLeast(0.5f)
                             drawRoundRect(
@@ -574,14 +608,14 @@ fun <T : Any> ContainerTransformHost(
                         )
 
                         clipPath(clipPath) {
-                            // 1. 实体不透明容器底板：源槽位底色 -> 目标页纸色（progress >= 0.08f 严格 100% 不透明）
+                            // 1. 实体不透明容器底板：源槽位底色 -> 目标页纸色（progress >= 0.06f 严格 100% 不透明）
                             val startSurface = if (entry.sourceSurfaceColor.alpha > 0.01f) {
                                 entry.sourceSurfaceColor
                             } else {
                                 pagePaperColor
                             }
-                            val surfaceBlend = if (hasAnchor && !reducedMotion) {
-                                (p / 0.36f).coerceIn(0f, 1f)
+                            val surfaceBlend = if (hasAnchor && !simpleFadeMode) {
+                                (p / 0.22f).coerceIn(0f, 1f)
                             } else {
                                 1f
                             }
@@ -596,7 +630,7 @@ fun <T : Any> ContainerTransformHost(
                             if (mountInteractiveContent) {
                                 this@drawWithContent.drawContent()
                             } else if (!targetSnapshotLayer.isReleased) {
-                                val tgtAlpha = if (reducedMotion || !hasAnchor) {
+                                val tgtAlpha = if (simpleFadeMode || !hasAnchor) {
                                     p
                                 } else {
                                     ContainerMotionTokens.computeTargetContentAlpha(p, isClosing = true) *
@@ -617,8 +651,8 @@ fun <T : Any> ContainerTransformHost(
                                 }
                             }
 
-                            // 3. 源卡片硬件快照交接层（展开 0%->24% 淡出；收起待目标页退净后 28%->8% 清晰浮现）
-                            if (!reducedMotion && hasAnchor && pBack <= 0.001f) {
+                            // 3. 源卡片硬件快照交接层（近原位错峰交接 + 严格等比 <= 1.0f 防窄卡片放大成巨型字体）
+                            if (!simpleFadeMode && hasAnchor && pBack <= 0.001f) {
                                 val srcAlpha = ContainerMotionTokens.computeSourceContentAlpha(p, controller.isClosing) *
                                     containerSurfaceAlpha
                                 val layer = entry.capturedLayer
@@ -626,25 +660,31 @@ fun <T : Any> ContainerTransformHost(
                                     val srcW = layer.size.width.toFloat()
                                     val srcH = layer.size.height.toFloat()
                                     if (srcW > 1f && srcH > 1f) {
-                                        // 与目标页一致的等比 FillWidth 缩放，杜绝源行文字纵向拉扯
-                                        val uniformScale = curRect.width / srcW
+                                        val snapshotScale = ContainerMotionTokens.computeSourceSnapshotScale(
+                                            containerWidthPx = curRect.width,
+                                            sourceWidthPx = srcW,
+                                        )
+                                        val liveVisibleRect = controller.resolveLiveReturnRect(entry) ?: entry.initialRect
+                                        val rawTopOffset = controller.resolveLiveRawTopOffsetPx(entry, liveVisibleRect)
+                                        val drawOffsetX = ((curRect.width - srcW * snapshotScale) / 2f).coerceAtLeast(0f)
+                                        val drawOffsetY = rawTopOffset * snapshotScale
                                         layer.alpha = srcAlpha
                                         withTransform({
-                                            translate(curRect.left, curRect.top)
-                                            scale(uniformScale, uniformScale, pivot = Offset.Zero)
+                                            translate(curRect.left + drawOffsetX, curRect.top + drawOffsetY)
+                                            scale(snapshotScale, snapshotScale, pivot = Offset.Zero)
                                         }) {
                                             drawLayer(layer)
                                         }
                                     }
                                 }
 
-                                // 4. 彩色课程块主题色微柔锚点过渡（0% -> 18% 消融）
+                                // 4. 彩色课程块主题色微柔锚点过渡（仅彩色课表卡启用，纯白今日卡片为 Transparent）
                                 val accentAlpha = ContainerMotionTokens.computeSourceAccentAlpha(p, controller.isClosing) *
                                     containerSurfaceAlpha
                                 if (accentAlpha > 0.004f && entry.sourceAccentColor.alpha > 0.01f) {
                                     drawRect(
                                         color = entry.sourceAccentColor.copy(
-                                            alpha = entry.sourceAccentColor.alpha * accentAlpha * 0.22f,
+                                            alpha = entry.sourceAccentColor.alpha * accentAlpha * 0.16f,
                                         ),
                                         topLeft = curRect.topLeft,
                                         size = curRect.size,
@@ -672,7 +712,7 @@ fun <T : Any> ContainerTransformHost(
                                     return@graphicsLayer
                                 }
 
-                                if (reducedMotion) {
+                                if (simpleFadeMode) {
                                     translationX = 0f
                                     translationY = 0f
                                     scaleX = 1f
