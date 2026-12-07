@@ -89,8 +89,12 @@ fun LinenCobaltTheme(
             tonalAccentTop = lerp(if (dark) baseColors.card else Color.White, accentText, if (dark) 0.16f else 0.06f),
             tonalAccentBottom = lerp(if (dark) baseColors.card else Color.White, accentText, if (dark) 0.24f else 0.13f),
             tonalAccentBorder = accentText.copy(alpha = if (dark) 0.30f else 0.24f),
-            tabCapsuleRimBottom = accentText.copy(alpha = if (dark) 0.28f else 0.18f),
+            tabCapsuleRimTop = if (dark) accentText.copy(alpha = 0.30f) else Color(0xBFFFFFFF),
+            tabCapsuleRimBottom = if (dark) Color(0x0AFFFFFF) else accentFill.copy(alpha = 0.14f),
             tabCapsuleGlow = accentText.copy(alpha = if (dark) 0.22f else 0.14f),
+            tabCapsuleTop = lerp(if (dark) baseColors.card else Color.White, accentText, if (dark) 0.24f else 0.10f),
+            tabCapsuleBottom = lerp(if (dark) baseColors.card else Color.White, accentText, if (dark) 0.16f else 0.17f),
+            tabSelectedFg = accentText,
         )
     } else {
         baseColors

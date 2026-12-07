@@ -91,11 +91,17 @@ import androidx.compose.ui.input.pointer.changedToUpIgnoreConsumed
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChange
 import androidx.compose.ui.input.pointer.util.VelocityTracker
+import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
@@ -1481,16 +1487,22 @@ fun LinenFilterChip(
 data class LinenTabItem(
     val label: String,
     val icon: ImageVector,
+    val selectedIcon: ImageVector = icon,
     /** 选中时图标轻转角度（如设置齿轮可传 `32f`），默认 `0f` 不旋转 */
     val rotateDegreesOnSelect: Float = 0f,
 )
 
+private val TAB_BAR_HEIGHT = 54.dp
+private val TAB_BAR_PADDING = 5.dp
+private val TAB_COLLAPSED_WIDTH = 56.dp
+private val TAB_EXPANDED_WIDTH = 112.dp
+private val TAB_SLOT_GAP = 2.dp
+
 /**
- * 悬浮底部胶囊导航栏（支持 2~4 个任意 Tab，零重组液态玻璃跟手滑块）：
- * - 支持直接点按任意 Tab 与全栏左右跟手滑动；
- * - 滑出最左/最右边界时应用阻尼橡皮筋越界微移 + 水平拉伸，松手弹簧回弹；
- * - 速度驱动果冻拉伸（scaleX 最高 ~1.18f，scaleY 微压 ~0.90f），停靠时由 [LinenMotion.TabLiquidSpring] 回正；
- * - 全部动画态停留在 [Animatable]，仅在 `drawBehind` 阶段读取，保证 120Hz 零重组开销。
+ * 方案 B：横向展开极简液态胶囊悬浮导航栏（零抖动总宽恒定 + 120Hz 零重组）：
+ * - 未选中槽位 `56.dp` 仅居中显示 `21.dp` 统一线宽空心图标；选中槽位平滑横向展开至 `112.dp` 显示实心图标 + 横排文字；
+ * - 自定义权重归一化 `Layout` 保证所有槽位宽度之和在任意动画帧严格恒定（3 Tab 总宽恒 `238.dp`），连续快点零抖动；
+ * - 底层独立液态玻璃滑块在 `drawBehind` 实时追踪，支持点击飞跃、全栏跟手拖拽、高阻尼越界橡皮筋与速度驱动果冻形变。
  */
 @Composable
 fun LinenFloatingTabBar(
@@ -1507,7 +1519,12 @@ fun LinenFloatingTabBar(
     val tabCount = items.size
     val maxIndex = (tabCount - 1).coerceAtLeast(0)
     val clampedSelected = selectedIndex.coerceIn(0, maxIndex)
-    val effectiveBarWidth = barWidth ?: (tabCount * 96 + 8).dp.coerceIn(184.dp, 320.dp)
+    val effectiveBarWidth = barWidth ?: (
+        TAB_COLLAPSED_WIDTH * (tabCount - 1) +
+            TAB_EXPANDED_WIDTH +
+            TAB_SLOT_GAP * (tabCount - 1) +
+            TAB_BAR_PADDING * 2
+        )
 
     val colors = LocalLinenColors.current
     val haptics = LocalLinenHaptics.current
@@ -1520,16 +1537,38 @@ fun LinenFloatingTabBar(
     var isDragging by remember { mutableStateOf(false) }
     var dragVisualIndex by remember { mutableIntStateOf(clampedSelected) }
     var rowWidthPx by remember(effectiveBarWidth) {
-        mutableFloatStateOf(with(density) { (effectiveBarWidth - 10.dp).toPx() })
+        mutableFloatStateOf(with(density) { (effectiveBarWidth - TAB_BAR_PADDING * 2).toPx() })
     }
 
-    // 零重组液态滑块物理状态（仅在 drawBehind 阶段读取）
+    val visualSelectedIndex = if (isDragging) dragVisualIndex else clampedSelected
+
+    // 零重组液态滑块与各槽位展开权重（均保存在 Animatable 中，仅在 Layout 测量与 drawBehind/graphicsLayer 消费）
+    val expandWeights = remember(tabCount) {
+        List(tabCount) { idx -> Animatable(if (idx == clampedSelected) 1f else 0f) }
+    }
+    val rawWeightsBuf = remember(tabCount) { FloatArray(tabCount) }
+    val normWeightsBuf = remember(tabCount) { FloatArray(tabCount) }
+
     val capsulePos = remember { Animatable(clampedSelected.toFloat()) }
     val overscrollNorm = remember { Animatable(0f) }
     val dragBoost = remember { Animatable(0f) }
     val velocityStretch = remember { Animatable(0f) }
 
-    // 点击切换或外部 Pager 切换时驱动液态飞跃拉伸与弹簧停靠
+    // 驱动各槽位在 56.dp <-> 112.dp 之间平滑横向展开/收起
+    LaunchedEffect(visualSelectedIndex, reducedMotion) {
+        for (i in 0 until tabCount) {
+            val target = if (i == visualSelectedIndex) 1f else 0f
+            launch {
+                if (reducedMotion) {
+                    expandWeights[i].snapTo(target)
+                } else {
+                    expandWeights[i].animateTo(target, LinenMotion.TabExpandSpring)
+                }
+            }
+        }
+    }
+
+    // 非拖拽态切换 Tab 时驱动底层液态胶囊追随与速度微果冻拉伸
     LaunchedEffect(clampedSelected, reducedMotion) {
         if (isDragging) return@LaunchedEffect
         dragVisualIndex = clampedSelected
@@ -1540,39 +1579,38 @@ fun LinenFloatingTabBar(
             overscrollNorm.snapTo(0f)
             velocityStretch.snapTo(0f)
         } else {
-            val impulse = (leapDist * 0.72f).coerceIn(0.42f, 1f)
+            val impulse = (leapDist * 0.65f).coerceIn(0.38f, 1f)
             launch {
                 velocityStretch.snapTo(impulse)
-                velocityStretch.animateTo(0f, LinenMotion.TabLiquidSpring)
+                velocityStretch.animateTo(0f, LinenMotion.TabExpandSpring)
             }
-            capsulePos.animateTo(target, LinenMotion.TabLiquidSpring)
+            capsulePos.animateTo(target, LinenMotion.TabExpandSpring)
         }
     }
 
-    val pillColor = colors.cobaltSoft
+    val capsuleBgBrush = remember(colors.tabCapsuleTop, colors.tabCapsuleBottom) {
+        Brush.verticalGradient(listOf(colors.tabCapsuleTop, colors.tabCapsuleBottom))
+    }
     val capsuleGlowColor = colors.tabCapsuleGlow
     val capsuleRimBrush = remember(colors.tabCapsuleRimTop, colors.tabCapsuleRimBottom) {
         Brush.verticalGradient(listOf(colors.tabCapsuleRimTop, colors.tabCapsuleRimBottom))
     }
 
-    val pillShadowModifier = Modifier.dropShadow(
+    val outerShadowModifier = Modifier.dropShadow(
         shape = CircleShape,
         shadow = Shadow(
-            radius = 22.dp,
+            radius = 24.dp,
             color = colors.floatingShadowColor,
             offset = DpOffset(0.dp, 8.dp),
             alpha = colors.floatingShadowAlpha,
         ),
     )
-    val pillSurfaceBrush = Brush.verticalGradient(
-        colors = listOf(
-            colors.floatingSurfaceTop.copy(alpha = if (colors.isDark) 0.96f else 0.98f),
-            colors.floatingSurfaceBottom.copy(alpha = if (colors.isDark) 0.96f else 0.97f),
-        ),
-    )
-    val pillRimBrush = Brush.verticalGradient(
-        colors = listOf(colors.floatingRimTop, colors.floatingRimBottom),
-    )
+    val outerSurfaceBrush = remember(colors.tabBarSurfaceTop, colors.tabBarSurfaceBottom) {
+        Brush.verticalGradient(listOf(colors.tabBarSurfaceTop, colors.tabBarSurfaceBottom))
+    }
+    val outerRimBrush = remember(colors.tabBarRimTop, colors.tabBarRimBottom) {
+        Brush.verticalGradient(listOf(colors.tabBarRimTop, colors.tabBarRimBottom))
+    }
     val bottomPaper = colors.paper
     val bottomScrimFadeEndPx = with(density) { 27.dp.toPx() }
     val bottomScrimBrush = remember(bottomPaper, bottomScrimFadeEndPx) {
@@ -1616,14 +1654,14 @@ fun LinenFloatingTabBar(
             Box(
                 modifier = Modifier
                     .width(effectiveBarWidth)
-                    .height(52.dp)
-                    .then(pillShadowModifier)
-                    .background(pillSurfaceBrush, CircleShape)
-                    .border(0.8.dp, pillRimBrush, CircleShape)
+                    .height(TAB_BAR_HEIGHT)
+                    .then(outerShadowModifier)
+                    .background(outerSurfaceBrush, CircleShape)
+                    .border(0.8.dp, outerRimBrush, CircleShape)
                     .pointerInput(density, haptics, tabCount, reducedMotion) {
                         if (tabCount <= 1) return@pointerInput
                         val touchSlop = viewConfiguration.touchSlop
-                        val gapPx = with(density) { 6.dp.toPx() }
+                        val collapsedStepPx = with(density) { (TAB_COLLAPSED_WIDTH + TAB_SLOT_GAP).toPx() }
                         val quickFlingVelocityPx = with(density) { 280.dp.toPx() }
 
                         awaitEachGesture {
@@ -1637,7 +1675,7 @@ fun LinenFloatingTabBar(
 
                             if (!reducedMotion) {
                                 scope.launch(start = CoroutineStart.UNDISPATCHED) {
-                                    dragBoost.animateTo(0.6f, LinenMotion.JellyPressSpring)
+                                    dragBoost.animateTo(0.55f, LinenMotion.JellyPressSpring)
                                 }
                             }
 
@@ -1692,31 +1730,31 @@ fun LinenFloatingTabBar(
                                         val deltaX = change.positionChange().x
                                         change.consume()
                                         tracker.addPosition(change.uptimeMillis, change.position)
-                                        val slotStepPx = (
-                                            (rowWidthPx - gapPx * (tabCount - 1)) / tabCount.toFloat() + gapPx
-                                        ).coerceAtLeast(1f)
-                                        rawProgress += deltaX / slotStepPx
+                                        // 以展开胶囊横向步进（56dp + 2dp = 58dp）映射，使胶囊精准跟手
+                                        val effectiveStepPx = collapsedStepPx.coerceAtLeast(1f)
+                                        rawProgress += deltaX / effectiveStepPx
 
                                         val clampedPos = rawProgress.coerceIn(0f, maxIndex.toFloat())
+                                        // 边界高阻尼 tanh 橡皮筋越界（damping = 2.6f）
                                         val edgeOver = when {
-                                            rawProgress < 0f -> -JellyPhysics.rubberBand(-rawProgress, 1f, 1.8f)
-                                            rawProgress > maxIndex -> JellyPhysics.rubberBand(rawProgress - maxIndex, 1f, 1.8f)
+                                            rawProgress < 0f -> -JellyPhysics.rubberBand(-rawProgress, 1f, 2.6f)
+                                            rawProgress > maxIndex -> JellyPhysics.rubberBand(rawProgress - maxIndex, 1f, 2.6f)
                                             else -> 0f
                                         }
-                                        val instVelNorm = (abs(deltaX) / (slotStepPx * 0.22f)).coerceIn(0f, 1f)
-                                        val targetStretch = max(instVelNorm, abs(edgeOver) * 0.72f).coerceIn(0f, 1f)
+                                        val instVelNorm = (abs(deltaX) / (effectiveStepPx * 0.25f)).coerceIn(0f, 1f)
+                                        val targetStretch = max(instVelNorm, abs(edgeOver) * 0.65f).coerceIn(0f, 1f)
 
                                         scope.launch(start = CoroutineStart.UNDISPATCHED) {
                                             capsulePos.snapTo(clampedPos)
                                             overscrollNorm.snapTo(edgeOver)
-                                            val smoothed = velocityStretch.value * 0.55f + targetStretch * 0.45f
+                                            val smoothed = velocityStretch.value * 0.58f + targetStretch * 0.42f
                                             velocityStretch.snapTo(smoothed)
                                         }
 
                                         val crossedIndex = when {
-                                            clampedPos >= liveTargetIndex + 0.52f ->
+                                            clampedPos >= liveTargetIndex + 0.50f ->
                                                 (liveTargetIndex + 1).coerceAtMost(maxIndex)
-                                            clampedPos <= liveTargetIndex - 0.52f ->
+                                            clampedPos <= liveTargetIndex - 0.50f ->
                                                 (liveTargetIndex - 1).coerceAtLeast(0)
                                             else -> liveTargetIndex
                                         }
@@ -1735,34 +1773,38 @@ fun LinenFloatingTabBar(
                                 val wasDragging = dragStarted
                                 isDragging = false
                                 scope.launch {
-                                    overscrollNorm.animateTo(0f, LinenMotion.TabLiquidSpring)
+                                    overscrollNorm.animateTo(0f, LinenMotion.TabExpandSpring)
                                 }
                                 scope.launch {
-                                    velocityStretch.animateTo(0f, LinenMotion.TabLiquidSpring)
+                                    velocityStretch.animateTo(0f, LinenMotion.TabExpandSpring)
                                 }
                                 scope.launch {
-                                    dragBoost.animateTo(0f, LinenMotion.TabLiquidSpring)
+                                    dragBoost.animateTo(0f, LinenMotion.TabExpandSpring)
                                 }
                                 if (wasDragging) {
                                     val settleTarget = resolvedTargetIndex.toFloat()
                                     scope.launch {
-                                        capsulePos.animateTo(settleTarget, LinenMotion.TabLiquidSpring)
+                                        capsulePos.animateTo(settleTarget, LinenMotion.TabExpandSpring)
                                     }
                                 }
                             }
                         }
                     }
-                    .padding(5.dp),
+                    .padding(TAB_BAR_PADDING),
             ) {
-                Row(
+                Layout(
                     modifier = Modifier
                         .fillMaxSize()
                         .onSizeChanged { size -> rowWidthPx = size.width.toFloat() }
                         .drawBehind {
                             if (!reducedMotion) {
-                                val gapPx = 6.dp.toPx()
-                                val slotWidth = (size.width - gapPx * (tabCount - 1)) / tabCount.toFloat()
-                                val slotStep = slotWidth + gapPx
+                                val gapPx = TAB_SLOT_GAP.toPx()
+                                val totalGapPx = gapPx * (tabCount - 1)
+                                val collapsedPx = TAB_COLLAPSED_WIDTH.toPx()
+                                val expandedPx = (size.width - totalGapPx - collapsedPx * (tabCount - 1))
+                                    .coerceAtLeast(size.height)
+                                val stepPx = collapsedPx + gapPx
+
                                 val liveSwipe = if (isSwipeActive && !isDragging) {
                                     swipePositionProvider?.invoke()?.coerceIn(0f, maxIndex.toFloat())
                                 } else {
@@ -1770,42 +1812,41 @@ fun LinenFloatingTabBar(
                                 }
                                 val pos = liveSwipe ?: capsulePos.value
                                 val over = if (liveSwipe != null) 0f else overscrollNorm.value
-                                val boost = if (liveSwipe != null) 0f else dragBoost.value.coerceIn(0f, 1.3f)
+                                val boost = if (liveSwipe != null) 0f else dragBoost.value.coerceIn(0f, 1.2f)
 
-                                // 结合滑动速度与页面跟手差值计算液态果冻拉伸（scaleX 最高 1.18f，scaleY 最低 0.90f）
-                                val swipeDeltaStretch = if (liveSwipe != null) {
-                                    val frac = abs(liveSwipe - liveSwipe.roundToInt()) * 2f
-                                    frac.coerceIn(0f, 1f) * 0.65f
+                                val stretchInput = if (liveSwipe != null) {
+                                    (abs(liveSwipe - liveSwipe.roundToInt()) * 2f).coerceIn(0f, 1f) * 0.65f
                                 } else {
                                     val distGap = abs(clampedSelected.toFloat() - pos).coerceIn(0f, 1f) * 0.55f
                                     max(velocityStretch.value, distGap).coerceIn(0f, 1f)
                                 }
+                                // 速度驱动微果冻形变：scaleX 最高 1.12f，scaleY 微压至 0.92f
                                 val (velScaleX, velScaleY) = JellyPhysics.computeTabVelocityStretch(
-                                    velocityNormalized = swipeDeltaStretch,
-                                    maxStretchX = 0.18f,
-                                    maxCompressY = 0.10f,
+                                    velocityNormalized = stretchInput,
+                                    maxStretchX = 0.12f,
+                                    maxCompressY = 0.08f,
                                 )
-                                val dragSwell = 1f + 0.05f * boost
-                                val edgeStretchX = 1f + abs(over) * 0.08f
-                                val finalScaleX = (velScaleX * dragSwell * edgeStretchX).coerceAtMost(1.24f)
-                                val finalScaleY = (velScaleY * dragSwell).coerceIn(0.86f, 1.08f)
+                                val dragSwell = 1f + 0.03f * boost
+                                val edgeStretchX = 1f + abs(over) * 0.05f
+                                val finalScaleX = (velScaleX * dragSwell * edgeStretchX).coerceAtMost(1.16f)
+                                val finalScaleY = (velScaleY * dragSwell).coerceIn(0.90f, 1.04f)
 
-                                val pillW = (slotWidth * finalScaleX).coerceAtLeast(size.height)
-                                val pillH = (size.height * finalScaleY).coerceAtMost(size.height * 1.06f)
-                                val overscrollPx = over * 6.dp.toPx()
-                                val centerX = pos * slotStep + slotWidth / 2f + overscrollPx
+                                val pillW = (expandedPx * finalScaleX).coerceAtLeast(size.height)
+                                val pillH = (size.height * finalScaleY).coerceAtMost(size.height * 1.04f)
+                                val overscrollPx = over * 4.dp.toPx()
+                                val centerX = pos * stepPx + expandedPx / 2f + overscrollPx
                                 val pillLeft = centerX - pillW / 2f
                                 val pillTop = (size.height - pillH) / 2f
                                 val radius = pillH / 2f
 
-                                // 1. 液态玻璃基础半透明钴蓝底
+                                // 1. 冰蓝 / 深靛蓝微渐变液态胶囊底
                                 drawRoundRect(
-                                    color = pillColor,
+                                    brush = capsuleBgBrush,
                                     topLeft = Offset(pillLeft, pillTop),
                                     size = Size(pillW, pillH),
                                     cornerRadius = CornerRadius(radius, radius),
                                 )
-                                // 2. 拖拽/按压期间叠加柔和透亮高光
+                                // 2. 拖拽期柔和透亮高光
                                 val glowAlpha = boost.coerceIn(0f, 1f)
                                 if (glowAlpha > 0.005f) {
                                     drawRoundRect(
@@ -1815,101 +1856,222 @@ fun LinenFloatingTabBar(
                                         cornerRadius = CornerRadius(radius, radius),
                                     )
                                 }
-                                // 3. 顶部受光液态玻璃内描边
+                                // 3. 0.8dp 顶部受光渐隐高光描边（同心圆角）
                                 val rimStroke = 0.8.dp.toPx()
                                 val halfRim = rimStroke / 2f
                                 drawRoundRect(
                                     brush = capsuleRimBrush,
                                     topLeft = Offset(pillLeft + halfRim, pillTop + halfRim),
-                                    size = Size((pillW - rimStroke).coerceAtLeast(0f), (pillH - rimStroke).coerceAtLeast(0f)),
+                                    size = Size(
+                                        (pillW - rimStroke).coerceAtLeast(0f),
+                                        (pillH - rimStroke).coerceAtLeast(0f),
+                                    ),
                                     cornerRadius = CornerRadius(
                                         (radius - halfRim).coerceAtLeast(0f),
                                         (radius - halfRim).coerceAtLeast(0f),
                                     ),
                                     style = Stroke(width = rimStroke),
-                                    alpha = (0.55f + 0.45f * glowAlpha).coerceIn(0f, 1f),
                                 )
                             }
                         },
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    val visualSelectedIndex = if (isDragging) dragVisualIndex else clampedSelected
-                    items.forEachIndexed { index, item ->
-                        val selected = index == visualSelectedIndex
-                        val tabInteraction = remember { MutableInteractionSource() }
-                        val iconBounce = remember { Animatable(1f) }
-                        var wasSelected by remember { mutableStateOf(selected) }
-                        LaunchedEffect(selected) {
-                            if (selected && !wasSelected && !reducedMotion) {
-                                iconBounce.snapTo(0.86f)
-                                iconBounce.animateTo(1f, animationSpec = LinenMotion.IconBounceSpring)
+                    content = {
+                        items.forEachIndexed { index, item ->
+                            val selected = index == visualSelectedIndex
+                            val tabInteraction = remember { MutableInteractionSource() }
+                            val iconBounce = remember { Animatable(1f) }
+                            var wasSelected by remember { mutableStateOf(selected) }
+                            LaunchedEffect(selected) {
+                                if (selected && !wasSelected && !reducedMotion) {
+                                    iconBounce.snapTo(0.92f)
+                                    iconBounce.animateTo(1f, animationSpec = LinenMotion.IconBounceSpring)
+                                }
+                                wasSelected = selected
                             }
-                            wasSelected = selected
-                        }
-                        val iconRotationState = animateFloatAsState(
-                            targetValue = if (selected && !reducedMotion) item.rotateDegreesOnSelect else 0f,
-                            animationSpec = LinenMotion.IconBounceSpring,
-                            label = "tabIconRotate$index",
-                        )
-                        val colorDuration = if (reducedMotion) LinenMotion.REDUCED_MOTION_FADE_MS else 260
-                        val contentColor by animateColorAsState(
-                            targetValue = if (selected) colors.cobalt else colors.secondary,
-                            animationSpec = tween(durationMillis = colorDuration, easing = LinenMotion.EmphasizedEasing),
-                            label = "tabContentColor$index",
-                        )
-                        val reducedBgColor by animateColorAsState(
-                            targetValue = if (selected && reducedMotion) colors.cobaltSoft else Color.Transparent,
-                            animationSpec = tween(durationMillis = LinenMotion.REDUCED_MOTION_FADE_MS),
-                            label = "tabReducedBg$index",
-                        )
-                        Column(
-                            modifier = Modifier
-                                .weight(1f)
-                                .height(42.dp)
-                                .background(reducedBgColor, CircleShape)
-                                .linenPressScale(tabInteraction, pressedScale = 0.93f)
-                                .clickable(
-                                    interactionSource = tabInteraction,
-                                    indication = null,
-                                    role = Role.Tab,
-                                ) {
-                                    if (index != clampedSelected) {
-                                        haptics.tick()
-                                        onSelect(index)
+                            val iconRotationState = animateFloatAsState(
+                                targetValue = if (selected && !reducedMotion) item.rotateDegreesOnSelect else 0f,
+                                animationSpec = LinenMotion.IconBounceSpring,
+                                label = "tabIconRotate$index",
+                            )
+                            val colorDuration = if (reducedMotion) LinenMotion.REDUCED_MOTION_FADE_MS else 220
+                            val contentColor by animateColorAsState(
+                                targetValue = if (selected) colors.tabSelectedFg else colors.tabUnselectedFg,
+                                animationSpec = tween(durationMillis = colorDuration, easing = LinenMotion.EmphasizedEasing),
+                                label = "tabContentColor$index",
+                            )
+                            val reducedBgModifier = if (reducedMotion && selected) {
+                                Modifier
+                                    .background(capsuleBgBrush, CircleShape)
+                                    .border(0.8.dp, capsuleRimBrush, CircleShape)
+                            } else {
+                                Modifier
+                            }
+
+                            ExpandableTabSlotContent(
+                                item = item,
+                                selected = selected,
+                                contentColor = contentColor,
+                                reducedMotion = reducedMotion,
+                                expandProgressProvider = {
+                                    if (reducedMotion) {
+                                        if (selected) 1f else 0f
+                                    } else {
+                                        var sum = 0f
+                                        for (k in 0 until tabCount) {
+                                            sum += expandWeights[k].value.coerceAtLeast(0f)
+                                        }
+                                        if (sum <= 0.0001f) {
+                                            if (index == 0) 1f else 0f
+                                        } else {
+                                            (expandWeights[index].value.coerceAtLeast(0f) / sum).coerceIn(0f, 1f)
+                                        }
                                     }
                                 },
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                            verticalArrangement = Arrangement.Center,
-                        ) {
-                            Icon(
-                                imageVector = item.icon,
-                                contentDescription = null,
-                                tint = contentColor,
+                                iconBounceProvider = { iconBounce.value },
+                                iconRotationProvider = { iconRotationState.value },
                                 modifier = Modifier
-                                    .size(18.dp)
-                                    .graphicsLayer {
-                                        val s = iconBounce.value
-                                        scaleX = s
-                                        scaleY = s
-                                        if (item.rotateDegreesOnSelect != 0f) {
-                                            rotationZ = iconRotationState.value
+                                    .fillMaxHeight()
+                                    .then(reducedBgModifier)
+                                    .linenPressScale(tabInteraction, pressedScale = 0.95f)
+                                    .semantics(mergeDescendants = true) {
+                                        contentDescription = item.label
+                                        role = Role.Tab
+                                        this.selected = selected
+                                    }
+                                    .clickable(
+                                        interactionSource = tabInteraction,
+                                        indication = null,
+                                        role = Role.Tab,
+                                    ) {
+                                        if (index != clampedSelected) {
+                                            haptics.tick()
+                                            onSelect(index)
                                         }
                                     },
                             )
-                            Spacer(Modifier.height(2.dp))
-                            Text(
-                                text = item.label,
-                                color = contentColor,
-                                fontFamily = LinenUiFont,
-                                fontSize = 10.5.sp,
-                                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
-                                lineHeight = 12.sp,
-                                maxLines = 1,
-                            )
+                        }
+                    },
+                ) { measurables, constraints ->
+                    // 在 Layout 测量阶段读取 Animatable 并做总宽守恒归一化，确保外框零抖动、零重组
+                    for (i in 0 until tabCount) {
+                        rawWeightsBuf[i] = expandWeights[i].value
+                    }
+                    JellyPhysics.normalizeExpandWeights(rawWeightsBuf, normWeightsBuf)
+
+                    val gapPx = TAB_SLOT_GAP.roundToPx()
+                    val totalGapPx = gapPx * (tabCount - 1)
+                    val usableWidthPx = (constraints.maxWidth - totalGapPx).coerceAtLeast(0)
+                    val collapsedPx = TAB_COLLAPSED_WIDTH.toPx()
+                    val extraExpandPx = (usableWidthPx - collapsedPx * tabCount).coerceAtLeast(0f)
+
+                    val widths = IntArray(tabCount)
+                    var allocated = 0
+                    for (i in 0 until tabCount) {
+                        val w = (collapsedPx + extraExpandPx * normWeightsBuf[i]).roundToInt()
+                        widths[i] = w
+                        allocated += w
+                    }
+                    // 吸收 1px 舍入余数，保证总宽严丝合缝贴合外层圆角
+                    val remainder = usableWidthPx - allocated
+                    if (remainder != 0 && tabCount > 0) {
+                        widths[visualSelectedIndex.coerceIn(0, tabCount - 1)] += remainder
+                    }
+
+                    val slotHeight = constraints.maxHeight
+                    val placeables = measurables.mapIndexed { idx, measurable ->
+                        measurable.measure(Constraints.fixed(widths[idx].coerceAtLeast(0), slotHeight))
+                    }
+                    layout(constraints.maxWidth, slotHeight) {
+                        var x = 0
+                        for (i in placeables.indices) {
+                            placeables[i].placeRelative(x, 0)
+                            x += placeables[i].width + gapPx
                         }
                     }
                 }
+            }
+        }
+    }
+}
+
+/**
+ * 方案 B 单 Tab 内部精密布局：
+ * - 未选中态（progress = 0）：`21.dp` 空心图标严格水平垂直居中；
+ * - 选中态（progress = 1）：`20.dp` 实心图标 + `6.dp` 间距 + `13.sp SemiBold` 文字整体居中；
+ * - 文字以无界宽度独立测量（`maxLines = 1, softWrap = false`），配合展开度 `> 45%` 快速淡入，杜绝折行与生硬裁切。
+ */
+@Composable
+private fun ExpandableTabSlotContent(
+    item: LinenTabItem,
+    selected: Boolean,
+    contentColor: Color,
+    reducedMotion: Boolean,
+    expandProgressProvider: () -> Float,
+    iconBounceProvider: () -> Float,
+    iconRotationProvider: () -> Float,
+    modifier: Modifier = Modifier,
+) {
+    Layout(
+        modifier = modifier,
+        content = {
+            Icon(
+                imageVector = if (selected) item.selectedIcon else item.icon,
+                contentDescription = null,
+                tint = contentColor,
+                modifier = Modifier
+                    .size(20.dp)
+                    .graphicsLayer {
+                        val p = expandProgressProvider()
+                        // 收起态 21.dp（1.05x），展开态 20.dp（1.0x），叠加选中微弹
+                        val sizeScale = lerp(1.05f, 1.0f, p) * iconBounceProvider()
+                        scaleX = sizeScale
+                        scaleY = sizeScale
+                        if (item.rotateDegreesOnSelect != 0f) {
+                            rotationZ = iconRotationProvider()
+                        }
+                    },
+            )
+            Text(
+                text = item.label,
+                color = contentColor,
+                fontFamily = LinenUiFont,
+                fontSize = 13.sp,
+                fontWeight = FontWeight.SemiBold,
+                lineHeight = 16.sp,
+                maxLines = 1,
+                softWrap = false,
+                modifier = Modifier.graphicsLayer {
+                    val p = expandProgressProvider()
+                    val a = if (reducedMotion) {
+                        if (selected) 1f else 0f
+                    } else {
+                        JellyPhysics.computeExpandTextAlpha(p)
+                    }
+                    alpha = a
+                    translationX = if (reducedMotion) 0f else (1f - a) * (-4.dp.toPx())
+                },
+            )
+        },
+    ) { measurables, constraints ->
+        val slotW = constraints.maxWidth
+        val slotH = constraints.maxHeight
+        val iconPlaceable = measurables[0].measure(Constraints())
+        // 文字以无上限宽度测量，绝不因槽位收窄触发折行或省略号闪烁
+        val textPlaceable = measurables[1].measure(Constraints())
+        val gapPx = 6.dp.toPx()
+
+        val p = expandProgressProvider()
+        val collapsedIconX = (slotW - iconPlaceable.width) / 2f
+        val expandedGroupW = iconPlaceable.width + gapPx + textPlaceable.width
+        val expandedIconX = (slotW - expandedGroupW) / 2f
+        val iconX = lerp(collapsedIconX, expandedIconX, p)
+        val iconY = (slotH - iconPlaceable.height) / 2
+        val textX = iconX + iconPlaceable.width + gapPx
+        val textY = (slotH - textPlaceable.height) / 2
+
+        layout(slotW, slotH) {
+            iconPlaceable.placeRelative(iconX.roundToInt(), iconY)
+            if (p > 0.35f || (reducedMotion && selected)) {
+                textPlaceable.placeRelative(textX.roundToInt(), textY)
             }
         }
     }

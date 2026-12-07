@@ -92,6 +92,12 @@ object LinenMotion {
         dampingRatio = 0.62f,
         stiffness = 420f,
     )
+
+    /** 方案 B 横向展开极简液态胶囊槽位与滑块追随弹簧 */
+    val TabExpandSpring: SpringSpec<Float> = spring(
+        dampingRatio = 0.68f,
+        stiffness = 420f,
+    )
 }
 
 @Composable

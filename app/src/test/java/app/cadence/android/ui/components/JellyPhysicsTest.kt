@@ -69,13 +69,37 @@ class JellyPhysicsTest {
     }
 
     @Test
-    fun `tab velocity stretch scales smoothly between rest and peak 1_18x by 0_90y`() {
+    fun `tab velocity stretch scales smoothly between rest and peak 1_12x by 0_92y`() {
         val (restX, restY) = JellyPhysics.computeTabVelocityStretch(0f)
         assertEquals(1f, restX, 1e-5f)
         assertEquals(1f, restY, 1e-5f)
 
         val (peakX, peakY) = JellyPhysics.computeTabVelocityStretch(1.5f)
-        assertEquals(1.18f, peakX, 1e-5f)
-        assertEquals(0.90f, peakY, 1e-5f)
+        assertEquals(1.12f, peakX, 1e-5f)
+        assertEquals(0.92f, peakY, 1e-5f)
+    }
+
+    @Test
+    fun `normalizeExpandWeights conserves total bar width across overshoot and rapid switches`() {
+        val out = FloatArray(3)
+        // 模拟快速连点过程中某一项过冲 > 1 且另一项微负
+        JellyPhysics.normalizeExpandWeights(floatArrayOf(0.42f, -0.05f, 1.08f), out)
+        assertEquals(1f, out[0] + out[1] + out[2], 1e-5f)
+        assertEquals(0f, out[1], 1e-5f)
+        assertTrue(out[2] > out[0])
+
+        // 全零兜底不除零、总和仍恒为 1
+        JellyPhysics.normalizeExpandWeights(floatArrayOf(0f, 0f, 0f), out)
+        assertEquals(1f, out[0] + out[1] + out[2], 1e-5f)
+    }
+
+    @Test
+    fun `computeExpandTextAlpha stays hidden below 45 percent and fades in cleanly before full expand`() {
+        assertEquals(0f, JellyPhysics.computeExpandTextAlpha(0f), 1e-5f)
+        assertEquals(0f, JellyPhysics.computeExpandTextAlpha(0.45f), 1e-5f)
+        val mid = JellyPhysics.computeExpandTextAlpha(0.65f)
+        assertTrue(mid in 0.45f..0.55f)
+        assertEquals(1f, JellyPhysics.computeExpandTextAlpha(0.90f), 1e-5f)
+        assertEquals(1f, JellyPhysics.computeExpandTextAlpha(1.0f), 1e-5f)
     }
 }

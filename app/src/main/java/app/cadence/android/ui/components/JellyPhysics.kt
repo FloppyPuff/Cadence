@@ -101,12 +101,47 @@ object JellyPhysics {
      */
     fun computeTabVelocityStretch(
         velocityNormalized: Float,
-        maxStretchX: Float = 0.18f,
-        maxCompressY: Float = 0.10f,
+        maxStretchX: Float = 0.12f,
+        maxCompressY: Float = 0.08f,
     ): Pair<Float, Float> {
         val intensity = abs(velocityNormalized).coerceIn(0f, 1f)
         val scaleX = 1f + maxStretchX * intensity
         val scaleY = 1f - maxCompressY * intensity
         return scaleX to scaleY
+    }
+
+    /**
+     * 方案 B 横向展开槽位权重归一化：
+     * 保证任意动画帧上各槽位额外宽度权重之和恒等于 1.0（总宽绝对恒定、零抖动）。
+     */
+    fun normalizeExpandWeights(
+        rawWeights: FloatArray,
+        outNormalized: FloatArray,
+    ) {
+        val count = minOf(rawWeights.size, outNormalized.size)
+        if (count == 0) return
+        var sum = 0f
+        for (i in 0 until count) {
+            val clamped = rawWeights[i].coerceAtLeast(0f)
+            outNormalized[i] = clamped
+            sum += clamped
+        }
+        if (sum <= 0.0001f) {
+            outNormalized[0] = 1f
+            for (i in 1 until count) outNormalized[i] = 0f
+        } else {
+            val inv = 1f / sum
+            for (i in 0 until count) {
+                outNormalized[i] = outNormalized[i] * inv
+            }
+        }
+    }
+
+    /**
+     * 方案 B 展开文字淡入/淡出透明度曲线：
+     * 槽位展开超过 45% 后快速淡入，收起前半段率先淡出，杜绝动画过程折行或生硬裁切。
+     */
+    fun computeExpandTextAlpha(expandProgress: Float): Float {
+        return ((expandProgress - 0.45f) / 0.40f).coerceIn(0f, 1f)
     }
 }

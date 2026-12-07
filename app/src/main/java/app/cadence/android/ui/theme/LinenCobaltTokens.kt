@@ -105,6 +105,15 @@ data class LinenCobaltColors(
     val tabCapsuleRimTop: Color,
     val tabCapsuleRimBottom: Color,
     val tabCapsuleGlow: Color,
+    // 方案 B 底部悬浮导航栏（高透玻璃外框 + 横向展开液态胶囊）深浅色专属令牌
+    val tabBarSurfaceTop: Color,
+    val tabBarSurfaceBottom: Color,
+    val tabBarRimTop: Color,
+    val tabBarRimBottom: Color,
+    val tabCapsuleTop: Color,
+    val tabCapsuleBottom: Color,
+    val tabSelectedFg: Color,
+    val tabUnselectedFg: Color,
 )
 
 val LightLinenCobaltColors = LinenCobaltColors(
@@ -158,9 +167,17 @@ val LightLinenCobaltColors = LinenCobaltColors(
     primaryLuminousOverlay = Color(0x429EF4FF),
     surfaceLuminousOverlay = Color(0x52FFFFFF),
     surfaceLuminousRim = Color(0x99FFFFFF),
-    tabCapsuleRimTop = Color(0x8CFFFFFF),
-    tabCapsuleRimBottom = Color(0x2E3B5BFD),
-    tabCapsuleGlow = Color(0x243B5BFD),
+    tabCapsuleRimTop = Color(0xBFFFFFFF),
+    tabCapsuleRimBottom = Color(0x1F3553E8),
+    tabCapsuleGlow = Color(0x243553E8),
+    tabBarSurfaceTop = Color(0xEBFFFFFF),
+    tabBarSurfaceBottom = Color(0xE0F8FAFF),
+    tabBarRimTop = Color(0xF2FFFFFF),
+    tabBarRimBottom = Color(0x47CBD5E1),
+    tabCapsuleTop = Color(0xFFEEF3FF),
+    tabCapsuleBottom = Color(0xFFDFE8FF),
+    tabSelectedFg = Color(0xFF3553E8),
+    tabUnselectedFg = Color(0xB864748B),
 )
 
 val DarkLinenCobaltColors = LinenCobaltColors(
@@ -214,9 +231,17 @@ val DarkLinenCobaltColors = LinenCobaltColors(
     primaryLuminousOverlay = Color(0x3686E8FF),
     surfaceLuminousOverlay = Color(0x1EFFFFFF),
     surfaceLuminousRim = Color(0x47FFFFFF),
-    tabCapsuleRimTop = Color(0x38FFFFFF),
-    tabCapsuleRimBottom = Color(0x288BA2FF),
-    tabCapsuleGlow = Color(0x348BA2FF),
+    tabCapsuleRimTop = Color(0x4D9BB3FF),
+    tabCapsuleRimBottom = Color(0x0AFFFFFF),
+    tabCapsuleGlow = Color(0x309BB3FF),
+    tabBarSurfaceTop = Color(0xEB1F2430),
+    tabBarSurfaceBottom = Color(0xE0181C26),
+    tabBarRimTop = Color(0x33FFFFFF),
+    tabBarRimBottom = Color(0x08FFFFFF),
+    tabCapsuleTop = Color(0xFF333E5E),
+    tabCapsuleBottom = Color(0xFF27304B),
+    tabSelectedFg = Color(0xFF9BB3FF),
+    tabUnselectedFg = Color(0x75FFFFFF),
 )
 
 object LinenCobaltTypography {

@@ -65,40 +65,40 @@ data class JellyTouchSpec(
     val scrollSafe: Boolean = true,
 ) {
     companion object {
-        /** 圆形/小型图标按钮（如顶栏返回键）：8dp 紧实阻尼 360° 磁吸 + 14% 严格面积守恒果冻形变 */
+        /** 圆形/小型图标按钮（如顶栏返回键）：6dp 高阻尼 360° 磁吸 + 14% 严格面积守恒果冻形变 */
         val Circular = JellyTouchSpec(
-            maxOffset = 8.dp,
-            dampingFactor = 88.dp,
+            maxOffset = 6.dp,
+            dampingFactor = 140.dp,
             maxStretch = 0.14f,
             areaMode = JellyAreaMode.CIRCULAR,
             pressSwellScale = 1.04f,
             scrollSafe = false,
         )
 
-        /** 顶栏轻主色胶囊（如 `+ 新建`、`+ 添加`）：4dp 紧实阻尼磁吸 + 7% 温和形变 */
+        /** 顶栏轻主色胶囊（如 `+ 新建`、`+ 添加`）：3dp 高阻尼磁吸 + 7% 温和形变 */
         val TopBarCapsule = JellyTouchSpec(
-            maxOffset = 4.dp,
-            dampingFactor = 72.dp,
+            maxOffset = 3.dp,
+            dampingFactor = 115.dp,
             maxStretch = 0.07f,
             areaMode = JellyAreaMode.TEXT_CAPSULE,
             pressSwellScale = 1.03f,
             scrollSafe = false,
         )
 
-        /** 宽矩形主/次按钮（如 `选择 PDF 文件`、`添加第一条调休`）：3.5dp 高阻尼微移 + 1.02f 微胀 + 滚动安全 */
+        /** 宽矩形主/次按钮（如 `选择 PDF 文件`、`添加第一条调休`）：2.5dp 高阻尼微移 + 1.02f 微胀 + 滚动安全 */
         val WideButton = JellyTouchSpec(
-            maxOffset = 3.5.dp,
-            dampingFactor = 76.dp,
+            maxOffset = 2.5.dp,
+            dampingFactor = 120.dp,
             maxStretch = 0.07f,
             areaMode = JellyAreaMode.TEXT_CAPSULE,
             pressSwellScale = 1.02f,
             scrollSafe = true,
         )
 
-        /** 卡片内二级操作按钮（如 `复制 / 编辑 / 删除`）：4dp 高阻尼微移 + 1.03f 微胀 + 滚动安全 */
+        /** 卡片内二级操作按钮（如 `复制 / 编辑 / 删除`）：3dp 高阻尼微移 + 1.03f 微胀 + 滚动安全 */
         val CardAction = JellyTouchSpec(
-            maxOffset = 4.dp,
-            dampingFactor = 68.dp,
+            maxOffset = 3.dp,
+            dampingFactor = 105.dp,
             maxStretch = 0.07f,
             areaMode = JellyAreaMode.TEXT_CAPSULE,
             pressSwellScale = 1.03f,

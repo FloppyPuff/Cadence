@@ -88,6 +88,7 @@ import app.cadence.android.domain.usecase.GetDayCoursesUseCase
 import app.cadence.android.domain.util.WeekRangeFormatter
 import app.cadence.android.reminder.ReminderScheduler
 import app.cadence.android.ui.appearance.AppearanceScreen
+import app.cadence.android.ui.components.CadenceNavIcons
 import app.cadence.android.ui.components.ConfettiBurstOverlay
 import app.cadence.android.ui.components.LinenCollapsingTopBar
 import app.cadence.android.ui.components.LinenFloatingTabBar
@@ -320,11 +321,20 @@ fun CadenceRoot(
 
     val tabItems = remember {
         listOf(
-            LinenTabItem(label = "今日", icon = Icons.Rounded.Today),
-            LinenTabItem(label = "课表", icon = Icons.Rounded.CalendarViewWeek),
+            LinenTabItem(
+                label = "今日",
+                icon = CadenceNavIcons.TodayOutline,
+                selectedIcon = CadenceNavIcons.TodayFilled,
+            ),
+            LinenTabItem(
+                label = "课表",
+                icon = CadenceNavIcons.ScheduleOutline,
+                selectedIcon = CadenceNavIcons.ScheduleFilled,
+            ),
             LinenTabItem(
                 label = "设置",
-                icon = Icons.Rounded.Settings,
+                icon = CadenceNavIcons.SettingsOutline,
+                selectedIcon = CadenceNavIcons.SettingsFilled,
                 rotateDegreesOnSelect = 32f,
             ),
         )
