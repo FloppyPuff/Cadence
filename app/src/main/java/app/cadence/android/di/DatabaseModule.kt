@@ -30,7 +30,9 @@ object DatabaseModule {
             context,
             ScheduleDatabase::class.java,
             ScheduleDatabase.DATABASE_NAME,
-        ).build()
+        )
+            .addMigrations(ScheduleDatabase.MIGRATION_1_2)
+            .build()
     }
 
     @Provides

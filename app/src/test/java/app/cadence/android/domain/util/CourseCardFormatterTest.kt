@@ -53,6 +53,26 @@ class CourseCardFormatterTest {
         assertTrue(spacious.showTeacher)
         assertTrue(spacious.titleMaxLines in 2..3)
         assertFalse(spacious.showNonCurrentBadge)
+
+        val withNoteSpacious = CourseCardFormatter.computeCardLayoutPolicy(
+            contentHeightDp = 112f,
+            fontSizeSp = 12,
+            hasRoom = true,
+            hasTeacher = true,
+            isCurrentWeek = true,
+            hasNote = true,
+        )
+        assertTrue(withNoteSpacious.showNote)
+
+        val withNoteTight = CourseCardFormatter.computeCardLayoutPolicy(
+            contentHeightDp = 50f,
+            fontSizeSp = 12,
+            hasRoom = true,
+            hasTeacher = false,
+            isCurrentWeek = true,
+            hasNote = true,
+        )
+        assertFalse(withNoteTight.showNote)
     }
 
     @Test

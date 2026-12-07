@@ -71,6 +71,22 @@ data class ScheduleAppearance(
     val showGridLines: Boolean = true,
     @ColumnInfo(name = "show_teacher_on_card")
     val showTeacherOnCard: Boolean = true,
+    /** 为 null 时自动沿用老字段 [ScheduleTableEntity.showWeekend]，保障旧库与旧备份无损兼容 */
+    @ColumnInfo(name = "show_saturday")
+    val showSaturday: Boolean? = null,
+    /** 为 null 时自动沿用老字段 [ScheduleTableEntity.showWeekend] */
+    @ColumnInfo(name = "show_sunday")
+    val showSunday: Boolean? = null,
+    @ColumnInfo(name = "show_time_axis_times")
+    val showTimeAxisTimes: Boolean = true,
+    @ColumnInfo(name = "center_card_text")
+    val centerCardText: Boolean = false,
+    @ColumnInfo(name = "show_location_on_card")
+    val showLocationOnCard: Boolean = true,
+    @ColumnInfo(name = "show_note_on_card")
+    val showNoteOnCard: Boolean = false,
+    @ColumnInfo(name = "non_current_week_alpha")
+    val nonCurrentWeekAlpha: Float = 0.50f,
 )
 
 @Serializable
@@ -112,7 +128,13 @@ data class ScheduleTableEntity(
     val appearance: ScheduleAppearance = ScheduleAppearance(),
     @ColumnInfo(name = "updated_at")
     val updatedAt: Long = System.currentTimeMillis(),
-)
+) {
+    val effectiveShowSaturday: Boolean
+        get() = appearance.showSaturday ?: showWeekend
+
+    val effectiveShowSunday: Boolean
+        get() = appearance.showSunday ?: showWeekend
+}
 
 @Serializable
 @Entity(

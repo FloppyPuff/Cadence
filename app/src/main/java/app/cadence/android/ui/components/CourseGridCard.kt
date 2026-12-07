@@ -4,6 +4,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
@@ -27,21 +28,22 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.cadence.android.domain.util.CourseCardFormatter
 import app.cadence.android.ui.theme.DisplayFontFamily
+import app.cadence.android.ui.theme.LinenCobaltTypography
 import app.cadence.android.ui.theme.LinenCoursePalette
 import app.cadence.android.ui.theme.LinenUiFont
 import app.cadence.android.ui.theme.LocalLinenColors
 
 /**
  * 课表网格与「外观与主题」实时预览共用的统一课程卡片组件：
- * - 非本周课程彻底移除 `[非本周]` 文本前缀，改以低饱和灰底 + `1.dp` 虚线圆角描边 + 柔和半透视觉区分；
- * - 教室自动经 [CourseCardFormatter.formatRoomCompact] 去除 `@` 与冗余空格（如 `北2A217`）；
- * - 内置 [BoxWithConstraints] 真实高度自适应策略，空间紧张时自动隐藏教师行，杜绝底行裁半。
+ * - 非本周课程彻底移除 `[非本周]` 文本前缀，改以低饱和灰底 + `1.dp` 虚线圆角描边 + 可调透明度区分；
+ * - 支持地点/教师/备注显隐开关、左上/居中对齐以及 [BoxWithConstraints] 真实高度防裁切。
  */
 @Composable
 fun CourseGridCard(
@@ -55,11 +57,17 @@ fun CourseGridCard(
     fontSizeSp: Int,
     showTeacher: Boolean,
     modifier: Modifier = Modifier,
+    note: String = "",
+    showLocation: Boolean = true,
+    showNote: Boolean = false,
+    centerText: Boolean = false,
+    nonCurrentWeekAlpha: Float = 0.50f,
     conflictBadgeCount: Int = 0,
     onClick: (() -> Unit)? = null,
 ) {
     val colors = LocalLinenColors.current
     val interaction = remember { MutableInteractionSource() }
+    val clampedNonCurrent = nonCurrentWeekAlpha.coerceIn(0.25f, 0.80f)
     val style = if (isCurrentWeek) {
         LinenCoursePalette.resolveCardStyle(
             colorHex = colorHex,
@@ -70,13 +78,20 @@ fun CourseGridCard(
         LinenCoursePalette.resolveNonCurrentWeekStyle(
             colors = colors,
             cardAlpha = cardAlpha,
+            nonCurrentAlpha = clampedNonCurrent,
         )
     }
     val shape = RoundedCornerShape(cardCornerRadius)
     val compactRoom = remember(room) { CourseCardFormatter.formatRoomCompact(room) }
+    val cleanNote = remember(note) { note.trim() }
     val showConflictBadge = conflictBadgeCount > 0
-    // 非本周整体内容降权至约 48%（深色模式微提至 56% 保底清晰度）
-    val contentAlpha = if (isCurrentWeek) 1f else if (colors.isDark) 0.56f else 0.48f
+    val contentAlpha = if (isCurrentWeek) {
+        1f
+    } else if (colors.isDark) {
+        (clampedNonCurrent + 0.08f).coerceIn(0.32f, 0.88f)
+    } else {
+        clampedNonCurrent
+    }
 
     // 严禁在滚动网格卡片使用 dropShadow/shadow，确保 120Hz 零离屏开销
     Box(
@@ -157,13 +172,19 @@ fun CourseGridCard(
             val policy = CourseCardFormatter.computeCardLayoutPolicy(
                 contentHeightDp = maxHeight.value,
                 fontSizeSp = fontSizeSp,
-                hasRoom = compactRoom.isNotEmpty(),
+                hasRoom = showLocation && compactRoom.isNotEmpty(),
                 hasTeacher = showTeacher && teacher.isNotBlank(),
                 isCurrentWeek = isCurrentWeek,
                 hasConflictBadge = showConflictBadge,
+                hasNote = showNote && cleanNote.isNotEmpty(),
             )
+            val textAlign = if (centerText) TextAlign.Center else TextAlign.Start
 
-            Column(modifier = Modifier.fillMaxSize()) {
+            Column(
+                modifier = Modifier.fillMaxSize(),
+                horizontalAlignment = if (centerText) Alignment.CenterHorizontally else Alignment.Start,
+                verticalArrangement = if (centerText) Arrangement.Center else Arrangement.Top,
+            ) {
                 Text(
                     text = title,
                     color = style.titleColor,
@@ -171,6 +192,7 @@ fun CourseGridCard(
                     fontSize = policy.titleFontSizeSp.sp,
                     lineHeight = policy.titleLineHeightSp.sp,
                     fontWeight = if (isCurrentWeek) FontWeight.SemiBold else FontWeight.Medium,
+                    textAlign = textAlign,
                     maxLines = policy.titleMaxLines,
                     overflow = TextOverflow.Ellipsis,
                 )
@@ -183,12 +205,16 @@ fun CourseGridCard(
                         fontSize = policy.roomFontSizeSp.sp,
                         lineHeight = policy.roomLineHeightSp.sp,
                         fontWeight = FontWeight.Medium,
+                        textAlign = textAlign,
                         maxLines = policy.roomMaxLines,
                         overflow = TextOverflow.Ellipsis,
                     )
                 }
-                if (policy.showTeacher) {
+                val hasBottomGroup = policy.showTeacher || policy.showNote || policy.showNonCurrentBadge
+                if (hasBottomGroup && !centerText) {
                     Spacer(Modifier.weight(1f, fill = true))
+                }
+                if (policy.showTeacher) {
                     Spacer(Modifier.height(2.dp))
                     Text(
                         text = teacher,
@@ -197,11 +223,27 @@ fun CourseGridCard(
                         fontSize = policy.teacherFontSizeSp.sp,
                         lineHeight = policy.teacherLineHeightSp.sp,
                         fontWeight = FontWeight.Normal,
+                        textAlign = textAlign,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
-                } else if (policy.showNonCurrentBadge) {
-                    Spacer(Modifier.weight(1f, fill = true))
+                }
+                if (policy.showNote) {
+                    Spacer(Modifier.height(2.dp))
+                    Text(
+                        text = cleanNote,
+                        color = style.subtitleColor.copy(alpha = 0.78f),
+                        fontFamily = LinenUiFont,
+                        fontSize = policy.noteFontSizeSp.sp,
+                        lineHeight = policy.noteLineHeightSp.sp,
+                        fontWeight = FontWeight.Normal,
+                        textAlign = textAlign,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+                if (policy.showNonCurrentBadge) {
+                    Spacer(Modifier.height(2.dp))
                     Text(
                         text = "非本周",
                         color = style.subtitleColor,
@@ -209,6 +251,7 @@ fun CourseGridCard(
                         fontSize = 9.sp,
                         lineHeight = 11.sp,
                         fontWeight = FontWeight.Medium,
+                        textAlign = textAlign,
                         maxLines = 1,
                     )
                 }
@@ -233,7 +276,7 @@ fun CourseGridCard(
                     fontSize = 9.sp,
                     fontWeight = FontWeight.Bold,
                     lineHeight = 11.sp,
-                    style = app.cadence.android.ui.theme.LinenCobaltTypography.monoSmall.copy(
+                    style = LinenCobaltTypography.monoSmall.copy(
                         fontSize = 9.sp,
                         lineHeight = 11.sp,
                         fontWeight = FontWeight.Bold,

@@ -585,6 +585,11 @@ fun CadenceRoot(
             if (activeSchedule != null) {
                 AppearanceScreen(
                     schedule = activeSchedule,
+                    timeSlots = sortedTimeSlots,
+                    courses = uiState.courses,
+                    swaps = uiState.swaps,
+                    currentWeekInfo = uiState.currentWeekInfo,
+                    buildWeekGrid = buildWeekGrid,
                     themeMode = uiState.preferences.themeMode,
                     useDynamicColor = uiState.preferences.useDynamicColor,
                     onBack = { activeSubScreen = SubScreen.NONE },

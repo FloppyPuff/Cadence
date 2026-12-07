@@ -696,6 +696,10 @@ private fun ScheduleEditorBottomSheet(
                     firstDayOfWeek = firstDayOfWeek,
                     showWeekend = showWeekend,
                     showNonCurrentWeekCourses = showNonCurrent,
+                    appearance = (existing?.appearance ?: app.cadence.android.data.local.db.entity.ScheduleAppearance()).copy(
+                        showSaturday = showWeekend,
+                        showSunday = showWeekend,
+                    ),
                 )
                 haptics.confirm()
                 onSave(updated, !isEditing)

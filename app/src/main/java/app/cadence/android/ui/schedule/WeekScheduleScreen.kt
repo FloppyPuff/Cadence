@@ -83,7 +83,8 @@ import kotlinx.coroutines.launch
 import java.time.LocalDate
 import java.time.LocalTime
 
-private val TIME_AXIS_WIDTH = 42.dp
+private val TIME_AXIS_WIDTH_FULL = 42.dp
+private val TIME_AXIS_WIDTH_COMPACT = 26.dp
 
 @Composable
 fun WeekScheduleScreen(
@@ -351,6 +352,8 @@ private fun WeekGridPage(
     val scrollState = rememberScrollState()
     val maxNodes = schedule.maxNodesPerDay.coerceAtLeast(1)
     val nodeHeightDp = schedule.appearance.nodeHeightDp.coerceIn(40, 96).dp
+    val showTimeAxisTimes = schedule.appearance.showTimeAxisTimes
+    val timeAxisWidth = if (showTimeAxisTimes) TIME_AXIS_WIDTH_FULL else TIME_AXIS_WIDTH_COMPACT
     val totalGridHeight = nodeHeightDp * maxNodes
     val headerBgColor = if (hasCustomBg) colors.paper.copy(alpha = 0.86f) else colors.paper
     val axisBgColor = if (hasCustomBg) colors.paper.copy(alpha = 0.68f) else colors.paper.copy(alpha = 0f)
@@ -375,7 +378,7 @@ private fun WeekGridPage(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Box(
-                modifier = Modifier.width(TIME_AXIS_WIDTH),
+                modifier = Modifier.width(timeAxisWidth),
                 contentAlignment = Alignment.Center,
             ) {
                 Text(
@@ -460,10 +463,10 @@ private fun WeekGridPage(
                     .height(totalGridHeight)
                     .padding(end = 4.dp),
             ) {
-                // 左侧节次与时间轴（自定义背景图时附轻度半透底色保障数字对比度）
+                // 左侧节次与时间轴（关闭「节数栏显示时间」后缩至 26dp，横向多留 16dp 给课程卡片）
                 Column(
                     modifier = Modifier
-                        .width(TIME_AXIS_WIDTH)
+                        .width(timeAxisWidth)
                         .fillMaxHeight()
                         .drawBehind {
                             if (hasCustomBg) {
@@ -489,7 +492,7 @@ private fun WeekGridPage(
                                 style = LinenCobaltTypography.monoSmall,
                                 maxLines = 1,
                             )
-                            if (slot != null) {
+                            if (showTimeAxisTimes && slot != null) {
                                 Text(
                                     text = slot.startTime,
                                     color = colors.tertiary,
@@ -571,6 +574,10 @@ private fun WeekGridPage(
                     val cardAlpha = schedule.appearance.cardAlpha
                     val fontSizeSp = schedule.appearance.fontSizeSp.coerceIn(9, 16)
                     val showTeacher = schedule.appearance.showTeacherOnCard
+                    val showLocation = schedule.appearance.showLocationOnCard
+                    val showNote = schedule.appearance.showNoteOnCard
+                    val centerText = schedule.appearance.centerCardText
+                    val nonCurrentAlpha = schedule.appearance.nonCurrentWeekAlpha
 
                     weekGrid.columns.forEachIndexed { colIndex, column ->
                         val colOffsetX = colWidthDp * colIndex
@@ -589,12 +596,17 @@ private fun WeekGridPage(
                                 title = primary.course.name,
                                 room = primary.node.room,
                                 teacher = primary.node.teacher,
+                                note = primary.course.note,
                                 colorHex = primary.course.colorHex,
                                 isCurrentWeek = primary.isCurrentWeek,
                                 cardCornerRadius = cornerDp,
                                 cardAlpha = cardAlpha,
                                 fontSizeSp = fontSizeSp,
                                 showTeacher = showTeacher,
+                                showLocation = showLocation,
+                                showNote = showNote,
+                                centerText = centerText,
+                                nonCurrentWeekAlpha = nonCurrentAlpha,
                                 conflictBadgeCount = if (showConflictBadge) group.conflictCount else 0,
                                 onClick = { onCourseGroupTap(group) },
                                 modifier = Modifier

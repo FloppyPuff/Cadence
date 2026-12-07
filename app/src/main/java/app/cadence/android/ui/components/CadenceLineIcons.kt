@@ -373,4 +373,37 @@ object CadenceLineIcons {
             }
         }
     }
+
+    /** 上课地点（空心线性定位针） */
+    val LocationPin: ImageVector by lazy {
+        lineIcon("CadenceLineLocationPin") {
+            strokePath {
+                moveTo(12f, 20.4f)
+                curveTo(12f, 20.4f, 18.25f, 14.8f, 18.25f, 9.8f)
+                curveTo(18.25f, 6.35f, 15.45f, 3.6f, 12f, 3.6f)
+                curveTo(8.55f, 3.6f, 5.75f, 6.35f, 5.75f, 9.8f)
+                curveTo(5.75f, 14.8f, 12f, 20.4f, 12f, 20.4f)
+                close()
+                moveTo(14.3f, 9.75f)
+                arcTo(2.3f, 2.3f, 0f, true, true, 9.7f, 9.75f)
+                arcTo(2.3f, 2.3f, 0f, true, true, 14.3f, 9.75f)
+                close()
+            }
+        }
+    }
+
+    /** 备注（空心线性笔记便签） */
+    val Note: ImageVector by lazy {
+        lineIcon("CadenceLineNote") {
+            strokePath {
+                roundedRect(4.5f, 4f, 19.5f, 20f, 2.5f)
+                moveTo(8.2f, 9f)
+                horizontalLineTo(15.8f)
+                moveTo(8.2f, 12.6f)
+                horizontalLineTo(15.8f)
+                moveTo(8.2f, 16.2f)
+                horizontalLineTo(12.8f)
+            }
+        }
+    }
 }

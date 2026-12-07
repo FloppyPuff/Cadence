@@ -42,17 +42,19 @@ class BuildWeekGridUseCase @Inject constructor(
         val termMonday = LocalDate.parse(schedule.startDate)
         val weekMonday = termMonday.plusWeeks((safeWeek - 1).toLong())
 
+        val showSat = schedule.effectiveShowSaturday
+        val showSun = schedule.effectiveShowSunday
         val orderedDates: List<LocalDate> = if (schedule.firstDayOfWeek == 7) {
             // 周日为首日：从该周周日（即 weekMonday 前一天）起排列 7 天
             val weekSunday = weekMonday.minusDays(1)
             (0L..6L).map { weekSunday.plusDays(it) }
         } else {
             (0L..6L).map { weekMonday.plusDays(it) }
-        }.let { allSeven ->
-            if (schedule.showWeekend) {
-                allSeven
-            } else {
-                allSeven.filter { it.dayOfWeek.value in 1..5 }
+        }.filter { date ->
+            when (date.dayOfWeek.value) {
+                6 -> showSat
+                7 -> showSun
+                else -> true
             }
         }
 

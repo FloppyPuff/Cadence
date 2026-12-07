@@ -24,6 +24,9 @@ data class CourseCardLayoutPolicy(
     val teacherFontSizeSp: Float,
     val teacherLineHeightSp: Float,
     val showTeacher: Boolean,
+    val noteFontSizeSp: Float = 9.5f,
+    val noteLineHeightSp: Float = 11.5f,
+    val showNote: Boolean = false,
     val showNonCurrentBadge: Boolean,
 )
 
@@ -74,6 +77,7 @@ object CourseCardFormatter {
         hasTeacher: Boolean,
         isCurrentWeek: Boolean,
         hasConflictBadge: Boolean = false,
+        hasNote: Boolean = false,
     ): CourseCardLayoutPolicy {
         val clampedFont = fontSizeSp.coerceIn(9, 16)
         val scale = clampedFont / 12f
@@ -83,9 +87,12 @@ object CourseCardFormatter {
         val roomLineH = roomSize * 1.22f
         val teacherSize = (10f * scale).coerceIn(8.5f, 12.5f)
         val teacherLineH = teacherSize * 1.22f
+        val noteSize = (9.5f * scale).coerceIn(8.0f, 12.0f)
+        val noteLineH = noteSize * 1.22f
 
         val roomGapDp = 3f
         val teacherGapDp = 2f
+        val noteGapDp = 2f
         val badgeHeightDp = 13.5f
 
         val safeHeight = contentHeightDp.coerceAtLeast(0f)
@@ -99,12 +106,17 @@ object CourseCardFormatter {
         val showTeacher = hasTeacher && safeHeight >= minForTeacher
         val teacherReserved = if (showTeacher) teacherGapDp + teacherLineH else 0f
 
+        // 备注行仅在课名 + 地点 + 教师之外仍有充足高度时显示单行，杜绝裁切
+        val minForNote = titleLineH * 2f + minRoomReserved + teacherReserved + noteGapDp + noteLineH + 2f
+        val showNote = hasNote && safeHeight >= minForNote
+        val noteReserved = if (showNote) noteGapDp + noteLineH else 0f
+
         // 非本周极小底部标签：仅在空间充裕（无冲突角标且留有充足余量）时显示
-        val minForNonCurrentBadge = titleLineH * 2f + minRoomReserved + teacherReserved + badgeHeightDp + 6f
+        val minForNonCurrentBadge = titleLineH * 2f + minRoomReserved + teacherReserved + noteReserved + badgeHeightDp + 6f
         val showNonCurrentBadge = !isCurrentWeek && !hasConflictBadge && safeHeight >= minForNonCurrentBadge
         val badgeReserved = if (showNonCurrentBadge) badgeHeightDp else 0f
 
-        val heightForTitleAndExtraRoom = (safeHeight - minRoomReserved - teacherReserved - badgeReserved)
+        val heightForTitleAndExtraRoom = (safeHeight - minRoomReserved - teacherReserved - noteReserved - badgeReserved)
             .coerceAtLeast(titleLineH)
 
         val rawTitleLines = floor(heightForTitleAndExtraRoom / titleLineH).toInt().coerceAtLeast(1)
@@ -124,6 +136,9 @@ object CourseCardFormatter {
             teacherFontSizeSp = teacherSize,
             teacherLineHeightSp = teacherLineH,
             showTeacher = showTeacher,
+            noteFontSizeSp = noteSize,
+            noteLineHeightSp = noteLineH,
+            showNote = showNote,
             showNonCurrentBadge = showNonCurrentBadge,
         )
     }

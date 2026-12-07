@@ -94,16 +94,18 @@ object LinenCoursePalette {
         }
     }
 
-    /** 非本周课程统一降噪样式：中性灰底 + 虚线描边，配合卡片内容半透彻底让出本周视觉焦点 */
+    /** 非本周课程统一降噪样式：中性灰底 + 虚线描边，透明度支持按 [nonCurrentAlpha] 微调 */
     fun resolveNonCurrentWeekStyle(
         colors: LinenCobaltColors,
         cardAlpha: Float = 0.90f,
+        nonCurrentAlpha: Float = 0.50f,
     ): CourseCardVisualStyle {
-        val bgAlpha = (cardAlpha * if (colors.isDark) 0.56f else 0.52f).coerceIn(0.24f, 0.62f)
+        val ratio = nonCurrentAlpha.coerceIn(0.25f, 0.80f)
+        val bgAlpha = (cardAlpha * (ratio + 0.06f)).coerceIn(0.20f, 0.85f)
         val borderColor = if (colors.isDark) {
-            colors.tertiary.copy(alpha = 0.58f)
+            colors.tertiary.copy(alpha = (ratio + 0.14f).coerceIn(0.32f, 0.82f))
         } else {
-            colors.secondary.copy(alpha = 0.36f)
+            colors.secondary.copy(alpha = (ratio * 0.72f).coerceIn(0.22f, 0.62f))
         }
         return CourseCardVisualStyle(
             seedHex = "",

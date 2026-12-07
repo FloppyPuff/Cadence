@@ -3,6 +3,7 @@ package app.cadence.android.domain.usecase
 import app.cadence.android.data.local.db.entity.CourseEntity
 import app.cadence.android.data.local.db.entity.CourseTimeNodeEntity
 import app.cadence.android.data.local.db.entity.CourseWithNodes
+import app.cadence.android.data.local.db.entity.ScheduleAppearance
 import app.cadence.android.data.local.db.entity.ScheduleSwapEntity
 import app.cadence.android.data.local.db.entity.ScheduleTableEntity
 import app.cadence.android.data.local.db.entity.SwapType
@@ -101,5 +102,32 @@ class BuildWeekGridUseCaseTest {
         val tuesday = grid.columns[1]
         assertTrue(tuesday.isDayOff)
         assertEquals("全校运动会", tuesday.swapReason)
+    }
+
+    @Test
+    fun `respects independent showSaturday and showSunday flags`() {
+        val satOnly = useCase(
+            schedule = baseSchedule.copy(
+                showWeekend = true,
+                appearance = ScheduleAppearance(showSaturday = true, showSunday = false),
+            ),
+            coursesWithNodes = emptyList(),
+            swaps = emptyList(),
+            weekNumber = 1,
+            today = LocalDate.of(2026, 2, 25),
+        )
+        assertEquals(listOf(1, 2, 3, 4, 5, 6), satOnly.columns.map { it.dayOfWeek })
+
+        val sunOnly = useCase(
+            schedule = baseSchedule.copy(
+                showWeekend = true,
+                appearance = ScheduleAppearance(showSaturday = false, showSunday = true),
+            ),
+            coursesWithNodes = emptyList(),
+            swaps = emptyList(),
+            weekNumber = 1,
+            today = LocalDate.of(2026, 2, 25),
+        )
+        assertEquals(listOf(1, 2, 3, 4, 5, 7), sunOnly.columns.map { it.dayOfWeek })
     }
 }

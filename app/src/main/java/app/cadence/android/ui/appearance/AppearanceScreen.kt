@@ -8,10 +8,9 @@ import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -20,6 +19,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -27,6 +27,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -42,22 +43,28 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.zIndex
 import androidx.compose.ui.draw.dropShadow
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.shadow.Shadow
-import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.DpOffset
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.zIndex
+import app.cadence.android.data.local.db.entity.CourseWithNodes
 import app.cadence.android.data.local.db.entity.ScheduleAppearance
+import app.cadence.android.data.local.db.entity.ScheduleSwapEntity
 import app.cadence.android.data.local.db.entity.ScheduleTableEntity
+import app.cadence.android.data.local.db.entity.TimeSlotEntity
+import app.cadence.android.domain.model.CurrentWeekInfo
+import app.cadence.android.domain.usecase.BuildWeekGridUseCase
+import app.cadence.android.domain.usecase.WeekGridData
+import app.cadence.android.domain.util.WeekRangeFormatter
 import app.cadence.android.ui.components.CadenceLineIcons
 import app.cadence.android.ui.components.CourseGridCard
 import app.cadence.android.ui.components.LinenBackButton
@@ -71,21 +78,26 @@ import app.cadence.android.ui.components.LinenSegmentedPillRow
 import app.cadence.android.ui.components.LinenSliderRow
 import app.cadence.android.ui.components.LinenSwitchRow
 import app.cadence.android.ui.components.linenEdgeArrivalHaptics
-import app.cadence.android.ui.components.linenPressScale
 import app.cadence.android.ui.haptics.LocalLinenHaptics
+import app.cadence.android.ui.theme.DisplayFontFamily
 import app.cadence.android.ui.theme.LinenCobaltRadius
 import app.cadence.android.ui.theme.LinenCobaltSpacing
 import app.cadence.android.ui.theme.LinenCobaltTypography
-import app.cadence.android.ui.theme.LinenCoursePalette
 import app.cadence.android.ui.theme.LinenThemeMode
 import app.cadence.android.ui.theme.LinenUiFont
 import app.cadence.android.ui.theme.LocalLinenColors
 import kotlinx.coroutines.launch
+import java.time.LocalDate
 import kotlin.math.roundToInt
 
 @Composable
 fun AppearanceScreen(
     schedule: ScheduleTableEntity,
+    timeSlots: List<TimeSlotEntity>,
+    courses: List<CourseWithNodes>,
+    swaps: List<ScheduleSwapEntity>,
+    currentWeekInfo: CurrentWeekInfo?,
+    buildWeekGrid: BuildWeekGridUseCase,
     themeMode: LinenThemeMode,
     useDynamicColor: Boolean,
     onBack: () -> Unit,
@@ -98,12 +110,11 @@ fun AppearanceScreen(
 
     val colors = LocalLinenColors.current
     val haptics = LocalLinenHaptics.current
-    val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val scrollState = rememberScrollState()
     val topHairline = colors.hairline.copy(alpha = 0.72f)
 
-    // 滑块使用本地即时状态实现 120Hz 实时预览，松手时统一持久化
+    // 滑块与开关使用本地即时状态实现 120Hz 真实课表实时预览，松手或切换时统一持久化
     var bgPath by remember(schedule.id, schedule.appearance.backgroundUri) {
         mutableStateOf(schedule.appearance.backgroundUri)
     }
@@ -122,21 +133,80 @@ fun AppearanceScreen(
     var cardAlpha by remember(schedule.id, schedule.appearance.cardAlpha) {
         mutableFloatStateOf(schedule.appearance.cardAlpha)
     }
+    var nonCurrentAlpha by remember(schedule.id, schedule.appearance.nonCurrentWeekAlpha) {
+        mutableFloatStateOf(schedule.appearance.nonCurrentWeekAlpha)
+    }
     var fontSizeSp by remember(schedule.id, schedule.appearance.fontSizeSp) {
         mutableIntStateOf(schedule.appearance.fontSizeSp)
+    }
+    var centerCardText by remember(schedule.id, schedule.appearance.centerCardText) {
+        mutableStateOf(schedule.appearance.centerCardText)
+    }
+    var showSaturday by remember(schedule.id, schedule.effectiveShowSaturday) {
+        mutableStateOf(schedule.effectiveShowSaturday)
+    }
+    var showSunday by remember(schedule.id, schedule.effectiveShowSunday) {
+        mutableStateOf(schedule.effectiveShowSunday)
+    }
+    var showTimeAxisTimes by remember(schedule.id, schedule.appearance.showTimeAxisTimes) {
+        mutableStateOf(schedule.appearance.showTimeAxisTimes)
     }
     var showGridLines by remember(schedule.id, schedule.appearance.showGridLines) {
         mutableStateOf(schedule.appearance.showGridLines)
     }
+    var showLocation by remember(schedule.id, schedule.appearance.showLocationOnCard) {
+        mutableStateOf(schedule.appearance.showLocationOnCard)
+    }
     var showTeacher by remember(schedule.id, schedule.appearance.showTeacherOnCard) {
         mutableStateOf(schedule.appearance.showTeacherOnCard)
     }
-    var showWeekend by remember(schedule.id, schedule.showWeekend) {
-        mutableStateOf(schedule.showWeekend)
+    var showNote by remember(schedule.id, schedule.appearance.showNoteOnCard) {
+        mutableStateOf(schedule.appearance.showNoteOnCard)
     }
     var showNonCurrent by remember(schedule.id, schedule.showNonCurrentWeekCourses) {
         mutableStateOf(schedule.showNonCurrentWeekCourses)
     }
+
+    fun buildLiveSchedule(
+        newBgPath: String? = bgPath,
+        newBlur: Float = blurRadius,
+        newDim: Float = dimAlpha,
+        newNodeHeight: Int = nodeHeightDp,
+        newCorner: Int = cardCornerDp,
+        newCardAlpha: Float = cardAlpha,
+        newNonCurrentAlpha: Float = nonCurrentAlpha,
+        newFontSize: Int = fontSizeSp,
+        newCenterText: Boolean = centerCardText,
+        newShowSaturday: Boolean = showSaturday,
+        newShowSunday: Boolean = showSunday,
+        newShowTimeAxisTimes: Boolean = showTimeAxisTimes,
+        newGridLines: Boolean = showGridLines,
+        newShowLocation: Boolean = showLocation,
+        newShowTeacher: Boolean = showTeacher,
+        newShowNote: Boolean = showNote,
+        newShowNonCurrent: Boolean = showNonCurrent,
+    ): ScheduleTableEntity = schedule.copy(
+        showWeekend = newShowSaturday || newShowSunday,
+        showNonCurrentWeekCourses = newShowNonCurrent,
+        appearance = ScheduleAppearance(
+            backgroundUri = newBgPath,
+            backgroundBlurRadius = newBlur.coerceIn(0f, 25f),
+            backgroundDimAlpha = newDim.coerceIn(0f, 0.8f),
+            nodeHeightDp = newNodeHeight.coerceIn(42, 84),
+            cardCornerRadiusDp = newCorner.coerceIn(4, 16),
+            cardAlpha = newCardAlpha.coerceIn(0.3f, 1.0f),
+            fontSizeSp = newFontSize.coerceIn(10, 15),
+            showGridLines = newGridLines,
+            showTeacherOnCard = newShowTeacher,
+            showSaturday = newShowSaturday,
+            showSunday = newShowSunday,
+            showTimeAxisTimes = newShowTimeAxisTimes,
+            centerCardText = newCenterText,
+            showLocationOnCard = newShowLocation,
+            showNoteOnCard = newShowNote,
+            nonCurrentWeekAlpha = newNonCurrentAlpha.coerceIn(0.25f, 0.80f),
+        ),
+    )
 
     fun persistCurrent(
         newBgPath: String? = bgPath,
@@ -145,27 +215,37 @@ fun AppearanceScreen(
         newNodeHeight: Int = nodeHeightDp,
         newCorner: Int = cardCornerDp,
         newCardAlpha: Float = cardAlpha,
+        newNonCurrentAlpha: Float = nonCurrentAlpha,
         newFontSize: Int = fontSizeSp,
+        newCenterText: Boolean = centerCardText,
+        newShowSaturday: Boolean = showSaturday,
+        newShowSunday: Boolean = showSunday,
+        newShowTimeAxisTimes: Boolean = showTimeAxisTimes,
         newGridLines: Boolean = showGridLines,
+        newShowLocation: Boolean = showLocation,
         newShowTeacher: Boolean = showTeacher,
-        newShowWeekend: Boolean = showWeekend,
+        newShowNote: Boolean = showNote,
         newShowNonCurrent: Boolean = showNonCurrent,
     ) {
         onUpdateSchedule(
-            schedule.copy(
-                showWeekend = newShowWeekend,
-                showNonCurrentWeekCourses = newShowNonCurrent,
-                appearance = ScheduleAppearance(
-                    backgroundUri = newBgPath,
-                    backgroundBlurRadius = newBlur.coerceIn(0f, 25f),
-                    backgroundDimAlpha = newDim.coerceIn(0f, 0.8f),
-                    nodeHeightDp = newNodeHeight.coerceIn(42, 84),
-                    cardCornerRadiusDp = newCorner.coerceIn(4, 16),
-                    cardAlpha = newCardAlpha.coerceIn(0.3f, 1.0f),
-                    fontSizeSp = newFontSize.coerceIn(10, 15),
-                    showGridLines = newGridLines,
-                    showTeacherOnCard = newShowTeacher,
-                ),
+            buildLiveSchedule(
+                newBgPath = newBgPath,
+                newBlur = newBlur,
+                newDim = newDim,
+                newNodeHeight = newNodeHeight,
+                newCorner = newCorner,
+                newCardAlpha = newCardAlpha,
+                newNonCurrentAlpha = newNonCurrentAlpha,
+                newFontSize = newFontSize,
+                newCenterText = newCenterText,
+                newShowSaturday = newShowSaturday,
+                newShowSunday = newShowSunday,
+                newShowTimeAxisTimes = newShowTimeAxisTimes,
+                newGridLines = newGridLines,
+                newShowLocation = newShowLocation,
+                newShowTeacher = newShowTeacher,
+                newShowNote = newShowNote,
+                newShowNonCurrent = newShowNonCurrent,
             ),
         )
     }
@@ -213,6 +293,33 @@ fun AppearanceScreen(
     val themeModes = remember { listOf(LinenThemeMode.SYSTEM, LinenThemeMode.LIGHT, LinenThemeMode.DARK) }
     val themeLabels = remember { listOf("跟随系统", "浅色", "深色") }
     val selectedThemeIndex = themeModes.indexOf(themeMode).coerceAtLeast(0)
+    val alignLabels = remember { listOf("左上对齐", "居中对齐") }
+
+    // 基于当前编辑中的即时状态生成本周真实课表预览数据
+    val today = remember { LocalDate.now() }
+    val displayWeek = (currentWeekInfo?.displayWeek ?: 1).coerceIn(1, schedule.totalWeeks.coerceAtLeast(1))
+    val previewSchedule = buildLiveSchedule()
+    val previewWeekGrid = remember(
+        previewSchedule.id,
+        previewSchedule.startDate,
+        previewSchedule.firstDayOfWeek,
+        previewSchedule.showNonCurrentWeekCourses,
+        previewSchedule.effectiveShowSaturday,
+        previewSchedule.effectiveShowSunday,
+        courses,
+        swaps,
+        displayWeek,
+        today,
+    ) {
+        buildWeekGrid(
+            schedule = previewSchedule,
+            coursesWithNodes = courses,
+            swaps = swaps,
+            weekNumber = displayWeek,
+            today = today,
+        )
+    }
+    val slotMap = remember(timeSlots) { timeSlots.associateBy { it.nodeIndex } }
 
     Column(
         modifier = Modifier
@@ -267,10 +374,16 @@ fun AppearanceScreen(
                     nodeHeightDp = defaults.nodeHeightDp
                     cardCornerDp = defaults.cardCornerRadiusDp
                     cardAlpha = defaults.cardAlpha
+                    nonCurrentAlpha = defaults.nonCurrentWeekAlpha
                     fontSizeSp = defaults.fontSizeSp
+                    centerCardText = defaults.centerCardText
+                    showSaturday = true
+                    showSunday = true
+                    showTimeAxisTimes = defaults.showTimeAxisTimes
                     showGridLines = defaults.showGridLines
+                    showLocation = defaults.showLocationOnCard
                     showTeacher = defaults.showTeacherOnCard
-                    showWeekend = true
+                    showNote = defaults.showNoteOnCard
                     showNonCurrent = true
                     persistCurrent(
                         newBgPath = null,
@@ -279,10 +392,16 @@ fun AppearanceScreen(
                         newNodeHeight = defaults.nodeHeightDp,
                         newCorner = defaults.cardCornerRadiusDp,
                         newCardAlpha = defaults.cardAlpha,
+                        newNonCurrentAlpha = defaults.nonCurrentWeekAlpha,
                         newFontSize = defaults.fontSizeSp,
+                        newCenterText = defaults.centerCardText,
+                        newShowSaturday = true,
+                        newShowSunday = true,
+                        newShowTimeAxisTimes = defaults.showTimeAxisTimes,
                         newGridLines = defaults.showGridLines,
+                        newShowLocation = defaults.showLocationOnCard,
                         newShowTeacher = defaults.showTeacherOnCard,
-                        newShowWeekend = true,
+                        newShowNote = defaults.showNoteOnCard,
                         newShowNonCurrent = true,
                     )
                     scope.launch { ScheduleBackgroundStore.deleteBackgroundFile(oldBg) }
@@ -291,7 +410,7 @@ fun AppearanceScreen(
             )
         }
 
-        // 顶部静态缩略预览卡（固定在滚动区上方，边调滑块边看实效！）
+        // 顶部吸顶实时预览卡（直接展示当前真实课表，空课表自动退回样板课）
         Box(
             modifier = Modifier
                 .fillMaxWidth()
@@ -300,24 +419,31 @@ fun AppearanceScreen(
             contentAlignment = Alignment.Center,
         ) {
             AppearanceLivePreviewCard(
+                weekGrid = previewWeekGrid,
+                slotMap = slotMap,
+                maxNodesPerDay = schedule.maxNodesPerDay.coerceAtLeast(1),
                 bgPath = bgPath,
                 blurRadius = blurRadius,
                 dimAlpha = dimAlpha,
                 nodeHeightDp = nodeHeightDp,
                 cardCornerDp = cardCornerDp,
                 cardAlpha = cardAlpha,
+                nonCurrentAlpha = nonCurrentAlpha,
                 fontSizeSp = fontSizeSp,
+                centerCardText = centerCardText,
+                showTimeAxisTimes = showTimeAxisTimes,
                 showGridLines = showGridLines,
+                showLocation = showLocation,
                 showTeacher = showTeacher,
+                showNote = showNote,
                 showNonCurrent = showNonCurrent,
-                showWeekend = showWeekend,
                 modifier = Modifier
                     .widthIn(max = 560.dp)
                     .fillMaxWidth(),
             )
         }
 
-        // 下方滚动配置项 + 顶部 16dp 纵向渐隐遮罩（消除吸顶预览区底部的生硬一刀切裁剪感）
+        // 下方滚动配置项 + 顶部 16dp 纵向渐隐遮罩
         val stickyFadeBrush = remember(colors.paper) {
             Brush.verticalGradient(
                 colors = listOf(colors.paper, colors.paper.copy(alpha = 0f)),
@@ -337,7 +463,7 @@ fun AppearanceScreen(
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
                 Column(modifier = Modifier.widthIn(max = 560.dp).fillMaxWidth()) {
-                    // 区块 1：主题与配色（置顶方便配合实时预览切换深浅色）
+                    // 区块 1：主题与配色
                     LinenRuledSectionHead(title = "主题与配色")
                     LinenGroupedCard {
                         Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp)) {
@@ -456,6 +582,16 @@ fun AppearanceScreen(
                         )
                         LinenInsetDivider()
                         LinenSliderRow(
+                            label = "非本周不透明度",
+                            valueText = "${(nonCurrentAlpha * 100).roundToInt()}%",
+                            value = nonCurrentAlpha,
+                            valueRange = 0.25f..0.80f,
+                            hapticBucketCount = 11,
+                            onValueChange = { nonCurrentAlpha = it },
+                            onValueChangeFinished = { persistCurrent(newNonCurrentAlpha = nonCurrentAlpha) },
+                        )
+                        LinenInsetDivider()
+                        LinenSliderRow(
                             label = "文字大小",
                             valueText = "$fontSizeSp sp",
                             value = fontSizeSp.toFloat(),
@@ -464,6 +600,28 @@ fun AppearanceScreen(
                             onValueChange = { fontSizeSp = it.roundToInt() },
                             onValueChangeFinished = { persistCurrent(newFontSize = fontSizeSp) },
                         )
+                        LinenInsetDivider()
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 16.dp, vertical = 12.dp),
+                        ) {
+                            Text(
+                                text = "卡片文字对齐",
+                                color = colors.ink,
+                                style = LinenCobaltTypography.rowLabel,
+                            )
+                            Spacer(Modifier.height(10.dp))
+                            LinenSegmentedPillRow(
+                                options = alignLabels,
+                                selectedIndex = if (centerCardText) 1 else 0,
+                                onSelect = { idx ->
+                                    val centered = idx == 1
+                                    centerCardText = centered
+                                    persistCurrent(newCenterText = centered)
+                                },
+                            )
+                        }
                     }
 
                     Spacer(Modifier.height(LinenCobaltSpacing.sectionGap))
@@ -473,11 +631,31 @@ fun AppearanceScreen(
                     LinenGroupedCard {
                         LinenSwitchRow(
                             icon = CadenceLineIcons.Weekend,
-                            label = "显示周末",
-                            checked = showWeekend,
+                            label = "显示周六",
+                            checked = showSaturday,
                             onCheckedChange = {
-                                showWeekend = it
-                                persistCurrent(newShowWeekend = it)
+                                showSaturday = it
+                                persistCurrent(newShowSaturday = it)
+                            },
+                        )
+                        LinenInsetDivider()
+                        LinenSwitchRow(
+                            icon = CadenceLineIcons.Weekend,
+                            label = "显示周日",
+                            checked = showSunday,
+                            onCheckedChange = {
+                                showSunday = it
+                                persistCurrent(newShowSunday = it)
+                            },
+                        )
+                        LinenInsetDivider()
+                        LinenSwitchRow(
+                            icon = CadenceLineIcons.Clock,
+                            label = "节数栏显示时间",
+                            checked = showTimeAxisTimes,
+                            onCheckedChange = {
+                                showTimeAxisTimes = it
+                                persistCurrent(newShowTimeAxisTimes = it)
                             },
                         )
                         LinenInsetDivider()
@@ -502,6 +680,16 @@ fun AppearanceScreen(
                         )
                         LinenInsetDivider()
                         LinenSwitchRow(
+                            icon = CadenceLineIcons.LocationPin,
+                            label = "卡片显示地点",
+                            checked = showLocation,
+                            onCheckedChange = {
+                                showLocation = it
+                                persistCurrent(newShowLocation = it)
+                            },
+                        )
+                        LinenInsetDivider()
+                        LinenSwitchRow(
                             icon = CadenceLineIcons.Person,
                             label = "卡片显示教师",
                             checked = showTeacher,
@@ -510,12 +698,22 @@ fun AppearanceScreen(
                                 persistCurrent(newShowTeacher = it)
                             },
                         )
+                        LinenInsetDivider()
+                        LinenSwitchRow(
+                            icon = CadenceLineIcons.Note,
+                            label = "卡片显示备注",
+                            checked = showNote,
+                            onCheckedChange = {
+                                showNote = it
+                                persistCurrent(newShowNote = it)
+                            },
+                        )
                     }
                 }
                 Spacer(Modifier.navigationBarsPadding().height(36.dp))
             }
 
-            // 吸顶预览容器下方 16dp 纵向渐隐过渡遮罩（深浅色自动跟随 colors.paper）
+            // 吸顶预览容器下方 16dp 纵向渐隐过渡遮罩
             Spacer(
                 modifier = Modifier
                     .align(Alignment.TopCenter)
@@ -529,17 +727,24 @@ fun AppearanceScreen(
 
 @Composable
 private fun AppearanceLivePreviewCard(
+    weekGrid: WeekGridData,
+    slotMap: Map<Int, TimeSlotEntity>,
+    maxNodesPerDay: Int,
     bgPath: String?,
     blurRadius: Float,
     dimAlpha: Float,
     nodeHeightDp: Int,
     cardCornerDp: Int,
     cardAlpha: Float,
+    nonCurrentAlpha: Float,
     fontSizeSp: Int,
+    centerCardText: Boolean,
+    showTimeAxisTimes: Boolean,
     showGridLines: Boolean,
+    showLocation: Boolean,
     showTeacher: Boolean,
+    showNote: Boolean,
     showNonCurrent: Boolean,
-    showWeekend: Boolean,
     modifier: Modifier = Modifier,
 ) {
     val colors = LocalLinenColors.current
@@ -554,10 +759,33 @@ private fun AppearanceLivePreviewCard(
     )
 
     val gridLineColor = colors.hairline.copy(alpha = if (colors.isDark) 0.45f else 0.72f)
-    // 外框固定 158.dp 视口并底部留出 12.dp 呼吸间距，避免预览底部的「操作系统A」紧贴边框底线
-    val fixedPreviewViewportHeight = 158.dp
-    val scaledRowHeight = (nodeHeightDp * 0.78f).coerceIn(32f, 68f).dp
+    val fixedPreviewViewportHeight = 166.dp
+    val scaledRowHeight = (nodeHeightDp * 0.80f).coerceIn(34f, 68f).dp
     val cornerDp = cardCornerDp.coerceIn(4, 16).dp
+    val hasRealCourses = remember(weekGrid) {
+        weekGrid.columns.any { it.conflictGroups.isNotEmpty() }
+    }
+    val visibleDayCount = weekGrid.columns.size.coerceAtLeast(1)
+    val timeAxisWidth = if (showTimeAxisTimes) 34.dp else 20.dp
+    val headerBg = colors.paper.copy(alpha = if (bgPath != null) 0.86f else 1f)
+
+    // 计算真实预览的起始节次窗口（默认第 1-4 节；若前 4 节全空则自动对齐到最早一门课的起始节）
+    val windowStartNode = remember(weekGrid, maxNodesPerDay, hasRealCourses) {
+        if (!hasRealCourses) {
+            1
+        } else {
+            val allGroups = weekGrid.columns.flatMap { it.conflictGroups }
+            val hasEarly = allGroups.any { it.primary.startNode <= 4 }
+            if (hasEarly) {
+                1
+            } else {
+                val earliest = allGroups.minOfOrNull { it.primary.startNode } ?: 1
+                earliest.coerceIn(1, (maxNodesPerDay - 3).coerceAtLeast(1))
+            }
+        }
+    }
+    val windowRowCount = minOf(4, (maxNodesPerDay - windowStartNode + 1).coerceAtLeast(1))
+    val windowEndNode = windowStartNode + windowRowCount - 1
 
     Box(
         modifier = modifier
@@ -575,112 +803,325 @@ private fun AppearanceLivePreviewCard(
         )
 
         Column(modifier = Modifier.fillMaxWidth()) {
-            // 预览微表头
+            // 顶部预览微状态条
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .background(colors.paper.copy(alpha = if (bgPath != null) 0.86f else 1f))
-                    .padding(horizontal = 12.dp, vertical = 6.dp),
+                    .background(headerBg)
+                    .padding(horizontal = 12.dp, vertical = 5.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text(
-                    text = "实时预览",
+                    text = if (hasRealCourses) "实时预览 · 第 ${weekGrid.weekNumber} 周" else "实时预览 · 示例课表",
                     color = colors.secondary,
                     style = LinenCobaltTypography.caption,
                     modifier = Modifier.weight(1f),
                 )
                 Text(
-                    text = if (showWeekend) "7 天视图" else "5 天视图",
+                    text = "$visibleDayCount 天视图",
                     color = colors.cobalt,
                     style = LinenCobaltTypography.caption.copy(fontWeight = FontWeight.SemiBold),
                 )
             }
 
-            // 预览 3 列固定视口微网格（复用统一 CourseGridCard，底部预留 12dp 内边距）
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(fixedPreviewViewportHeight)
-                    .padding(bottom = 12.dp)
-                    .clipToBounds(),
-            ) {
+            if (hasRealCourses) {
+                // 真实星期与日期微表头
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .wrapContentHeight(align = Alignment.Top, unbounded = true)
-                        .height(scaledRowHeight * 3)
+                        .background(headerBg)
                         .drawBehind {
-                            if (showGridLines) {
-                                val stroke = 0.5.dp.toPx()
-                                val rowH = scaledRowHeight.toPx().coerceAtLeast(16.dp.toPx())
-                                val colW = size.width / 3f
-                                var y = rowH
-                                while (y < size.height) {
-                                    drawLine(gridLineColor, Offset(0f, y), Offset(size.width, y), stroke)
-                                    y += rowH
-                                }
-                                for (c in 1..2) {
-                                    drawLine(gridLineColor, Offset(c * colW, 0f), Offset(c * colW, size.height), stroke)
+                            val lineH = 0.5.dp.toPx()
+                            drawRect(
+                                color = gridLineColor,
+                                topLeft = Offset(0f, size.height - lineH),
+                                size = Size(size.width, lineH),
+                            )
+                        }
+                        .padding(top = 2.dp, bottom = 4.dp, end = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Box(
+                        modifier = Modifier.width(timeAxisWidth),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text(
+                            text = weekGrid.monthLabel,
+                            color = colors.tertiary,
+                            style = LinenCobaltTypography.monoSmall.copy(fontSize = 9.5.sp),
+                            maxLines = 1,
+                        )
+                    }
+                    weekGrid.columns.forEach { col ->
+                        Column(
+                            modifier = Modifier.weight(1f),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                        ) {
+                            Text(
+                                text = WeekRangeFormatter.dayOfWeekShortLabel(col.dayOfWeek),
+                                color = if (col.isToday) colors.cobalt else colors.secondary,
+                                fontFamily = LinenUiFont,
+                                fontSize = 9.5.sp,
+                                fontWeight = if (col.isToday) FontWeight.SemiBold else FontWeight.Medium,
+                                maxLines = 1,
+                            )
+                            Spacer(Modifier.height(1.dp))
+                            Box(
+                                modifier = Modifier
+                                    .size(18.dp)
+                                    .then(
+                                        if (col.isToday) {
+                                            Modifier.background(colors.cobaltFill, CircleShape)
+                                        } else {
+                                            Modifier
+                                        },
+                                    ),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Text(
+                                    text = col.date.dayOfMonth.toString(),
+                                    color = if (col.isToday) colors.onCobalt else colors.ink,
+                                    style = LinenCobaltTypography.monoSmall.copy(
+                                        fontSize = 9.5.sp,
+                                        fontWeight = if (col.isToday) FontWeight.Bold else FontWeight.Medium,
+                                    ),
+                                    maxLines = 1,
+                                )
+                            }
+                        }
+                    }
+                }
+
+                // 真实课表前 4 节微网格（底部留出 12.dp 呼吸间距）
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(fixedPreviewViewportHeight)
+                        .padding(bottom = 12.dp)
+                        .clipToBounds(),
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .wrapContentHeight(align = Alignment.Top, unbounded = true)
+                            .height(scaledRowHeight * windowRowCount)
+                            .padding(end = 4.dp),
+                    ) {
+                        // 左侧节数栏
+                        Column(
+                            modifier = Modifier
+                                .width(timeAxisWidth)
+                                .fillMaxHeight()
+                                .drawBehind {
+                                    if (bgPath != null) {
+                                        drawRect(colors.paper.copy(alpha = 0.62f))
+                                    }
+                                },
+                        ) {
+                            for (nodeIndex in windowStartNode..windowEndNode) {
+                                val slot = slotMap[nodeIndex]
+                                Column(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(scaledRowHeight),
+                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                    verticalArrangement = Arrangement.Center,
+                                ) {
+                                    Text(
+                                        text = nodeIndex.toString(),
+                                        color = colors.ink,
+                                        style = LinenCobaltTypography.monoSmall.copy(
+                                            fontSize = 10.sp,
+                                            fontWeight = FontWeight.SemiBold,
+                                        ),
+                                        maxLines = 1,
+                                    )
+                                    if (showTimeAxisTimes && slot != null) {
+                                        Text(
+                                            text = slot.startTime,
+                                            color = colors.tertiary,
+                                            style = LinenCobaltTypography.monoSmall.copy(
+                                                fontSize = 7.5.sp,
+                                                lineHeight = 9.sp,
+                                            ),
+                                            maxLines = 1,
+                                        )
+                                    }
                                 }
                             }
                         }
-                        .padding(horizontal = 6.dp, vertical = 4.dp),
-                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+
+                        // 右侧真实课卡网格
+                        BoxWithConstraints(
+                            modifier = Modifier
+                                .weight(1f)
+                                .fillMaxHeight()
+                                .drawBehind {
+                                    if (showGridLines) {
+                                        val stroke = 0.5.dp.toPx()
+                                        val rowH = scaledRowHeight.toPx().coerceAtLeast(16.dp.toPx())
+                                        val colW = size.width / visibleDayCount
+                                        for (r in 1 until windowRowCount) {
+                                            val y = r * rowH
+                                            drawLine(gridLineColor, Offset(0f, y), Offset(size.width, y), stroke)
+                                        }
+                                        for (c in 1 until visibleDayCount) {
+                                            val x = c * colW
+                                            drawLine(
+                                                gridLineColor.copy(alpha = gridLineColor.alpha * 0.7f),
+                                                Offset(x, 0f),
+                                                Offset(x, size.height),
+                                                stroke,
+                                            )
+                                        }
+                                    }
+                                },
+                        ) {
+                            val colWidthDp = maxWidth / visibleDayCount
+                            weekGrid.columns.forEachIndexed { colIndex, col ->
+                                val colOffsetX = colWidthDp * colIndex
+                                col.conflictGroups.forEach { group ->
+                                    val primary = group.primary
+                                    if (primary.endNode < windowStartNode || primary.startNode > windowEndNode) {
+                                        return@forEach
+                                    }
+                                    val clampedStart = primary.startNode.coerceIn(windowStartNode, windowEndNode)
+                                    val clampedEnd = primary.endNode.coerceIn(clampedStart, windowEndNode)
+                                    val span = (clampedEnd - clampedStart + 1).coerceAtLeast(1)
+                                    val topOffsetY = scaledRowHeight * (clampedStart - windowStartNode)
+                                    val blockHeight = scaledRowHeight * span
+                                    val showConflictBadge = group.hasConflict && (
+                                        primary.isCurrentWeek || group.allItems.map { it.course.id }.distinct().size > 1
+                                    )
+
+                                    CourseGridCard(
+                                        title = primary.course.name,
+                                        room = primary.node.room,
+                                        teacher = primary.node.teacher,
+                                        note = primary.course.note,
+                                        colorHex = primary.course.colorHex,
+                                        isCurrentWeek = primary.isCurrentWeek,
+                                        cardCornerRadius = cornerDp,
+                                        cardAlpha = cardAlpha,
+                                        fontSizeSp = fontSizeSp,
+                                        showTeacher = showTeacher,
+                                        showLocation = showLocation,
+                                        showNote = showNote,
+                                        centerText = centerCardText,
+                                        nonCurrentWeekAlpha = nonCurrentAlpha,
+                                        conflictBadgeCount = if (showConflictBadge) group.conflictCount else 0,
+                                        modifier = Modifier
+                                            .offset {
+                                                IntOffset(
+                                                    x = colOffsetX.roundToPx(),
+                                                    y = topOffsetY.roundToPx(),
+                                                )
+                                            }
+                                            .size(width = colWidthDp, height = blockHeight)
+                                            .padding(horizontal = 1.5.dp, vertical = 1.5.dp),
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            } else {
+                // 空课表兜底：展示 3 列样板课，完整响应全部开关与滑块
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(fixedPreviewViewportHeight)
+                        .padding(bottom = 12.dp)
+                        .clipToBounds(),
                 ) {
-                    // 第 1 列：1-2 节课程
-                    Column(modifier = Modifier.weight(1f).fillMaxHeight()) {
-                        CourseGridCard(
-                            title = "计算机网络A",
-                            room = "北3A203",
-                            teacher = "蒋巍巍",
-                            colorHex = "#4E6AF0",
-                            isCurrentWeek = true,
-                            cardCornerRadius = cornerDp,
-                            cardAlpha = cardAlpha,
-                            fontSizeSp = fontSizeSp,
-                            showTeacher = showTeacher,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height((scaledRowHeight * 2 - 4.dp).coerceAtLeast(40.dp)),
-                        )
-                    }
-
-                    // 第 2 列：空 1 节 + 2-3 节课程
-                    Column(modifier = Modifier.weight(1f).fillMaxHeight()) {
-                        Spacer(Modifier.height(scaledRowHeight))
-                        CourseGridCard(
-                            title = "操作系统A",
-                            room = "北3C403",
-                            teacher = "彭春",
-                            colorHex = "#0EA5A4",
-                            isCurrentWeek = true,
-                            cardCornerRadius = cornerDp,
-                            cardAlpha = cardAlpha,
-                            fontSizeSp = fontSizeSp,
-                            showTeacher = showTeacher,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height((scaledRowHeight * 2 - 4.dp).coerceAtLeast(40.dp)),
-                        )
-                    }
-
-                    // 第 3 列：非本周虚线半透课程预览（不再拼接 [非本周] 前缀）
-                    Column(modifier = Modifier.weight(1f).fillMaxHeight()) {
-                        if (showNonCurrent) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .wrapContentHeight(align = Alignment.Top, unbounded = true)
+                            .height(scaledRowHeight * 3)
+                            .drawBehind {
+                                if (showGridLines) {
+                                    val stroke = 0.5.dp.toPx()
+                                    val rowH = scaledRowHeight.toPx().coerceAtLeast(16.dp.toPx())
+                                    val colW = size.width / 3f
+                                    var y = rowH
+                                    while (y < size.height) {
+                                        drawLine(gridLineColor, Offset(0f, y), Offset(size.width, y), stroke)
+                                        y += rowH
+                                    }
+                                    for (c in 1..2) {
+                                        drawLine(gridLineColor, Offset(c * colW, 0f), Offset(c * colW, size.height), stroke)
+                                    }
+                                }
+                            }
+                            .padding(horizontal = 6.dp, vertical = 4.dp),
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        Column(modifier = Modifier.weight(1f).fillMaxHeight()) {
                             CourseGridCard(
-                                title = "数字图像",
-                                room = "北3A302",
-                                teacher = "王健庆",
-                                colorHex = "#6B788E",
-                                isCurrentWeek = false,
+                                title = "计算机网络A",
+                                room = "北3A203",
+                                teacher = "蒋巍巍",
+                                note = "带实验报告",
+                                colorHex = "#4E6AF0",
+                                isCurrentWeek = true,
                                 cardCornerRadius = cornerDp,
                                 cardAlpha = cardAlpha,
                                 fontSizeSp = fontSizeSp,
                                 showTeacher = showTeacher,
+                                showLocation = showLocation,
+                                showNote = showNote,
+                                centerText = centerCardText,
+                                nonCurrentWeekAlpha = nonCurrentAlpha,
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .height((scaledRowHeight * 2 - 4.dp).coerceAtLeast(40.dp)),
                             )
+                        }
+                        Column(modifier = Modifier.weight(1f).fillMaxHeight()) {
+                            Spacer(Modifier.height(scaledRowHeight))
+                            CourseGridCard(
+                                title = "操作系统A",
+                                room = "北3C403",
+                                teacher = "彭春",
+                                note = "双周上机",
+                                colorHex = "#0EA5A4",
+                                isCurrentWeek = true,
+                                cardCornerRadius = cornerDp,
+                                cardAlpha = cardAlpha,
+                                fontSizeSp = fontSizeSp,
+                                showTeacher = showTeacher,
+                                showLocation = showLocation,
+                                showNote = showNote,
+                                centerText = centerCardText,
+                                nonCurrentWeekAlpha = nonCurrentAlpha,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height((scaledRowHeight * 2 - 4.dp).coerceAtLeast(40.dp)),
+                            )
+                        }
+                        Column(modifier = Modifier.weight(1f).fillMaxHeight()) {
+                            if (showNonCurrent) {
+                                CourseGridCard(
+                                    title = "数字图像",
+                                    room = "北3A302",
+                                    teacher = "王健庆",
+                                    note = "单周实验",
+                                    colorHex = "#6B788E",
+                                    isCurrentWeek = false,
+                                    cardCornerRadius = cornerDp,
+                                    cardAlpha = cardAlpha,
+                                    fontSizeSp = fontSizeSp,
+                                    showTeacher = showTeacher,
+                                    showLocation = showLocation,
+                                    showNote = showNote,
+                                    centerText = centerCardText,
+                                    nonCurrentWeekAlpha = nonCurrentAlpha,
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height((scaledRowHeight * 2 - 4.dp).coerceAtLeast(40.dp)),
+                                )
+                            }
                         }
                     }
                 }
