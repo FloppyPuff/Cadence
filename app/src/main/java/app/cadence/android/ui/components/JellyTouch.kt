@@ -12,12 +12,15 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.composed
+import androidx.compose.ui.zIndex
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
@@ -62,40 +65,40 @@ data class JellyTouchSpec(
     val scrollSafe: Boolean = true,
 ) {
     companion object {
-        /** 圆形/小型图标按钮（如顶栏返回键）：10dp 360° 自由磁吸 + 14% 严格面积守恒果冻形变 */
+        /** 圆形/小型图标按钮（如顶栏返回键）：8dp 紧实阻尼 360° 磁吸 + 14% 严格面积守恒果冻形变 */
         val Circular = JellyTouchSpec(
-            maxOffset = 10.dp,
-            dampingFactor = 32.dp,
+            maxOffset = 8.dp,
+            dampingFactor = 88.dp,
             maxStretch = 0.14f,
             areaMode = JellyAreaMode.CIRCULAR,
             pressSwellScale = 1.04f,
             scrollSafe = false,
         )
 
-        /** 顶栏轻主色胶囊（如 `+ 新建`、`+ 添加`）：5dp 磁吸 + 7% 温和形变 */
+        /** 顶栏轻主色胶囊（如 `+ 新建`、`+ 添加`）：4dp 紧实阻尼磁吸 + 7% 温和形变 */
         val TopBarCapsule = JellyTouchSpec(
-            maxOffset = 5.dp,
-            dampingFactor = 22.dp,
+            maxOffset = 4.dp,
+            dampingFactor = 72.dp,
             maxStretch = 0.07f,
             areaMode = JellyAreaMode.TEXT_CAPSULE,
             pressSwellScale = 1.03f,
             scrollSafe = false,
         )
 
-        /** 宽矩形主/次按钮（如 `选择 PDF 文件`、`添加第一条调休`）：5dp 磁吸 + 1.02f 微胀 + 滚动安全 */
+        /** 宽矩形主/次按钮（如 `选择 PDF 文件`、`添加第一条调休`）：3.5dp 高阻尼微移 + 1.02f 微胀 + 滚动安全 */
         val WideButton = JellyTouchSpec(
-            maxOffset = 5.dp,
-            dampingFactor = 24.dp,
+            maxOffset = 3.5.dp,
+            dampingFactor = 76.dp,
             maxStretch = 0.07f,
             areaMode = JellyAreaMode.TEXT_CAPSULE,
             pressSwellScale = 1.02f,
             scrollSafe = true,
         )
 
-        /** 卡片内二级操作按钮（如 `复制 / 编辑 / 删除`）：5dp 磁吸 + 1.03f 微胀 + 滚动安全 */
+        /** 卡片内二级操作按钮（如 `复制 / 编辑 / 删除`）：4dp 高阻尼微移 + 1.03f 微胀 + 滚动安全 */
         val CardAction = JellyTouchSpec(
-            maxOffset = 5.dp,
-            dampingFactor = 20.dp,
+            maxOffset = 4.dp,
+            dampingFactor = 68.dp,
             maxStretch = 0.07f,
             areaMode = JellyAreaMode.TEXT_CAPSULE,
             pressSwellScale = 1.03f,
@@ -114,7 +117,14 @@ class JellyTouchState {
     val offsetY = Animatable(0f)
     val pressProgress = Animatable(0f)
 
+    /** 仅在按下与回弹完全归位时切换两次，驱动 `zIndex` 置顶避免被同级兄弟遮挡，零逐帧重组。 */
+    var isElevated by mutableStateOf(false)
+        private set
+    private var gestureGen = 0
+
     internal fun onPressStart(scope: CoroutineScope, reducedMotion: Boolean) {
+        gestureGen++
+        isElevated = true
         scope.launch(start = CoroutineStart.UNDISPATCHED) {
             if (reducedMotion) {
                 pressProgress.animateTo(1f, tween(LinenMotion.REDUCED_MOTION_FADE_MS / 2))
@@ -135,25 +145,34 @@ class JellyTouchState {
     }
 
     internal fun onRelease(scope: CoroutineScope, reducedMotion: Boolean) {
-        scope.launch {
+        val gen = gestureGen
+        val j1 = scope.launch {
             if (reducedMotion) {
                 offsetX.snapTo(0f)
             } else {
                 offsetX.animateTo(0f, LinenMotion.JellyReboundSpring)
             }
         }
-        scope.launch {
+        val j2 = scope.launch {
             if (reducedMotion) {
                 offsetY.snapTo(0f)
             } else {
                 offsetY.animateTo(0f, LinenMotion.JellyReboundSpring)
             }
         }
-        scope.launch {
+        val j3 = scope.launch {
             if (reducedMotion) {
                 pressProgress.animateTo(0f, tween(LinenMotion.REDUCED_MOTION_FADE_MS))
             } else {
                 pressProgress.animateTo(0f, LinenMotion.JellyReboundSpring)
+            }
+        }
+        scope.launch {
+            j1.join()
+            j2.join()
+            j3.join()
+            if (gestureGen == gen) {
+                isElevated = false
             }
         }
     }
@@ -245,8 +264,8 @@ fun Modifier.jellyTouchInput(
                         val rawDy = change.position.y - down.position.y
 
                         if (spec.scrollSafe) {
-                            // 嵌入滚动容器时：明显纵向拖动超过 touchSlop 立即让位并复位，绝不劫持滚动
-                            if (abs(rawDy) > touchSlop && abs(rawDy) > abs(rawDx) * 1.15f) {
+                            // 嵌入滚动容器时：明显纵向拖动超过阈值或父容器已接管时平滑让位，避免轻微斜拖误弹回
+                            if (abs(rawDy) > touchSlop * 1.6f && abs(rawDy) > abs(rawDx) * 1.35f) {
                                 cancelledByScroll = true
                                 break
                             }
@@ -254,7 +273,7 @@ fun Modifier.jellyTouchInput(
                             val dy = JellyPhysics.rubberBand(rawDy, maxOffsetPx, dampingPx)
                             state.onDragSnap(scope, dx, dy, reducedMotion)
                         } else {
-                            if (hypot(rawDx.toDouble(), rawDy.toDouble()) > touchSlop) {
+                            if (hypot(rawDx.toDouble(), rawDy.toDouble()) > touchSlop * 0.4f) {
                                 change.consume()
                             }
                             val dx = JellyPhysics.rubberBand(rawDx, maxOffsetPx, dampingPx)
@@ -377,6 +396,7 @@ fun Modifier.jellyTouch(
 ): Modifier = composed {
     val state = rememberJellyTouchState()
     this
+        .zIndex(if (state.isElevated) 16f else 0f)
         .jellyTouchInput(
             state = state,
             spec = spec,
@@ -417,7 +437,9 @@ fun JellyInteractive(
     val state = rememberJellyTouchState()
 
     Box(
-        modifier = modifier.jellyTouchInput(
+        modifier = modifier
+            .zIndex(if (state.isElevated) 16f else 0f)
+            .jellyTouchInput(
             state = state,
             spec = spec,
             enabled = enabled,

@@ -498,14 +498,22 @@ fun LinenFormCaption(
 @Composable
 fun LinenGroupedCard(
     modifier: Modifier = Modifier,
+    clipContent: Boolean = true,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val colors = LocalLinenColors.current
     Column(
         modifier = modifier
             .fillMaxWidth()
-            .clip(LinenCobaltRadius.CardShape)
-            .background(colors.card)
+            .then(
+                if (clipContent) {
+                    Modifier
+                        .clip(LinenCobaltRadius.CardShape)
+                        .background(colors.card)
+                } else {
+                    Modifier.background(colors.card, LinenCobaltRadius.CardShape)
+                },
+            )
             .border(
                 width = if (colors.isDark) 0.75.dp else 0.6.dp,
                 color = colors.hairline.copy(alpha = if (colors.isDark) 0.55f else 0.58f),
@@ -1691,8 +1699,8 @@ fun LinenFloatingTabBar(
 
                                         val clampedPos = rawProgress.coerceIn(0f, maxIndex.toFloat())
                                         val edgeOver = when {
-                                            rawProgress < 0f -> -JellyPhysics.rubberBand(-rawProgress, 1f, 0.85f)
-                                            rawProgress > maxIndex -> JellyPhysics.rubberBand(rawProgress - maxIndex, 1f, 0.85f)
+                                            rawProgress < 0f -> -JellyPhysics.rubberBand(-rawProgress, 1f, 1.8f)
+                                            rawProgress > maxIndex -> JellyPhysics.rubberBand(rawProgress - maxIndex, 1f, 1.8f)
                                             else -> 0f
                                         }
                                         val instVelNorm = (abs(deltaX) / (slotStepPx * 0.22f)).coerceIn(0f, 1f)
@@ -1784,7 +1792,7 @@ fun LinenFloatingTabBar(
 
                                 val pillW = (slotWidth * finalScaleX).coerceAtLeast(size.height)
                                 val pillH = (size.height * finalScaleY).coerceAtMost(size.height * 1.06f)
-                                val overscrollPx = over * 9.dp.toPx()
+                                val overscrollPx = over * 6.dp.toPx()
                                 val centerX = pos * slotStep + slotWidth / 2f + overscrollPx
                                 val pillLeft = centerX - pillW / 2f
                                 val pillTop = (size.height - pillH) / 2f

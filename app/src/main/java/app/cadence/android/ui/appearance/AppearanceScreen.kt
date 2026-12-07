@@ -54,6 +54,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.zIndex
 import androidx.compose.ui.draw.dropShadow
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
@@ -232,6 +233,7 @@ fun AppearanceScreen(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
+                .zIndex(4f)
                 .drawBehind {
                     drawRect(colors.paper)
                     val lineH = 0.5.dp.toPx()

@@ -54,6 +54,7 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.zIndex
 import androidx.compose.ui.draw.dropShadow
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
@@ -193,6 +194,7 @@ fun WeekScheduleScreen(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
+                .zIndex(4f)
                 .drawBehind {
                     drawRect(chromeBgColor)
                     val lineH = 0.5.dp.toPx()

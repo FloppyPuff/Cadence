@@ -51,6 +51,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.zIndex
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
@@ -232,6 +233,7 @@ fun ScheduleManagerScreen(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
+                    .zIndex(4f)
                     .drawBehind {
                         drawRect(colors.paper)
                         val lineH = 0.5.dp.toPx()
@@ -284,7 +286,7 @@ fun ScheduleManagerScreen(
                     schedules.forEach { schedule ->
                         val isActive = schedule.id == activeScheduleId
                         val boundTemplateName = templateNames[schedule.timeTableTemplateId] ?: "默认作息"
-                        LinenGroupedCard {
+                        LinenGroupedCard(clipContent = false) {
                             Column(modifier = Modifier.padding(LinenCobaltSpacing.cardPadding)) {
                                 Row(
                                     modifier = Modifier.fillMaxWidth(),

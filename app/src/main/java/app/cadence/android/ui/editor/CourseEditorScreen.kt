@@ -43,6 +43,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.zIndex
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
@@ -231,6 +232,7 @@ fun CourseEditorScreen(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
+                .zIndex(4f)
                 .drawBehind {
                     drawRect(colors.paper)
                     val lineH = 0.5.dp.toPx()

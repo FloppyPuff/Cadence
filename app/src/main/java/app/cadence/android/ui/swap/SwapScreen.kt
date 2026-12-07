@@ -47,6 +47,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.zIndex
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.SolidColor
@@ -116,6 +117,7 @@ fun SwapScreen(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
+                    .zIndex(4f)
                     .drawBehind {
                         drawRect(colors.paper)
                         val lineH = 0.5.dp.toPx()
@@ -188,7 +190,7 @@ fun SwapScreen(
                     )
 
                     if (swaps.isEmpty()) {
-                        LinenGroupedCard {
+                        LinenGroupedCard(clipContent = false) {
                             Column(
                                 modifier = Modifier
                                     .fillMaxWidth()
