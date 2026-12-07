@@ -1,6 +1,7 @@
 package app.cadence.android.ui.schedule
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -36,8 +37,11 @@ import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.ArrowDownward
+import androidx.compose.material.icons.rounded.ArrowUpward
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
@@ -107,6 +111,13 @@ import java.time.LocalTime
 private val TIME_AXIS_WIDTH_FULL = 42.dp
 private val TIME_AXIS_WIDTH_COMPACT = 26.dp
 
+private data class PendingAddSlot(
+    val colIndex: Int,
+    val dayOfWeek: Int,
+    val startNode: Int,
+    val span: Int = 1,
+)
+
 @Composable
 fun WeekScheduleScreen(
     schedule: ScheduleTableEntity?,
@@ -116,7 +127,7 @@ fun WeekScheduleScreen(
     currentWeekInfo: CurrentWeekInfo?,
     buildWeekGrid: BuildWeekGridUseCase,
     onJumpToTodayTab: () -> Unit,
-    onAddCourse: (prefillDayOfWeek: Int?, prefillStartNode: Int?) -> Unit,
+    onAddCourse: (prefillDayOfWeek: Int?, prefillStartNode: Int?, prefillStep: Int?) -> Unit,
     onOpenCourseDetail: (CourseConflictGroup) -> Unit,
     onSwitchScheduleHint: () -> Unit,
 ) {
@@ -273,7 +284,7 @@ fun WeekScheduleScreen(
                     icon = CadenceLineIcons.Plus,
                     contentDescription = "添加课程",
                     isAccent = false,
-                    onClick = { onAddCourse(null, null) },
+                    onClick = { onAddCourse(null, null, null) },
                 )
                 Spacer(Modifier.width(6.dp))
                 LinenTopBarIconButton(
@@ -319,9 +330,8 @@ fun WeekScheduleScreen(
                     slotMap = slotMap,
                     currentTimeLineRow = currentTimeLineRow,
                     hasCustomBg = hasCustomBg,
-                    onEmptyCellTap = { dayOfWeek, nodeIndex ->
-                        haptics.tick()
-                        onAddCourse(dayOfWeek, nodeIndex)
+                    onEmptyCellConfirmAdd = { dayOfWeek, nodeIndex, span ->
+                        onAddCourse(dayOfWeek, nodeIndex, span)
                     },
                     onCourseGroupTap = { group ->
                         haptics.click()
@@ -437,11 +447,16 @@ private fun WeekGridPage(
     slotMap: Map<Int, TimeSlotEntity>,
     currentTimeLineRow: Float?,
     hasCustomBg: Boolean,
-    onEmptyCellTap: (dayOfWeek: Int, startNode: Int) -> Unit,
+    onEmptyCellConfirmAdd: (dayOfWeek: Int, startNode: Int, span: Int) -> Unit,
     onCourseGroupTap: (CourseConflictGroup) -> Unit,
 ) {
     val colors = LocalLinenColors.current
+    val haptics = LocalLinenHaptics.current
+    val reducedMotion = rememberReducedMotion()
     val scrollState = rememberScrollState()
+    var pendingSlot by remember(schedule.id, weekGrid.weekNumber, weekGrid.columns.size) {
+        mutableStateOf<PendingAddSlot?>(null)
+    }
     val maxNodes = schedule.maxNodesPerDay.coerceAtLeast(1)
     val nodeHeightDp = schedule.appearance.nodeHeightDp.coerceIn(40, 96).dp
     val showTimeAxisTimes = schedule.appearance.showTimeAxisTimes
@@ -657,7 +672,14 @@ private fun WeekGridPage(
                                 val tappedCol = (offset.x / colW).toInt().coerceIn(0, colCount - 1)
                                 val tappedNode = (offset.y / nodeHeightPx).toInt().coerceIn(0, maxNodes - 1) + 1
                                 val dayOfWeek = weekGrid.columns[tappedCol].dayOfWeek
-                                onEmptyCellTap(dayOfWeek, tappedNode)
+                                haptics.tick()
+                                // 第一次点击空白格仅显示加号预选格（防误触）；点击其他空白格则平滑移到新格
+                                pendingSlot = PendingAddSlot(
+                                    colIndex = tappedCol,
+                                    dayOfWeek = dayOfWeek,
+                                    startNode = tappedNode,
+                                    span = 1,
+                                )
                             }
                         },
                 ) {
@@ -700,7 +722,10 @@ private fun WeekGridPage(
                                 centerText = centerText,
                                 nonCurrentWeekAlpha = nonCurrentAlpha,
                                 conflictBadgeCount = if (showConflictBadge) group.conflictCount else 0,
-                                onClick = { onCourseGroupTap(group) },
+                                onClick = {
+                                    pendingSlot = null
+                                    onCourseGroupTap(group)
+                                },
                                 modifier = Modifier
                                     .offset {
                                         IntOffset(
@@ -764,6 +789,159 @@ private fun WeekGridPage(
                                 radius = dotRadius,
                                 center = Offset(dotX, y),
                             )
+                        }
+                    }
+
+                    // 空白格预选加号格（第一次点击浮现 + 旁侧 ↑/↓ 连堂节数微调，再次点击加号进入新建课程）
+                    val activePending = pendingSlot
+                    if (activePending != null && activePending.colIndex in 0 until colCount) {
+                        val slotTopY = nodeHeightDp * (activePending.startNode - 1)
+                        val targetSlotHeight = nodeHeightDp * activePending.span
+                        val animatedSlotHeight by animateDpAsState(
+                            targetValue = targetSlotHeight,
+                            animationSpec = if (reducedMotion) {
+                                tween(0)
+                            } else {
+                                tween(180, easing = LinenMotion.EmphasizedEasing)
+                            },
+                            label = "pendingSlotHeight",
+                        )
+                        val slotShape = RoundedCornerShape(cornerDp)
+                        val slotInteraction = remember { MutableInteractionSource() }
+                        val slotBgBrush = Brush.verticalGradient(
+                            listOf(colors.primaryGradientTop, colors.primaryGradientBottom),
+                        )
+                        val slotRimBrush = Brush.verticalGradient(
+                            listOf(colors.primaryRimTop, colors.primaryRimBottom),
+                        )
+
+                        Box(
+                            modifier = Modifier
+                                .zIndex(6f)
+                                .offset {
+                                    IntOffset(
+                                        x = (colWidthDp * activePending.colIndex).roundToPx(),
+                                        y = slotTopY.roundToPx(),
+                                    )
+                                }
+                                .size(width = colWidthDp, height = animatedSlotHeight)
+                                .padding(horizontal = 2.dp, vertical = 2.dp)
+                                .dropShadow(
+                                    shape = slotShape,
+                                    shadow = Shadow(
+                                        radius = 12.dp,
+                                        color = colors.primaryGlowColor,
+                                        offset = DpOffset(0.dp, 3.dp),
+                                        alpha = colors.primaryGlowAlpha,
+                                    ),
+                                )
+                                .linenPressScale(slotInteraction, pressedScale = 0.94f)
+                                .clip(slotShape)
+                                .background(slotBgBrush)
+                                .border(1.dp, slotRimBrush, slotShape)
+                                .clickable(
+                                    interactionSource = slotInteraction,
+                                    indication = null,
+                                    role = Role.Button,
+                                ) {
+                                    haptics.click()
+                                    val confirmed = activePending
+                                    pendingSlot = null
+                                    onEmptyCellConfirmAdd(confirmed.dayOfWeek, confirmed.startNode, confirmed.span)
+                                },
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Icon(
+                                imageVector = CadenceLineIcons.Plus,
+                                contentDescription = "再次点击添加课程",
+                                tint = colors.onCobalt,
+                                modifier = Modifier.size(22.dp),
+                            )
+                        }
+
+                        // 旁侧 ↑/↓ 节数微调竖胶囊（最右列自动贴左侧，其余列贴右侧防越界）
+                        val stepperW = 28.dp
+                        val stepperH = 58.dp
+                        val placeOnLeft = activePending.colIndex >= colCount - 1 && colCount > 1
+                        val stepperX = if (placeOnLeft) {
+                            (colWidthDp * activePending.colIndex - stepperW - 4.dp).coerceAtLeast(2.dp)
+                        } else {
+                            colWidthDp * (activePending.colIndex + 1) + 4.dp
+                        }
+                        val stepperY = (slotTopY + (animatedSlotHeight - stepperH) / 2f)
+                            .coerceIn(2.dp, (totalGridHeight - stepperH - 2.dp).coerceAtLeast(2.dp))
+                        val canShrink = activePending.span > 1
+                        val canExpand = activePending.startNode + activePending.span - 1 < maxNodes
+                        val stepperBg = Brush.verticalGradient(
+                            listOf(colors.floatingSurfaceTop, colors.floatingSurfaceBottom),
+                        )
+                        val stepperRim = Brush.verticalGradient(
+                            listOf(colors.floatingRimTop, colors.floatingRimBottom),
+                        )
+
+                        Column(
+                            modifier = Modifier
+                                .zIndex(7f)
+                                .offset {
+                                    IntOffset(
+                                        x = stepperX.roundToPx(),
+                                        y = stepperY.roundToPx(),
+                                    )
+                                }
+                                .size(width = stepperW, height = stepperH)
+                                .dropShadow(
+                                    shape = CircleShape,
+                                    shadow = Shadow(
+                                        radius = 10.dp,
+                                        color = colors.floatingShadowColor,
+                                        offset = DpOffset(0.dp, 3.dp),
+                                        alpha = colors.floatingShadowAlpha,
+                                    ),
+                                )
+                                .clip(CircleShape)
+                                .background(stepperBg)
+                                .border(0.8.dp, stepperRim, CircleShape),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.SpaceEvenly,
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .fillMaxWidth()
+                                    .clickable(enabled = canShrink, role = Role.Button) {
+                                        haptics.tick()
+                                        pendingSlot = activePending.copy(
+                                            span = (activePending.span - 1).coerceAtLeast(1),
+                                        )
+                                    },
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.ArrowUpward,
+                                    contentDescription = "减少节数",
+                                    tint = if (canShrink) colors.ink else colors.tertiary.copy(alpha = 0.45f),
+                                    modifier = Modifier.size(14.dp),
+                                )
+                            }
+                            Box(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .fillMaxWidth()
+                                    .clickable(enabled = canExpand, role = Role.Button) {
+                                        haptics.tick()
+                                        pendingSlot = activePending.copy(
+                                            span = (activePending.span + 1).coerceAtMost(maxNodes - activePending.startNode + 1),
+                                        )
+                                    },
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.ArrowDownward,
+                                    contentDescription = "增加节数",
+                                    tint = if (canExpand) colors.ink else colors.tertiary.copy(alpha = 0.45f),
+                                    modifier = Modifier.size(14.dp),
+                                )
+                            }
                         }
                     }
                 }

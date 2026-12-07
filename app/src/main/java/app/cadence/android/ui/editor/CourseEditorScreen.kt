@@ -83,6 +83,7 @@ data class CourseEditorTarget(
     val editingCourse: CourseWithNodes? = null,
     val prefillDayOfWeek: Int? = null,
     val prefillStartNode: Int? = null,
+    val prefillStep: Int? = null,
 )
 
 private data class TimeNodeDraft(
@@ -134,7 +135,7 @@ fun CourseEditorScreen(
     var note by remember(existing?.course?.id) { mutableStateOf(existing?.course?.note ?: "") }
 
     var nextDraftKey by remember { mutableIntStateOf(100) }
-    val drafts = remember(existing?.course?.id, target.prefillDayOfWeek, target.prefillStartNode) {
+    val drafts = remember(existing?.course?.id, target.prefillDayOfWeek, target.prefillStartNode, target.prefillStep) {
         mutableStateListOf<TimeNodeDraft>().apply {
             if (existing != null && existing.nodes.isNotEmpty()) {
                 existing.nodes.forEachIndexed { idx, node ->
@@ -155,7 +156,8 @@ fun CourseEditorScreen(
             } else {
                 val initDay = (target.prefillDayOfWeek ?: 1).coerceIn(1, 7)
                 val initStart = (target.prefillStartNode ?: 1).coerceIn(1, maxNodes)
-                val initEnd = (initStart + 1).coerceAtMost(maxNodes)
+                val initStep = (target.prefillStep ?: 2).coerceAtLeast(1)
+                val initEnd = (initStart + initStep - 1).coerceIn(initStart, maxNodes)
                 val defaultWeeks = (1..totalWeeks.coerceAtMost(16)).toSet()
                 add(
                     TimeNodeDraft(

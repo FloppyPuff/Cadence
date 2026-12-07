@@ -445,10 +445,11 @@ fun CadenceRoot(
                         currentWeekInfo = uiState.currentWeekInfo,
                         buildWeekGrid = buildWeekGrid,
                         onJumpToTodayTab = { navigateToTab(TAB_TODAY) },
-                        onAddCourse = { day, node ->
+                        onAddCourse = { day, node, step ->
                             editorTarget = CourseEditorTarget(
                                 prefillDayOfWeek = day,
                                 prefillStartNode = node,
+                                prefillStep = step,
                             )
                         },
                         onOpenCourseDetail = { group -> activeDetailGroup = group },
