@@ -1,5 +1,11 @@
 package app.cadence.android.ui.schedule
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandHorizontally
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkHorizontally
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -57,8 +63,11 @@ import app.cadence.android.data.local.db.entity.TimeSlotEntity
 import app.cadence.android.domain.model.CourseConflictGroup
 import app.cadence.android.domain.model.DayCourseItem
 import app.cadence.android.domain.usecase.GetDayCoursesUseCase
+import app.cadence.android.domain.util.CourseCardFormatter
 import app.cadence.android.domain.util.WeekRangeFormatter
+import app.cadence.android.ui.components.CadenceLineIcons
 import app.cadence.android.ui.components.LinenCollapsingTopBar
+import app.cadence.android.ui.components.LinenCompactTonalButton
 import app.cadence.android.ui.components.LinenGroupedCard
 import app.cadence.android.ui.components.LinenPill
 import app.cadence.android.ui.components.LinenPillTone
@@ -73,8 +82,10 @@ import app.cadence.android.ui.theme.LinenCobaltRadius
 import app.cadence.android.ui.theme.LinenCobaltSpacing
 import app.cadence.android.ui.theme.LinenCobaltTypography
 import app.cadence.android.ui.theme.LinenCoursePalette
+import app.cadence.android.ui.theme.LinenMotion
 import app.cadence.android.ui.theme.LinenUiFont
 import app.cadence.android.ui.theme.LocalLinenColors
+import app.cadence.android.ui.theme.rememberReducedMotion
 import kotlinx.coroutines.delay
 import java.time.DayOfWeek
 import java.time.Duration
@@ -96,6 +107,7 @@ fun TodayScheduleScreen(
 ) {
     val colors = LocalLinenColors.current
     val haptics = LocalLinenHaptics.current
+    val reducedMotion = rememberReducedMotion()
     val scrollState = rememberScrollState()
     val today = remember { LocalDate.now() }
     var selectedDateIso by rememberSaveable { mutableStateOf(today.toString()) }
@@ -131,6 +143,19 @@ fun TodayScheduleScreen(
         selectedDate.with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY))
     }
     val weekDates = remember(weekStartMonday) { (0L..6L).map { weekStartMonday.plusDays(it) } }
+    val weekHasCourseMap = remember(schedule, courses, swaps, weekDates) {
+        if (schedule == null) {
+            emptyMap()
+        } else {
+            CourseCardFormatter.computeDatesHaveCourses(
+                schedule = schedule,
+                coursesWithNodes = courses,
+                swaps = swaps,
+                dates = weekDates,
+                getDayCourses = getDayCourses,
+            )
+        }
+    }
     val isViewingToday = selectedDate == today
 
     val weekPillText = when {
@@ -155,28 +180,59 @@ fun TodayScheduleScreen(
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
             Column(modifier = Modifier.widthIn(max = 560.dp).fillMaxWidth()) {
-                // 顶部日期副标题 + 回到今天胶囊
-                LinenRuledSectionHead(
-                    title = selectedDateLabel,
-                    countText = weekPillText,
-                    urgentPill = isViewingToday,
-                    trailingContent = if (!isViewingToday) {
-                        {
-                            LinenPill(
-                                text = "回到今天",
-                                tone = LinenPillTone.COBALT,
-                                onClick = {
-                                    haptics.click()
-                                    selectedDateIso = today.toString()
-                                },
+                // 顶部日期副标题 + 非今日时在「第 N 周」左侧平滑滑出的轻量冰蓝「回到今日」胶囊
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(bottom = 9.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = selectedDateLabel,
+                        color = colors.secondary,
+                        style = LinenCobaltTypography.caption,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier
+                            .padding(start = 4.dp)
+                            .weight(1f),
+                    )
+                    AnimatedVisibility(
+                        visible = !isViewingToday,
+                        enter = if (reducedMotion) {
+                            fadeIn(tween(LinenMotion.REDUCED_MOTION_FADE_MS))
+                        } else {
+                            expandHorizontally(
+                                animationSpec = tween(220, easing = LinenMotion.EmphasizedEasing),
+                                expandFrom = Alignment.End,
+                            ) + fadeIn(tween(180))
+                        },
+                        exit = if (reducedMotion) {
+                            fadeOut(tween(LinenMotion.REDUCED_MOTION_FADE_MS))
+                        } else {
+                            shrinkHorizontally(
+                                animationSpec = tween(180, easing = LinenMotion.EmphasizedEasing),
+                                shrinkTowards = Alignment.End,
+                            ) + fadeOut(tween(130))
+                        },
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            LinenCompactTonalButton(
+                                text = "回到今日",
+                                onClick = { selectedDateIso = today.toString() },
                             )
+                            Spacer(Modifier.width(8.dp))
                         }
-                    } else {
-                        null
-                    },
-                )
+                    }
+                    if (weekPillText != null) {
+                        LinenPill(
+                            text = weekPillText,
+                            tone = if (isViewingToday) LinenPillTone.COBALT else LinenPillTone.NEUTRAL,
+                        )
+                    }
+                }
 
-                // 横向 7 日日期切换条
+                // 横向 7 日日期切换条（含真实排课状态 4dp 圆点）
                 LinenGroupedCard {
                     Column(modifier = Modifier.padding(horizontal = 10.dp, vertical = 12.dp)) {
                         Row(
@@ -198,6 +254,7 @@ fun TodayScheduleScreen(
                                 weekDates.forEach { date ->
                                     val isSelected = date == selectedDate
                                     val isTodayCell = date == today
+                                    val hasCourse = weekHasCourseMap[date] == true
                                     val interaction = remember { MutableInteractionSource() }
                                     val bg = when {
                                         isSelected -> colors.cobaltFill
@@ -213,6 +270,11 @@ fun TodayScheduleScreen(
                                         isSelected -> colors.onCobalt
                                         isTodayCell -> colors.cobalt
                                         else -> colors.ink
+                                    }
+                                    val dotColor = if (isSelected) {
+                                        colors.onCobalt.copy(alpha = 0.85f)
+                                    } else {
+                                        colors.cobalt.copy(alpha = if (colors.isDark) 0.85f else 0.78f)
                                     }
 
                                     Column(
@@ -251,6 +313,19 @@ fun TodayScheduleScreen(
                                             style = LinenCobaltTypography.countPill,
                                             maxLines = 1,
                                         )
+                                        Spacer(Modifier.height(4.dp))
+                                        Box(
+                                            modifier = Modifier.size(4.dp),
+                                            contentAlignment = Alignment.Center,
+                                        ) {
+                                            if (hasCourse) {
+                                                Box(
+                                                    modifier = Modifier
+                                                        .size(4.dp)
+                                                        .background(dotColor, CircleShape),
+                                                )
+                                            }
+                                        }
                                     }
                                 }
                             }
@@ -337,7 +412,7 @@ fun TodayScheduleScreen(
                     }
 
                     dayResult.courses.isEmpty() -> {
-                        LinenGroupedCard {
+                        LinenGroupedCard(clipContent = false) {
                             Column(
                                 modifier = Modifier
                                     .fillMaxWidth()
@@ -365,17 +440,15 @@ fun TodayScheduleScreen(
                                 )
                                 Spacer(Modifier.height(4.dp))
                                 Text(
-                                    text = "可以趁空闲整理笔记，或手动添加课程时段。",
+                                    text = "趁空闲整理笔记，或点击下方添加临时课程",
                                     color = colors.secondary,
                                     style = LinenCobaltTypography.rowSub,
                                 )
                                 Spacer(Modifier.height(16.dp))
                                 LinenPrimaryButton(
                                     text = "添加课程",
-                                    onClick = {
-                                        haptics.click()
-                                        onAddCourse(selectedDate.dayOfWeek.value, 1)
-                                    },
+                                    leadingIcon = CadenceLineIcons.Plus,
+                                    onClick = { onAddCourse(selectedDate.dayOfWeek.value, 1) },
                                 )
                             }
                         }

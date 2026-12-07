@@ -801,7 +801,9 @@ fun LinenListRow(
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Box(
-            modifier = Modifier.size(LinenCobaltSpacing.iconSlot),
+            modifier = Modifier
+                .size(LinenCobaltSpacing.iconSlot)
+                .background(colors.well, androidx.compose.foundation.shape.RoundedCornerShape(8.dp)),
             contentAlignment = Alignment.Center,
         ) {
             when {
@@ -810,7 +812,7 @@ fun LinenListRow(
                     imageVector = icon,
                     contentDescription = null,
                     tint = colors.secondary,
-                    modifier = Modifier.size(20.dp),
+                    modifier = Modifier.size(17.5.dp),
                 )
             }
         }
@@ -1098,14 +1100,6 @@ fun LinenSwitchRow(
     val reducedMotion = rememberReducedMotion()
     val interactionSource = remember { MutableInteractionSource() }
     val isPressed by interactionSource.collectIsPressedAsState()
-    val iconTint by animateColorAsState(
-        targetValue = if (checked) colors.cobalt else colors.secondary,
-        animationSpec = tween(
-            durationMillis = if (reducedMotion) LinenMotion.REDUCED_MOTION_FADE_MS else 220,
-            easing = LinenMotion.EmphasizedEasing,
-        ),
-        label = "switchIconTint",
-    )
 
     Row(
         modifier = modifier
@@ -1126,14 +1120,16 @@ fun LinenSwitchRow(
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Box(
-            modifier = Modifier.size(LinenCobaltSpacing.iconSlot),
+            modifier = Modifier
+                .size(LinenCobaltSpacing.iconSlot)
+                .background(colors.well, androidx.compose.foundation.shape.RoundedCornerShape(8.dp)),
             contentAlignment = Alignment.Center,
         ) {
             Icon(
                 imageVector = icon,
                 contentDescription = null,
-                tint = iconTint,
-                modifier = Modifier.size(20.dp),
+                tint = colors.secondary,
+                modifier = Modifier.size(17.5.dp),
             )
         }
         Spacer(Modifier.width(LinenCobaltSpacing.iconTextGap))

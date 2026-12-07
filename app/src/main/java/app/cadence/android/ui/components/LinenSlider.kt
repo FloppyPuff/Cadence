@@ -94,11 +94,12 @@ fun LinenSliderRow(
                 .fillMaxWidth()
                 .height(30.dp)
                 .pointerInput(valueRange, hapticBucketCount) {
-                    val thumbRadiusPx = 10.dp.toPx()
+                    val thumbRadiusPx = 9.5.dp.toPx()
+                    val edgeInsetPx = thumbRadiusPx + 1.5.dp.toPx()
 
                     fun updateForX(x: Float) {
-                        val usableWidth = (size.width - thumbRadiusPx * 2f).coerceAtLeast(1f)
-                        val newFraction = ((x - thumbRadiusPx) / usableWidth).coerceIn(0f, 1f)
+                        val usableWidth = (size.width - edgeInsetPx * 2f).coerceAtLeast(1f)
+                        val newFraction = ((x - edgeInsetPx) / usableWidth).coerceIn(0f, 1f)
                         val bucket = (newFraction * hapticBucketCount).roundToInt()
                         if (bucket != lastBucket) {
                             lastBucket = bucket
@@ -125,10 +126,12 @@ fun LinenSliderRow(
                     }
                 },
         ) {
-            val thumbRadius = 10.dp.toPx()
+            val thumbRadius = 9.5.dp.toPx()
+            val edgeInset = thumbRadius + 1.5.dp.toPx()
             val trackHeight = 6.dp.toPx()
-            val trackLeft = thumbRadius
-            val trackRight = (size.width - thumbRadius).coerceAtLeast(trackLeft)
+            // 轨道两端留出精确滑块半径 + 投影余量，确保 0% 与 100% 严格对齐卡片内容左右基准线
+            val trackLeft = edgeInset
+            val trackRight = (size.width - edgeInset).coerceAtLeast(trackLeft)
             val trackWidth = (trackRight - trackLeft).coerceAtLeast(0f)
             val centerY = size.height / 2f
             val trackTop = centerY - trackHeight / 2f
@@ -143,7 +146,7 @@ fun LinenSliderRow(
             )
 
             // 激活轨
-            val thumbCenterX = trackLeft + trackWidth * fraction
+            val thumbCenterX = (trackLeft + trackWidth * fraction).coerceIn(trackLeft, trackRight)
             val activeWidth = (thumbCenterX - trackLeft).coerceAtLeast(0f)
             if (activeWidth > 0.5f) {
                 drawRoundRect(
@@ -154,7 +157,12 @@ fun LinenSliderRow(
                 )
             }
 
-            // 极简圆滑块（无光晕）
+            // 极简微立体圆滑块（轻偏移柔影，无系统光晕且不越界）
+            drawCircle(
+                color = colors.switchThumbShadowColor.copy(alpha = colors.switchThumbShadowAlpha * 0.45f),
+                radius = thumbRadius + 0.5.dp.toPx(),
+                center = Offset(thumbCenterX, centerY + 1.2.dp.toPx()),
+            )
             drawCircle(
                 color = thumbFill,
                 radius = thumbRadius,
@@ -164,7 +172,7 @@ fun LinenSliderRow(
                 color = thumbRim,
                 radius = thumbRadius - 1.dp.toPx(),
                 center = Offset(thumbCenterX, centerY),
-                style = Stroke(width = 2.dp.toPx()),
+                style = Stroke(width = 1.75.dp.toPx()),
             )
         }
     }

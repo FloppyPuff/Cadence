@@ -176,7 +176,7 @@ fun SwapScreen(
                             .padding(horizontal = 14.dp, vertical = 11.dp),
                     ) {
                         Text(
-                            text = "调休与放假仅作为临时覆盖层生效，绝不会破坏原规律排课；删除规则后立即恢复原课表。",
+                            text = "调休与放假仅作临时覆盖，不改动原始排课；删除后立即恢复",
                             color = colors.cobalt,
                             style = LinenCobaltTypography.rowSub,
                         )

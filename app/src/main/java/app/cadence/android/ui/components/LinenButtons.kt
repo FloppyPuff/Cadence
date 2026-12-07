@@ -285,6 +285,79 @@ fun LinenTopBarTonalButton(
     }
 }
 
+/**
+ * 紧凑型浅冰蓝通透微立体胶囊按钮（用于「桌面小组件」的 `+ 添加` 与「今日」页的 `回到今日`）：
+ * - 复用冰蓝微渐变 + 0.8dp 亮蓝描边 + 轻度果冻跟手物理与触感联动；
+ * - 默认启用滚动安全型 `JellyTouchSpec.CardAction`，嵌入滚动列表不拦截上下滑动。
+ */
+@Composable
+fun LinenCompactTonalButton(
+    text: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    leadingIcon: ImageVector? = null,
+    scrollSafe: Boolean = true,
+    hapticOnClick: Boolean = true,
+) {
+    val colors = LocalLinenColors.current
+    val bgBrush = Brush.verticalGradient(
+        colors = listOf(colors.tonalAccentTop, colors.tonalAccentBottom),
+    )
+
+    val surfaceModifier = Modifier
+        .dropShadow(
+            shape = CircleShape,
+            shadow = Shadow(
+                radius = 6.dp,
+                color = colors.primaryGlowColor,
+                offset = DpOffset(0.dp, 1.5.dp),
+                alpha = if (colors.isDark) 0.16f else 0.10f,
+            ),
+        )
+        .clip(CircleShape)
+        .background(bgBrush)
+        .border(0.8.dp, colors.tonalAccentBorder, CircleShape)
+
+    JellyInteractive(
+        spec = if (scrollSafe) JellyTouchSpec.CardAction else JellyTouchSpec.TopBarCapsule,
+        shape = CircleShape,
+        luminousOverlayColor = colors.surfaceLuminousOverlay,
+        luminousRimColor = colors.surfaceLuminousRim,
+        onClick = onClick,
+        modifier = modifier.defaultMinSize(minHeight = 30.dp),
+        surfaceModifier = surfaceModifier,
+        contentPadding = PaddingValues(
+            start = if (leadingIcon != null) 9.dp else 11.dp,
+            end = 11.dp,
+            top = 5.dp,
+            bottom = 5.dp,
+        ),
+        hapticOnPress = hapticOnClick,
+        hapticOnClick = hapticOnClick,
+    ) {
+        Row(
+            horizontalArrangement = Arrangement.Center,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            if (leadingIcon != null) {
+                Icon(
+                    imageVector = leadingIcon,
+                    contentDescription = null,
+                    tint = colors.cobalt,
+                    modifier = Modifier.size(13.5.dp),
+                )
+                Spacer(Modifier.width(3.5.dp))
+            }
+            Text(
+                text = text,
+                color = colors.cobalt,
+                style = LinenCobaltTypography.caption.copy(fontWeight = FontWeight.SemiBold),
+                maxLines = 1,
+            )
+        }
+    }
+}
+
 enum class LinenCardActionTone {
     NEUTRAL,
     ACCENT,

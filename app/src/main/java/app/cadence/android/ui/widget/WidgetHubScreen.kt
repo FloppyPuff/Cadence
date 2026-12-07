@@ -9,9 +9,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -25,10 +23,8 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
@@ -44,7 +40,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.zIndex
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.platform.LocalContext
@@ -52,21 +47,23 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.zIndex
 import androidx.glance.appwidget.GlanceAppWidgetManager
 import androidx.glance.appwidget.state.getAppWidgetState
 import androidx.glance.state.PreferencesGlanceStateDefinition
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import app.cadence.android.ui.components.CadenceLineIcons
 import app.cadence.android.ui.components.LinenBackButton
+import app.cadence.android.ui.components.LinenCardActionButton
+import app.cadence.android.ui.components.LinenCardActionTone
+import app.cadence.android.ui.components.LinenCompactTonalButton
 import app.cadence.android.ui.components.LinenGroupedCard
 import app.cadence.android.ui.components.LinenPill
 import app.cadence.android.ui.components.LinenPillTone
-import app.cadence.android.ui.components.LinenPrimaryButton
-import app.cadence.android.ui.components.LinenRuledSectionHead
-import app.cadence.android.ui.components.LinenSecondaryButton
+import app.cadence.android.ui.components.LinenTopBarIconButton
 import app.cadence.android.ui.components.linenEdgeArrivalHaptics
-import app.cadence.android.ui.components.linenPressScale
 import app.cadence.android.ui.haptics.LocalLinenHaptics
 import app.cadence.android.ui.theme.LinenCobaltRadius
 import app.cadence.android.ui.theme.LinenCobaltSpacing
@@ -88,6 +85,7 @@ private data class WidgetCatalogEntry(
     val title: String,
     val sizeTag: String,
     val description: String,
+    val previewKind: WidgetPreviewKind,
     val receiverClass: Class<*>,
 )
 
@@ -135,24 +133,28 @@ fun WidgetHubScreen(
                 title = "下一节聚焦卡",
                 sizeTag = "2 × 2",
                 description = "展示进行中课程进度条与剩余分钟，或下一节开课倒计时。",
+                previewKind = WidgetPreviewKind.FOCUS_2X2,
                 receiverClass = FocusNextWidgetReceiver::class.java,
             ),
             WidgetCatalogEntry(
-                title = "今日日程列表（主力）",
+                title = "今日日程列表",
                 sizeTag = "4 × 2",
-                description = "高秩序纸感时间轴，顶栏支持原地一键切换「今日 / 明日」不跳出桌面。",
+                description = "纸感时间轴，顶栏支持原地一键切换「今日 / 明日」不跳出桌面。",
+                previewKind = WidgetPreviewKind.TODAY_LIST_4X2,
                 receiverClass = TodayListWidgetReceiver::class.java,
             ),
             WidgetCatalogEntry(
                 title = "今明双列卡",
                 sizeTag = "4 × 2",
                 description = "左右双列同屏预览今天与明天安排，提前准备次日早八。",
+                previewKind = WidgetPreviewKind.DUAL_DAY_4X2,
                 receiverClass = DualDayWidgetReceiver::class.java,
             ),
             WidgetCatalogEntry(
                 title = "整周课表网格",
                 sizeTag = "4 × 4",
-                description = "桌面整周总览，主题色胶囊高亮当天，支持冲突角标与周末开关。",
+                description = "桌面整周总览，主题色高亮当天，支持冲突角标与周末开关。",
+                previewKind = WidgetPreviewKind.WEEK_GRID_4X4,
                 receiverClass = WeekGridWidgetReceiver::class.java,
             ),
         )
@@ -233,33 +235,18 @@ fun WidgetHubScreen(
                 style = LinenCobaltTypography.sectionHead,
                 modifier = Modifier.weight(1f),
             )
-            val refreshInteraction = remember { MutableInteractionSource() }
-            Box(
-                modifier = Modifier
-                    .size(36.dp)
-                    .linenPressScale(refreshInteraction, pressedScale = 0.92f)
-                    .background(colors.cobaltSoft, CircleShape)
-                    .clickable(
-                        interactionSource = refreshInteraction,
-                        indication = null,
-                        role = Role.Button,
-                    ) {
-                        scope.launch {
-                            WidgetRefreshHelper.refreshAll(context)
-                            WidgetUpdateScheduler.scheduleNextTick(context)
-                            haptics.confirm()
-                            onToast("已立即刷新全部桌面小组件", false)
-                        }
-                    },
-                contentAlignment = Alignment.Center,
-            ) {
-                Icon(
-                    imageVector = Icons.Rounded.Refresh,
-                    contentDescription = "刷新全部小组件",
-                    tint = colors.cobalt,
-                    modifier = Modifier.size(19.dp),
-                )
-            }
+            LinenTopBarIconButton(
+                icon = CadenceLineIcons.Refresh,
+                contentDescription = "刷新全部小组件",
+                onClick = {
+                    scope.launch {
+                        WidgetRefreshHelper.refreshAll(context)
+                        WidgetUpdateScheduler.scheduleNextTick(context)
+                        haptics.confirm()
+                        onToast("已立即刷新全部桌面小组件", false)
+                    }
+                },
+            )
         }
 
         Column(
@@ -275,40 +262,77 @@ fun WidgetHubScreen(
                 modifier = Modifier.widthIn(max = 560.dp).fillMaxWidth(),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                LinenRuledSectionHead(
-                    title = "4 种 Glance 桌面小组件（可在此直接调整已添加组件的透明度与配色）",
-                    countText = "多实例独立",
+                // 完整清晰的顶部副标题（彻底杜绝截断）
+                Text(
+                    text = "提供 4 款 Glance 桌面小组件，添加后自动同步当前课表",
+                    color = colors.secondary,
+                    style = LinenCobaltTypography.rowSub,
+                    modifier = Modifier.padding(horizontal = 4.dp),
                 )
 
                 catalog.forEach { entry ->
                     val instances = activeInstancesMap[entry.receiverClass].orEmpty()
-                    LinenGroupedCard {
-                        Column(modifier = Modifier.padding(LinenCobaltSpacing.cardPadding)) {
+                    LinenGroupedCard(clipContent = false) {
+                        Column(modifier = Modifier.padding(14.dp)) {
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
                                 verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(6.dp),
                             ) {
-                                Text(
-                                    text = entry.title,
-                                    color = colors.ink,
-                                    style = LinenCobaltTypography.cardTitle,
-                                    modifier = Modifier.weight(1f),
-                                )
-                                if (instances.isNotEmpty()) {
-                                    LinenPill(text = "桌面已添 ${instances.size}", tone = LinenPillTone.COBALT)
+                                WidgetMiniSkeletonPreview(kind = entry.previewKind)
+                                Spacer(Modifier.width(14.dp))
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                    ) {
+                                        Text(
+                                            text = entry.title,
+                                            color = colors.ink,
+                                            style = LinenCobaltTypography.optionTitle,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                            modifier = Modifier.weight(1f, fill = false),
+                                        )
+                                        LinenPill(text = entry.sizeTag, tone = LinenPillTone.NEUTRAL)
+                                        if (instances.isNotEmpty()) {
+                                            LinenPill(text = "已添 ${instances.size}", tone = LinenPillTone.COBALT)
+                                        }
+                                    }
+                                    Spacer(Modifier.height(5.dp))
+                                    Text(
+                                        text = entry.description,
+                                        color = colors.secondary,
+                                        style = LinenCobaltTypography.rowSub,
+                                        maxLines = 2,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                    Spacer(Modifier.height(10.dp))
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                    ) {
+                                        if (instances.size == 1) {
+                                            val inst = instances.first()
+                                            val alphaPct = (inst.config.backgroundAlpha * 100).roundToInt()
+                                            LinenCardActionButton(
+                                                label = "样式 · $alphaPct%",
+                                                tone = LinenCardActionTone.NEUTRAL,
+                                                onClick = { openWidgetConfig(inst.appWidgetId) },
+                                            )
+                                        }
+                                        LinenCompactTonalButton(
+                                            text = "添加",
+                                            leadingIcon = CadenceLineIcons.Plus,
+                                            onClick = { requestPin(entry) },
+                                        )
+                                    }
                                 }
-                                LinenPill(text = entry.sizeTag, tone = LinenPillTone.NEUTRAL)
                             }
-                            Spacer(Modifier.height(6.dp))
-                            Text(
-                                text = entry.description,
-                                color = colors.secondary,
-                                style = LinenCobaltTypography.rowSub,
-                            )
 
                             if (instances.size > 1) {
-                                Spacer(Modifier.height(10.dp))
+                                Spacer(Modifier.height(12.dp))
                                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                                     instances.forEachIndexed { idx, inst ->
                                         val alphaPct = (inst.config.backgroundAlpha * 100).roundToInt()
@@ -346,33 +370,6 @@ fun WidgetHubScreen(
                                         }
                                     }
                                 }
-                            }
-
-                            Spacer(Modifier.height(12.dp))
-                            if (instances.size == 1) {
-                                val inst = instances.first()
-                                val alphaPct = (inst.config.backgroundAlpha * 100).roundToInt()
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                                ) {
-                                    LinenSecondaryButton(
-                                        text = "样式/透明度 ($alphaPct%)",
-                                        onClick = { openWidgetConfig(inst.appWidgetId) },
-                                        modifier = Modifier.weight(1.15f),
-                                    )
-                                    LinenPrimaryButton(
-                                        text = "再添一个",
-                                        onClick = { requestPin(entry) },
-                                        modifier = Modifier.weight(0.85f),
-                                    )
-                                }
-                            } else {
-                                LinenPrimaryButton(
-                                    text = if (instances.isEmpty()) "添加到桌面" else "再添加一个到桌面",
-                                    onClick = { requestPin(entry) },
-                                    modifier = Modifier.fillMaxWidth(),
-                                )
                             }
                         }
                     }

@@ -64,6 +64,7 @@ import androidx.compose.ui.unit.sp
 import app.cadence.android.data.local.db.entity.ScheduleTableEntity
 import app.cadence.android.data.local.db.entity.TimeTableTemplateWithSlots
 import app.cadence.android.domain.util.WeekRangeFormatter
+import app.cadence.android.ui.components.CadenceLineIcons
 import app.cadence.android.ui.components.LinenBackButton
 import app.cadence.android.ui.components.LinenBottomSheet
 import app.cadence.android.ui.components.LinenCardActionButton
@@ -313,7 +314,7 @@ fun ScheduleManagerScreen(
                                 )
                                 Spacer(Modifier.height(2.dp))
                                 Text(
-                                    text = "作息模板：$boundTemplateName · 周首日：${if (schedule.firstDayOfWeek == 7) "周日" else "周一"}",
+                                    text = "$boundTemplateName · ${if (schedule.firstDayOfWeek == 7) "周日" else "周一"}为周首日",
                                     color = colors.tertiary,
                                     style = LinenCobaltTypography.rowSub,
                                 )
@@ -655,14 +656,14 @@ private fun ScheduleEditorBottomSheet(
 
             LinenGroupedCard {
                 LinenSwitchRow(
-                    icon = Icons.Rounded.Weekend,
+                    icon = CadenceLineIcons.Weekend,
                     label = "显示周末",
                     checked = showWeekend,
                     onCheckedChange = { showWeekend = it },
                 )
                 LinenInsetDivider()
                 LinenSwitchRow(
-                    icon = Icons.Rounded.Visibility,
+                    icon = CadenceLineIcons.Eye,
                     label = "显示非本周课程",
                     checked = showNonCurrent,
                     onCheckedChange = { showNonCurrent = it },

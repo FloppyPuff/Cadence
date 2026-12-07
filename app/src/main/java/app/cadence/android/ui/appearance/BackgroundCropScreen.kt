@@ -74,6 +74,7 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import app.cadence.android.domain.util.CourseCardFormatter
 import app.cadence.android.ui.components.linenPressScale
 import app.cadence.android.ui.haptics.LocalLinenHaptics
 import app.cadence.android.ui.theme.LinenCobaltTypography
@@ -790,7 +791,7 @@ private fun MiniOverlayCard(
                 overflow = TextOverflow.Ellipsis,
             )
             Text(
-                text = "@$room",
+                text = CourseCardFormatter.formatRoomCompact(room),
                 color = style.subtitleColor,
                 fontFamily = LinenUiFont,
                 fontSize = (fontSizeSp - 1).coerceAtLeast(7).sp,

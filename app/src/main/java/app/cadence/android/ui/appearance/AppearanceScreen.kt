@@ -27,19 +27,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.ColorLens
-import androidx.compose.material.icons.rounded.Crop
-import androidx.compose.material.icons.rounded.DeleteOutline
-import androidx.compose.material.icons.rounded.GridOn
-import androidx.compose.material.icons.rounded.Image
-import androidx.compose.material.icons.rounded.Person
-import androidx.compose.material.icons.rounded.Visibility
-import androidx.compose.material.icons.rounded.Weekend
-import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -56,9 +44,9 @@ import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.zIndex
 import androidx.compose.ui.draw.dropShadow
-import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.shadow.Shadow
 import androidx.compose.ui.platform.LocalContext
@@ -70,6 +58,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.cadence.android.data.local.db.entity.ScheduleAppearance
 import app.cadence.android.data.local.db.entity.ScheduleTableEntity
+import app.cadence.android.ui.components.CadenceLineIcons
+import app.cadence.android.ui.components.CourseGridCard
 import app.cadence.android.ui.components.LinenBackButton
 import app.cadence.android.ui.components.LinenGroupedCard
 import app.cadence.android.ui.components.LinenInsetDivider
@@ -305,7 +295,8 @@ fun AppearanceScreen(
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = LinenCobaltSpacing.margin, vertical = 12.dp),
+                .background(colors.paper)
+                .padding(start = LinenCobaltSpacing.margin, end = LinenCobaltSpacing.margin, top = 12.dp, bottom = 6.dp),
             contentAlignment = Alignment.Center,
         ) {
             AppearanceLivePreviewCard(
@@ -326,193 +317,212 @@ fun AppearanceScreen(
             )
         }
 
-        // 下方滚动配置项
-        Column(
+        // 下方滚动配置项 + 顶部 16dp 纵向渐隐遮罩（消除吸顶预览区底部的生硬一刀切裁剪感）
+        val stickyFadeBrush = remember(colors.paper) {
+            Brush.verticalGradient(
+                colors = listOf(colors.paper, colors.paper.copy(alpha = 0f)),
+            )
+        }
+        Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .weight(1f)
-                .linenEdgeArrivalHaptics(scrollState)
-                .verticalScroll(scrollState)
-                .padding(horizontal = LinenCobaltSpacing.margin, vertical = 6.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
+                .weight(1f),
         ) {
-            Column(modifier = Modifier.widthIn(max = 560.dp).fillMaxWidth()) {
-                // 区块 1：主题与配色（置顶方便配合实时预览切换深浅色）
-                LinenRuledSectionHead(title = "主题与配色")
-                LinenGroupedCard {
-                    Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp)) {
-                        LinenSegmentedPillRow(
-                            options = themeLabels,
-                            selectedIndex = selectedThemeIndex,
-                            onSelect = { idx -> onThemeModeChange(themeModes[idx]) },
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .linenEdgeArrivalHaptics(scrollState)
+                    .verticalScroll(scrollState)
+                    .padding(start = LinenCobaltSpacing.margin, end = LinenCobaltSpacing.margin, top = 12.dp, bottom = 6.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                Column(modifier = Modifier.widthIn(max = 560.dp).fillMaxWidth()) {
+                    // 区块 1：主题与配色（置顶方便配合实时预览切换深浅色）
+                    LinenRuledSectionHead(title = "主题与配色")
+                    LinenGroupedCard {
+                        Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp)) {
+                            LinenSegmentedPillRow(
+                                options = themeLabels,
+                                selectedIndex = selectedThemeIndex,
+                                onSelect = { idx -> onThemeModeChange(themeModes[idx]) },
+                            )
+                        }
+                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                            LinenInsetDivider()
+                            LinenSwitchRow(
+                                icon = CadenceLineIcons.Palette,
+                                label = "跟随壁纸取色",
+                                checked = useDynamicColor,
+                                onCheckedChange = onDynamicColorChange,
+                            )
+                        }
+                    }
+
+                    Spacer(Modifier.height(LinenCobaltSpacing.sectionGap))
+
+                    // 区块 2：背景壁纸
+                    LinenRuledSectionHead(title = "背景壁纸")
+                    LinenGroupedCard {
+                        LinenListRow(
+                            icon = CadenceLineIcons.Image,
+                            label = if (bgPath != null) "更换背景图片" else "选择背景图片",
+                            trailingText = if (bgPath != null) "已设置" else "未设置",
+                            onClick = {
+                                photoPicker.launch(
+                                    PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly),
+                                )
+                            },
+                        )
+                        if (bgPath != null) {
+                            LinenInsetDivider()
+                            LinenListRow(
+                                icon = CadenceLineIcons.Crop,
+                                label = "调整裁切区域",
+                                onClick = {
+                                    pendingCropUri = null
+                                    reCroppingExisting = true
+                                },
+                            )
+                            LinenInsetDivider()
+                            LinenListRow(
+                                icon = CadenceLineIcons.Trash,
+                                label = "移除背景图片",
+                                showChevron = false,
+                                onClick = {
+                                    val old = bgPath
+                                    bgPath = null
+                                    persistCurrent(newBgPath = null)
+                                    scope.launch { ScheduleBackgroundStore.deleteBackgroundFile(old) }
+                                    haptics.confirm()
+                                    onToast("已移除自定义背景", false)
+                                },
+                            )
+                            LinenInsetDivider()
+                            LinenSliderRow(
+                                label = "背景模糊度",
+                                valueText = "${blurRadius.roundToInt()}",
+                                value = blurRadius,
+                                valueRange = 0f..25f,
+                                hapticBucketCount = 25,
+                                onValueChange = { blurRadius = it },
+                                onValueChangeFinished = { persistCurrent(newBlur = blurRadius) },
+                            )
+                            LinenInsetDivider()
+                            LinenSliderRow(
+                                label = "背景压暗",
+                                valueText = "${(dimAlpha * 100).roundToInt()}%",
+                                value = dimAlpha,
+                                valueRange = 0f..0.8f,
+                                hapticBucketCount = 16,
+                                onValueChange = { dimAlpha = it },
+                                onValueChangeFinished = { persistCurrent(newDim = dimAlpha) },
+                            )
+                        }
+                    }
+
+                    Spacer(Modifier.height(LinenCobaltSpacing.sectionGap))
+
+                    // 区块 3：网格与卡片
+                    LinenRuledSectionHead(title = "网格与卡片")
+                    LinenGroupedCard {
+                        LinenSliderRow(
+                            label = "单节行高",
+                            valueText = "$nodeHeightDp dp",
+                            value = nodeHeightDp.toFloat(),
+                            valueRange = 42f..84f,
+                            hapticBucketCount = 21,
+                            onValueChange = { nodeHeightDp = it.roundToInt() },
+                            onValueChangeFinished = { persistCurrent(newNodeHeight = nodeHeightDp) },
+                        )
+                        LinenInsetDivider()
+                        LinenSliderRow(
+                            label = "卡片圆角",
+                            valueText = "$cardCornerDp dp",
+                            value = cardCornerDp.toFloat(),
+                            valueRange = 4f..16f,
+                            hapticBucketCount = 12,
+                            onValueChange = { cardCornerDp = it.roundToInt() },
+                            onValueChangeFinished = { persistCurrent(newCorner = cardCornerDp) },
+                        )
+                        LinenInsetDivider()
+                        LinenSliderRow(
+                            label = "卡片不透明度",
+                            valueText = "${(cardAlpha * 100).roundToInt()}%",
+                            value = cardAlpha,
+                            valueRange = 0.30f..1.0f,
+                            hapticBucketCount = 14,
+                            onValueChange = { cardAlpha = it },
+                            onValueChangeFinished = { persistCurrent(newCardAlpha = cardAlpha) },
+                        )
+                        LinenInsetDivider()
+                        LinenSliderRow(
+                            label = "文字大小",
+                            valueText = "$fontSizeSp sp",
+                            value = fontSizeSp.toFloat(),
+                            valueRange = 10f..15f,
+                            hapticBucketCount = 5,
+                            onValueChange = { fontSizeSp = it.roundToInt() },
+                            onValueChangeFinished = { persistCurrent(newFontSize = fontSizeSp) },
                         )
                     }
-                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+
+                    Spacer(Modifier.height(LinenCobaltSpacing.sectionGap))
+
+                    // 区块 4：显示选项
+                    LinenRuledSectionHead(title = "显示选项")
+                    LinenGroupedCard {
+                        LinenSwitchRow(
+                            icon = CadenceLineIcons.Weekend,
+                            label = "显示周末",
+                            checked = showWeekend,
+                            onCheckedChange = {
+                                showWeekend = it
+                                persistCurrent(newShowWeekend = it)
+                            },
+                        )
                         LinenInsetDivider()
                         LinenSwitchRow(
-                            icon = Icons.Rounded.ColorLens,
-                            label = "跟随壁纸取色",
-                            checked = useDynamicColor,
-                            onCheckedChange = onDynamicColorChange,
-                        )
-                    }
-                }
-
-                Spacer(Modifier.height(LinenCobaltSpacing.sectionGap))
-
-                // 区块 2：背景壁纸
-                LinenRuledSectionHead(title = "背景壁纸")
-                LinenGroupedCard {
-                    LinenListRow(
-                        icon = Icons.Rounded.Image,
-                        label = if (bgPath != null) "更换背景图片" else "选择背景图片",
-                        trailingText = if (bgPath != null) "已设置" else "未设置",
-                        onClick = {
-                            photoPicker.launch(
-                                PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly),
-                            )
-                        },
-                    )
-                    if (bgPath != null) {
-                        LinenInsetDivider()
-                        LinenListRow(
-                            icon = Icons.Rounded.Crop,
-                            label = "调整裁切区域",
-                            onClick = {
-                                pendingCropUri = null
-                                reCroppingExisting = true
+                            icon = CadenceLineIcons.Eye,
+                            label = "显示非本周课程",
+                            checked = showNonCurrent,
+                            onCheckedChange = {
+                                showNonCurrent = it
+                                persistCurrent(newShowNonCurrent = it)
                             },
                         )
                         LinenInsetDivider()
-                        LinenListRow(
-                            icon = Icons.Rounded.DeleteOutline,
-                            label = "移除背景图片",
-                            showChevron = false,
-                            onClick = {
-                                val old = bgPath
-                                bgPath = null
-                                persistCurrent(newBgPath = null)
-                                scope.launch { ScheduleBackgroundStore.deleteBackgroundFile(old) }
-                                haptics.confirm()
-                                onToast("已移除自定义背景", false)
+                        LinenSwitchRow(
+                            icon = CadenceLineIcons.GridLines,
+                            label = "显示网格线",
+                            checked = showGridLines,
+                            onCheckedChange = {
+                                showGridLines = it
+                                persistCurrent(newGridLines = it)
                             },
                         )
                         LinenInsetDivider()
-                        LinenSliderRow(
-                            label = "背景模糊度",
-                            valueText = "${blurRadius.roundToInt()}",
-                            value = blurRadius,
-                            valueRange = 0f..25f,
-                            hapticBucketCount = 25,
-                            onValueChange = { blurRadius = it },
-                            onValueChangeFinished = { persistCurrent(newBlur = blurRadius) },
-                        )
-                        LinenInsetDivider()
-                        LinenSliderRow(
-                            label = "背景压暗",
-                            valueText = "${(dimAlpha * 100).roundToInt()}%",
-                            value = dimAlpha,
-                            valueRange = 0f..0.8f,
-                            hapticBucketCount = 16,
-                            onValueChange = { dimAlpha = it },
-                            onValueChangeFinished = { persistCurrent(newDim = dimAlpha) },
+                        LinenSwitchRow(
+                            icon = CadenceLineIcons.Person,
+                            label = "卡片显示教师",
+                            checked = showTeacher,
+                            onCheckedChange = {
+                                showTeacher = it
+                                persistCurrent(newShowTeacher = it)
+                            },
                         )
                     }
                 }
-
-                Spacer(Modifier.height(LinenCobaltSpacing.sectionGap))
-
-                // 区块 3：网格与卡片
-                LinenRuledSectionHead(title = "网格与卡片")
-                LinenGroupedCard {
-                    LinenSliderRow(
-                        label = "单节行高",
-                        valueText = "$nodeHeightDp dp",
-                        value = nodeHeightDp.toFloat(),
-                        valueRange = 42f..84f,
-                        hapticBucketCount = 21,
-                        onValueChange = { nodeHeightDp = it.roundToInt() },
-                        onValueChangeFinished = { persistCurrent(newNodeHeight = nodeHeightDp) },
-                    )
-                    LinenInsetDivider()
-                    LinenSliderRow(
-                        label = "卡片圆角",
-                        valueText = "$cardCornerDp dp",
-                        value = cardCornerDp.toFloat(),
-                        valueRange = 4f..16f,
-                        hapticBucketCount = 12,
-                        onValueChange = { cardCornerDp = it.roundToInt() },
-                        onValueChangeFinished = { persistCurrent(newCorner = cardCornerDp) },
-                    )
-                    LinenInsetDivider()
-                    LinenSliderRow(
-                        label = "卡片不透明度",
-                        valueText = "${(cardAlpha * 100).roundToInt()}%",
-                        value = cardAlpha,
-                        valueRange = 0.30f..1.0f,
-                        hapticBucketCount = 14,
-                        onValueChange = { cardAlpha = it },
-                        onValueChangeFinished = { persistCurrent(newCardAlpha = cardAlpha) },
-                    )
-                    LinenInsetDivider()
-                    LinenSliderRow(
-                        label = "文字大小",
-                        valueText = "$fontSizeSp sp",
-                        value = fontSizeSp.toFloat(),
-                        valueRange = 10f..15f,
-                        hapticBucketCount = 5,
-                        onValueChange = { fontSizeSp = it.roundToInt() },
-                        onValueChangeFinished = { persistCurrent(newFontSize = fontSizeSp) },
-                    )
-                }
-
-                Spacer(Modifier.height(LinenCobaltSpacing.sectionGap))
-
-                // 区块 4：显示选项
-                LinenRuledSectionHead(title = "显示选项")
-                LinenGroupedCard {
-                    LinenSwitchRow(
-                        icon = Icons.Rounded.Weekend,
-                        label = "显示周末",
-                        checked = showWeekend,
-                        onCheckedChange = {
-                            showWeekend = it
-                            persistCurrent(newShowWeekend = it)
-                        },
-                    )
-                    LinenInsetDivider()
-                    LinenSwitchRow(
-                        icon = Icons.Rounded.Visibility,
-                        label = "显示非本周课程",
-                        checked = showNonCurrent,
-                        onCheckedChange = {
-                            showNonCurrent = it
-                            persistCurrent(newShowNonCurrent = it)
-                        },
-                    )
-                    LinenInsetDivider()
-                    LinenSwitchRow(
-                        icon = Icons.Rounded.GridOn,
-                        label = "显示网格线",
-                        checked = showGridLines,
-                        onCheckedChange = {
-                            showGridLines = it
-                            persistCurrent(newGridLines = it)
-                        },
-                    )
-                    LinenInsetDivider()
-                    LinenSwitchRow(
-                        icon = Icons.Rounded.Person,
-                        label = "卡片显示教师",
-                        checked = showTeacher,
-                        onCheckedChange = {
-                            showTeacher = it
-                            persistCurrent(newShowTeacher = it)
-                        },
-                    )
-                }
+                Spacer(Modifier.navigationBarsPadding().height(36.dp))
             }
-            Spacer(Modifier.navigationBarsPadding().height(36.dp))
+
+            // 吸顶预览容器下方 16dp 纵向渐隐过渡遮罩（深浅色自动跟随 colors.paper）
+            Spacer(
+                modifier = Modifier
+                    .align(Alignment.TopCenter)
+                    .fillMaxWidth()
+                    .height(16.dp)
+                    .background(stickyFadeBrush),
+            )
         }
     }
 }
@@ -544,10 +554,10 @@ private fun AppearanceLivePreviewCard(
     )
 
     val gridLineColor = colors.hairline.copy(alpha = if (colors.isDark) 0.45f else 0.72f)
-    // 外框固定 150.dp 视口，不随格子高度滑块跳动；仅内部网格行高与课卡高度随 nodeHeightDp 实时伸缩
-    val fixedPreviewViewportHeight = 150.dp
+    // 外框固定 158.dp 视口并底部留出 12.dp 呼吸间距，避免预览底部的「操作系统A」紧贴边框底线
+    val fixedPreviewViewportHeight = 158.dp
     val scaledRowHeight = (nodeHeightDp * 0.78f).coerceIn(32f, 68f).dp
-    val cardShape = RoundedCornerShape(cardCornerDp.dp)
+    val cornerDp = cardCornerDp.coerceIn(4, 16).dp
 
     Box(
         modifier = modifier
@@ -586,11 +596,12 @@ private fun AppearanceLivePreviewCard(
                 )
             }
 
-            // 预览 3 列固定视口微网格（按真实 scaledRowHeight 绘制横线与卡片，超出固定视口柔和裁切）
+            // 预览 3 列固定视口微网格（复用统一 CourseGridCard，底部预留 12dp 内边距）
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(fixedPreviewViewportHeight)
+                    .padding(bottom = 12.dp)
                     .clipToBounds(),
             ) {
                 Row(
@@ -613,113 +624,66 @@ private fun AppearanceLivePreviewCard(
                                 }
                             }
                         }
-                        .padding(4.dp),
+                        .padding(horizontal = 6.dp, vertical = 4.dp),
                     horizontalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
-                    // 第 1 列：1-2 节课程（高度实时跟随 scaledRowHeight * 2）
+                    // 第 1 列：1-2 节课程
                     Column(modifier = Modifier.weight(1f).fillMaxHeight()) {
-                        PreviewCourseTile(
+                        CourseGridCard(
                             title = "计算机网络A",
                             room = "北3A203",
-                            teacher = if (showTeacher) "蒋巍巍" else "",
-                            style = LinenCoursePalette.resolveCardStyle("#4E6AF0", colors.isDark, cardAlpha),
-                            shape = cardShape,
+                            teacher = "蒋巍巍",
+                            colorHex = "#4E6AF0",
+                            isCurrentWeek = true,
+                            cardCornerRadius = cornerDp,
+                            cardAlpha = cardAlpha,
                             fontSizeSp = fontSizeSp,
-                            modifier = Modifier.fillMaxWidth().height((scaledRowHeight * 2 - 4.dp).coerceAtLeast(40.dp)),
+                            showTeacher = showTeacher,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height((scaledRowHeight * 2 - 4.dp).coerceAtLeast(40.dp)),
                         )
                     }
 
                     // 第 2 列：空 1 节 + 2-3 节课程
                     Column(modifier = Modifier.weight(1f).fillMaxHeight()) {
                         Spacer(Modifier.height(scaledRowHeight))
-                        PreviewCourseTile(
+                        CourseGridCard(
                             title = "操作系统A",
                             room = "北3C403",
-                            teacher = if (showTeacher) "彭春" else "",
-                            style = LinenCoursePalette.resolveCardStyle("#0EA5A4", colors.isDark, cardAlpha),
-                            shape = cardShape,
+                            teacher = "彭春",
+                            colorHex = "#0EA5A4",
+                            isCurrentWeek = true,
+                            cardCornerRadius = cornerDp,
+                            cardAlpha = cardAlpha,
                             fontSizeSp = fontSizeSp,
-                            modifier = Modifier.fillMaxWidth().height((scaledRowHeight * 2 - 4.dp).coerceAtLeast(40.dp)),
+                            showTeacher = showTeacher,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height((scaledRowHeight * 2 - 4.dp).coerceAtLeast(40.dp)),
                         )
                     }
 
-                    // 第 3 列：非本周课程预览
+                    // 第 3 列：非本周虚线半透课程预览（不再拼接 [非本周] 前缀）
                     Column(modifier = Modifier.weight(1f).fillMaxHeight()) {
                         if (showNonCurrent) {
-                            PreviewCourseTile(
-                                title = "[非本周]数字图像",
+                            CourseGridCard(
+                                title = "数字图像",
                                 room = "北3A302",
-                                teacher = if (showTeacher) "王健庆" else "",
-                                style = LinenCoursePalette.resolveNonCurrentWeekStyle(colors, cardAlpha),
-                                shape = cardShape,
+                                teacher = "王健庆",
+                                colorHex = "#6B788E",
+                                isCurrentWeek = false,
+                                cardCornerRadius = cornerDp,
+                                cardAlpha = cardAlpha,
                                 fontSizeSp = fontSizeSp,
-                                modifier = Modifier.fillMaxWidth().height((scaledRowHeight * 2 - 4.dp).coerceAtLeast(40.dp)),
+                                showTeacher = showTeacher,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height((scaledRowHeight * 2 - 4.dp).coerceAtLeast(40.dp)),
                             )
                         }
                     }
                 }
-            }
-        }
-    }
-}
-
-@Composable
-private fun PreviewCourseTile(
-    title: String,
-    room: String,
-    teacher: String,
-    style: app.cadence.android.ui.theme.CourseCardVisualStyle,
-    shape: RoundedCornerShape,
-    fontSizeSp: Int,
-    modifier: Modifier = Modifier,
-) {
-    Box(
-        modifier = modifier
-            .background(style.container, shape)
-            .border(1.dp, style.border, shape)
-            .drawBehind {
-                val barW = 2.5.dp.toPx()
-                val left = 2.5.dp.toPx()
-                val vInset = 5.dp.toPx()
-                val barH = (size.height - vInset * 2f).coerceAtLeast(6.dp.toPx())
-                drawRoundRect(
-                    color = style.accentBar,
-                    topLeft = Offset(left, (size.height - barH) / 2f),
-                    size = Size(barW, barH),
-                    cornerRadius = CornerRadius(barW / 2f, barW / 2f),
-                )
-            }
-            .padding(start = 7.dp, end = 5.dp, top = 4.dp, bottom = 4.dp),
-    ) {
-        Column {
-            Text(
-                text = title,
-                color = style.titleColor,
-                fontFamily = LinenUiFont,
-                fontSize = fontSizeSp.sp,
-                lineHeight = (fontSizeSp + 2).sp,
-                fontWeight = FontWeight.SemiBold,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
-            )
-            Text(
-                text = "@$room",
-                color = style.subtitleColor,
-                fontFamily = LinenUiFont,
-                fontSize = (fontSizeSp - 2).coerceAtLeast(9).sp,
-                lineHeight = (fontSizeSp + 1).coerceAtLeast(11).sp,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-            if (teacher.isNotBlank()) {
-                Text(
-                    text = teacher,
-                    color = style.subtitleColor.copy(alpha = 0.85f),
-                    fontFamily = LinenUiFont,
-                    fontSize = (fontSizeSp - 2).coerceAtLeast(9).sp,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
             }
         }
     }

@@ -274,6 +274,7 @@ object LinenCobaltTypography {
         fontWeight = FontWeight.Bold,
         lineHeight = 25.sp,
         letterSpacing = (-0.3).sp,
+        fontFeatureSettings = "tnum",
     )
     val field = TextStyle(
         fontFamily = LinenUiFont,
@@ -322,6 +323,7 @@ object LinenCobaltTypography {
         fontSize = 13.sp,
         fontWeight = FontWeight.Normal,
         lineHeight = 18.sp,
+        fontFeatureSettings = "tnum",
     )
     val countPill = TextStyle(
         fontFamily = DisplayFontFamily,
@@ -336,6 +338,7 @@ object LinenCobaltTypography {
         fontWeight = FontWeight.Medium,
         lineHeight = 17.sp,
         letterSpacing = 0.3.sp,
+        fontFeatureSettings = "tnum",
     )
     val chartLabel = TextStyle(
         fontFamily = DisplayFontFamily,
@@ -383,12 +386,12 @@ object LinenCobaltSpacing {
     val cardPadding = 16.dp
     val rowHeight = 62.dp
     val rowHeightCompact = 50.dp
-    val iconSlot = 26.dp
+    val iconSlot = 30.dp
     val iconTextGap = 12.dp
     val sectionGap = 24.dp
     val headToCard = 12.dp
     val formGroupGap = 20.dp
-    val insetDividerStart = 54.dp
+    val insetDividerStart = 58.dp
 }
 
 val LocalLinenColors = staticCompositionLocalOf { LightLinenCobaltColors }

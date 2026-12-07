@@ -34,18 +34,6 @@ import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.CalendarMonth
-import androidx.compose.material.icons.rounded.CalendarViewWeek
-import androidx.compose.material.icons.rounded.EventRepeat
-import androidx.compose.material.icons.rounded.NotificationsActive
-import androidx.compose.material.icons.rounded.Palette
-import androidx.compose.material.icons.rounded.Schedule
-import androidx.compose.material.icons.rounded.Settings
-import androidx.compose.material.icons.rounded.SwapHoriz
-import androidx.compose.material.icons.rounded.Today
-import androidx.compose.material.icons.rounded.Vibration
-import androidx.compose.material.icons.rounded.Widgets
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -88,6 +76,7 @@ import app.cadence.android.domain.usecase.GetDayCoursesUseCase
 import app.cadence.android.domain.util.WeekRangeFormatter
 import app.cadence.android.reminder.ReminderScheduler
 import app.cadence.android.ui.appearance.AppearanceScreen
+import app.cadence.android.ui.components.CadenceLineIcons
 import app.cadence.android.ui.components.CadenceNavIcons
 import app.cadence.android.ui.components.ConfettiBurstOverlay
 import app.cadence.android.ui.components.LinenCollapsingTopBar
@@ -957,28 +946,28 @@ private fun SettingsTab(
                 LinenRuledSectionHead(title = "课表")
                 LinenGroupedCard {
                     LinenListRow(
-                        icon = Icons.Rounded.CalendarMonth,
+                        icon = CadenceLineIcons.CalendarGrid,
                         label = "课表管理",
                         trailingText = "${uiState.schedulesCount} 个",
                         onClick = onOpenScheduleManager,
                     )
                     LinenInsetDivider()
                     LinenListRow(
-                        icon = Icons.Rounded.Schedule,
+                        icon = CadenceLineIcons.Clock,
                         label = "作息时间",
                         trailingText = uiState.activeTemplate?.template?.name ?: "默认作息",
                         onClick = onOpenTimeTemplates,
                     )
                     LinenInsetDivider()
                     LinenListRow(
-                        icon = Icons.Rounded.EventRepeat,
+                        icon = CadenceLineIcons.SwapCalendar,
                         label = "调休与放假",
                         trailingText = if (uiState.swaps.isNotEmpty()) "${uiState.swaps.size} 条" else null,
                         onClick = onOpenSwapManager,
                     )
                     LinenInsetDivider()
                     LinenListRow(
-                        icon = Icons.Rounded.SwapHoriz,
+                        icon = CadenceLineIcons.ArrowsSwap,
                         label = "导入与备份",
                         trailingText = "PDF · 备份 · 日历",
                         onClick = onOpenImportExport,
@@ -991,14 +980,14 @@ private fun SettingsTab(
                 LinenRuledSectionHead(title = "显示与组件")
                 LinenGroupedCard {
                     LinenListRow(
-                        icon = Icons.Rounded.Palette,
+                        icon = CadenceLineIcons.Palette,
                         label = "外观与主题",
                         trailingText = appearanceSummary,
                         onClick = onOpenAppearance,
                     )
                     LinenInsetDivider()
                     LinenListRow(
-                        icon = Icons.Rounded.Widgets,
+                        icon = CadenceLineIcons.Widgets,
                         label = "桌面小组件",
                         trailingText = if (placedWidgetCount > 0) "已添加 $placedWidgetCount 个" else "4 款样式",
                         onClick = onOpenWidgetHub,
@@ -1011,7 +1000,7 @@ private fun SettingsTab(
                 LinenRuledSectionHead(title = "提醒与交互")
                 LinenGroupedCard {
                     LinenListRow(
-                        icon = Icons.Rounded.NotificationsActive,
+                        icon = CadenceLineIcons.Bell,
                         label = "流体云上课提醒",
                         trailingText = if (uiState.activeSchedule?.reminderEnabled == true) {
                             val mins = uiState.activeSchedule.reminderMinutesBefore.coerceIn(0, 30)
@@ -1023,7 +1012,7 @@ private fun SettingsTab(
                     )
                     LinenInsetDivider()
                     LinenSwitchRow(
-                        icon = Icons.Rounded.Vibration,
+                        icon = CadenceLineIcons.Haptics,
                         label = "触感反馈",
                         checked = uiState.preferences.hapticsEnabled,
                         onCheckedChange = onHapticsEnabledChange,
