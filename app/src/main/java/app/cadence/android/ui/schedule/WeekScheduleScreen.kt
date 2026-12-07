@@ -120,6 +120,27 @@ private data class PendingAddSlot(
     val span: Int = 1,
 )
 
+/** 按引用相等（`===`）比较的周网格缓存，避免 `MutableMap` 判等陷阱。 */
+private class WeekGridCache(
+    private val schedule: ScheduleTableEntity,
+    private val courses: List<CourseWithNodes>,
+    private val swaps: List<ScheduleSwapEntity>,
+    private val today: LocalDate,
+    private val buildWeekGrid: BuildWeekGridUseCase,
+) {
+    private val cache = HashMap<Int, WeekGridData>()
+
+    fun get(weekNumber: Int): WeekGridData = cache.getOrPut(weekNumber) {
+        buildWeekGrid(
+            schedule = schedule,
+            coursesWithNodes = courses,
+            swaps = swaps,
+            weekNumber = weekNumber,
+            today = today,
+        )
+    }
+}
+
 @Composable
 fun WeekScheduleScreen(
     schedule: ScheduleTableEntity?,
@@ -202,9 +223,15 @@ fun WeekScheduleScreen(
             maxNodes = schedule.maxNodesPerDay.coerceAtLeast(1),
         )
     }
-    // 按周缓存已构建的网格数据，来回翻周零重复计算
-    val weekGridCache = remember(schedule, courses, swaps, today) {
-        mutableMapOf<Int, WeekGridData>()
+    // 按周缓存已构建的网格数据（引用相等 key，课表/外观变更时必定刷新且来回翻周零重复计算）
+    val weekGridCache = remember(schedule, courses, swaps, today, buildWeekGrid) {
+        WeekGridCache(
+            schedule = schedule,
+            courses = courses,
+            swaps = swaps,
+            today = today,
+            buildWeekGrid = buildWeekGrid,
+        )
     }
     val stableOnEmptyCellConfirmAdd = remember(onAddCourse) {
         { dayOfWeek: Int, nodeIndex: Int, span: Int ->
@@ -259,15 +286,7 @@ fun WeekScheduleScreen(
             ) { page ->
                 val weekNum = page + 1
                 val weekGrid = remember(weekGridCache, weekNum) {
-                    weekGridCache.getOrPut(weekNum) {
-                        buildWeekGrid(
-                            schedule = schedule,
-                            coursesWithNodes = courses,
-                            swaps = swaps,
-                            weekNumber = weekNum,
-                            today = today,
-                        )
-                    }
+                    weekGridCache.get(weekNum)
                 }
                 WeekGridPage(
                     schedule = schedule,

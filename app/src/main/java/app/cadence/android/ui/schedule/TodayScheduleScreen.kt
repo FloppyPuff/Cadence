@@ -122,6 +122,32 @@ import kotlin.math.absoluteValue
 private const val DAY_PAGER_CENTER = 365
 private const val DAY_PAGER_COUNT = 731
 
+/**
+ * 按引用相等（`===`）比较的单日课表结果缓存，避免直接使用 `MutableMap` 作为 Compose `remember` 键时
+ * 两个空 Map 判等为 `true` 导致冷启动从 `schedule == null` 变为已加载后页面不刷新的问题。
+ */
+private class DayResultCache(
+    val schedule: ScheduleTableEntity?,
+    private val courses: List<CourseWithNodes>,
+    private val swaps: List<ScheduleSwapEntity>,
+    private val getDayCourses: GetDayCoursesUseCase,
+) {
+    private val cache = HashMap<LocalDate, DayScheduleResult>()
+
+    fun get(date: LocalDate): DayScheduleResult? {
+        val s = schedule ?: return null
+        return cache.getOrPut(date) {
+            getDayCourses(
+                schedule = s,
+                coursesWithNodes = courses,
+                swaps = swaps,
+                targetDate = date,
+                includeNonCurrentWeek = false,
+            )
+        }
+    }
+}
+
 @Composable
 fun TodayScheduleScreen(
     schedule: ScheduleTableEntity?,
@@ -203,25 +229,18 @@ fun TodayScheduleScreen(
         }
     }
 
-    // 按日期缓存单日查询结果，来回跟手翻日与周历点亮圆点零重复计算
-    val dayResultCache = remember(schedule, courses, swaps) {
-        mutableMapOf<LocalDate, DayScheduleResult>()
-    }
-    fun resolveDayResult(date: LocalDate): DayScheduleResult? {
-        val s = schedule ?: return null
-        return dayResultCache.getOrPut(date) {
-            getDayCourses(
-                schedule = s,
-                coursesWithNodes = courses,
-                swaps = swaps,
-                targetDate = date,
-                includeNonCurrentWeek = false,
-            )
-        }
+    // 按日期缓存单日查询结果（引用相等 key，冷启动数据就绪或课表变更时必定刷新）
+    val dayResultCache = remember(schedule, courses, swaps, getDayCourses) {
+        DayResultCache(
+            schedule = schedule,
+            courses = courses,
+            swaps = swaps,
+            getDayCourses = getDayCourses,
+        )
     }
 
     val selectedDayResult = remember(dayResultCache, selectedDate) {
-        resolveDayResult(selectedDate)
+        dayResultCache.get(selectedDate)
     }
     val slotMap = remember(timeSlots) { timeSlots.associateBy { it.nodeIndex } }
 
@@ -232,11 +251,11 @@ fun TodayScheduleScreen(
     }
     val weekDates = remember(weekStartMonday) { (0L..6L).map { weekStartMonday.plusDays(it) } }
     val weekHasCourseMap = remember(dayResultCache, weekDates) {
-        if (schedule == null) {
+        if (dayResultCache.schedule == null) {
             emptyMap()
         } else {
             weekDates.associateWith { date ->
-                val res = resolveDayResult(date)
+                val res = dayResultCache.get(date)
                 res != null && !res.isDayOff && res.courses.isNotEmpty()
             }
         }
@@ -328,19 +347,16 @@ fun TodayScheduleScreen(
                                 modifier = Modifier.weight(1f),
                             ) { monday ->
                                 val stripDates = remember(monday) { (0L..6L).map { monday.plusDays(it) } }
-                                val stripHasCourse = remember(schedule, courses, swaps, stripDates) {
-                                    if (schedule == null) {
+                                val stripHasCourse = remember(dayResultCache, stripDates) {
+                                    if (dayResultCache.schedule == null) {
                                         emptyMap()
                                     } else if (monday == weekStartMonday) {
                                         weekHasCourseMap
                                     } else {
-                                        CourseCardFormatter.computeDatesHaveCourses(
-                                            schedule = schedule,
-                                            coursesWithNodes = courses,
-                                            swaps = swaps,
-                                            dates = stripDates,
-                                            getDayCourses = getDayCourses,
-                                        )
+                                        stripDates.associateWith { date ->
+                                            val res = dayResultCache.get(date)
+                                            res != null && !res.isDayOff && res.courses.isNotEmpty()
+                                        }
                                     }
                                 }
                                 Row(
@@ -468,7 +484,7 @@ fun TodayScheduleScreen(
                         today.plusDays((page - DAY_PAGER_CENTER).toLong())
                     }
                     val pageResult = remember(dayResultCache, pageDate) {
-                        resolveDayResult(pageDate)
+                        dayResultCache.get(pageDate)
                     }
                     DaySchedulePageContent(
                         pageDate = pageDate,
