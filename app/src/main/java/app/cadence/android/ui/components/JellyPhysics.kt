@@ -101,8 +101,8 @@ object JellyPhysics {
      */
     fun computeTabVelocityStretch(
         velocityNormalized: Float,
-        maxStretchX: Float = 0.12f,
-        maxCompressY: Float = 0.08f,
+        maxStretchX: Float = 0.045f,
+        maxCompressY: Float = 0.03f,
     ): Pair<Float, Float> {
         val intensity = abs(velocityNormalized).coerceIn(0f, 1f)
         val scaleX = 1f + maxStretchX * intensity

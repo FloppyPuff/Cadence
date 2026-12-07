@@ -69,14 +69,14 @@ class JellyPhysicsTest {
     }
 
     @Test
-    fun `tab velocity stretch scales smoothly between rest and peak 1_12x by 0_92y`() {
+    fun `tab velocity stretch scales smoothly between rest and subtle peak 1_045x by 0_97y`() {
         val (restX, restY) = JellyPhysics.computeTabVelocityStretch(0f)
         assertEquals(1f, restX, 1e-5f)
         assertEquals(1f, restY, 1e-5f)
 
         val (peakX, peakY) = JellyPhysics.computeTabVelocityStretch(1.5f)
-        assertEquals(1.12f, peakX, 1e-5f)
-        assertEquals(0.92f, peakY, 1e-5f)
+        assertEquals(1.045f, peakX, 1e-5f)
+        assertEquals(0.97f, peakY, 1e-5f)
     }
 
     @Test

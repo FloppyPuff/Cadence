@@ -1820,16 +1820,16 @@ fun LinenFloatingTabBar(
                                     val distGap = abs(clampedSelected.toFloat() - pos).coerceIn(0f, 1f) * 0.55f
                                     max(velocityStretch.value, distGap).coerceIn(0f, 1f)
                                 }
-                                // 速度驱动微果冻形变：scaleX 最高 1.12f，scaleY 微压至 0.92f
+                                // 速度驱动微幅果冻形变：scaleX 最高 1.045f，scaleY 微压至 0.97f（细腻克制）
                                 val (velScaleX, velScaleY) = JellyPhysics.computeTabVelocityStretch(
                                     velocityNormalized = stretchInput,
-                                    maxStretchX = 0.12f,
-                                    maxCompressY = 0.08f,
+                                    maxStretchX = 0.045f,
+                                    maxCompressY = 0.03f,
                                 )
-                                val dragSwell = 1f + 0.03f * boost
-                                val edgeStretchX = 1f + abs(over) * 0.05f
-                                val finalScaleX = (velScaleX * dragSwell * edgeStretchX).coerceAtMost(1.16f)
-                                val finalScaleY = (velScaleY * dragSwell).coerceIn(0.90f, 1.04f)
+                                val dragSwell = 1f + 0.015f * boost
+                                val edgeStretchX = 1f + abs(over) * 0.02f
+                                val finalScaleX = (velScaleX * dragSwell * edgeStretchX).coerceAtMost(1.06f)
+                                val finalScaleY = (velScaleY * dragSwell).coerceIn(0.96f, 1.02f)
 
                                 val pillW = (expandedPx * finalScaleX).coerceAtLeast(size.height)
                                 val pillH = (size.height * finalScaleY).coerceAtMost(size.height * 1.04f)

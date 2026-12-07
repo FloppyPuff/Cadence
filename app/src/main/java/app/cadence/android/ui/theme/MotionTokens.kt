@@ -81,10 +81,10 @@ object LinenMotion {
         stiffness = 620f,
     )
 
-    /** 液态果冻松手二阶弹性回弹弹簧（带清脆微过冲） */
+    /** 液态果冻松手二阶弹性回弹弹簧（克制干脆、去晃动感） */
     val JellyReboundSpring: SpringSpec<Float> = spring(
-        dampingRatio = 0.55f,
-        stiffness = 380f,
+        dampingRatio = 0.68f,
+        stiffness = 460f,
     )
 
     /** 底部悬浮导航栏液态滑块停靠回正弹簧 */
