@@ -1,7 +1,16 @@
 package app.cadence.android.ui.schedule
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -9,8 +18,10 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -40,16 +51,21 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.dropShadow
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.shadow.Shadow
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -68,6 +84,8 @@ import app.cadence.android.domain.util.WeekRangeFormatter
 import app.cadence.android.ui.appearance.ScheduleBackgroundLayer
 import app.cadence.android.ui.components.CadenceLineIcons
 import app.cadence.android.ui.components.CourseGridCard
+import app.cadence.android.ui.components.JellyInteractive
+import app.cadence.android.ui.components.JellyTouchSpec
 import app.cadence.android.ui.components.LinenTopBarIconButton
 import app.cadence.android.ui.components.linenEdgeArrivalHaptics
 import app.cadence.android.ui.components.linenPressScale
@@ -75,8 +93,10 @@ import app.cadence.android.ui.haptics.LocalLinenHaptics
 import app.cadence.android.ui.theme.DisplayFontFamily
 import app.cadence.android.ui.theme.LinenCobaltSpacing
 import app.cadence.android.ui.theme.LinenCobaltTypography
+import app.cadence.android.ui.theme.LinenMotion
 import app.cadence.android.ui.theme.LinenUiFont
 import app.cadence.android.ui.theme.LocalLinenColors
+import app.cadence.android.ui.theme.rememberReducedMotion
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.drop
@@ -102,6 +122,7 @@ fun WeekScheduleScreen(
 ) {
     val colors = LocalLinenColors.current
     val haptics = LocalLinenHaptics.current
+    val reducedMotion = rememberReducedMotion()
     val scope = rememberCoroutineScope()
 
     if (schedule == null) {
@@ -240,20 +261,12 @@ fun WeekScheduleScreen(
                     )
                 }
 
-                // 右侧三枚圆钮统一 1.75dp 圆头线性图标 + 微立体白底；浏览非本周时第一枚切浅冰蓝轻主色提醒回到本周
+                // 右侧三枚圆钮统一 1.75dp 圆头线性图标 + 微立体白底（各自职责清晰，不与右下角「回到本周」冲突）
                 LinenTopBarIconButton(
                     icon = CadenceLineIcons.CalendarToday,
-                    contentDescription = if (isViewingOtherWeek) "回到本周" else "切换今日视图",
-                    isAccent = isViewingOtherWeek,
-                    onClick = {
-                        if (isViewingOtherWeek) {
-                            scope.launch {
-                                pagerState.animateScrollToPage((realCurrentWeek - 1).coerceIn(0, totalWeeks - 1))
-                            }
-                        } else {
-                            onJumpToTodayTab()
-                        }
-                    },
+                    contentDescription = "切换今日视图",
+                    isAccent = false,
+                    onClick = onJumpToTodayTab,
                 )
                 Spacer(Modifier.width(6.dp))
                 LinenTopBarIconButton(
@@ -315,6 +328,84 @@ fun WeekScheduleScreen(
                         onOpenCourseDetail(group)
                     },
                 )
+            }
+        }
+
+        // 右下角「回到本周」微立体果冻悬浮胶囊（仅在浏览非本周时浮现，位于悬浮底栏正上方靠右）
+        val fabEnter = if (reducedMotion) {
+            fadeIn(tween(LinenMotion.REDUCED_MOTION_FADE_MS))
+        } else {
+            fadeIn(tween(200, easing = LinenMotion.EmphasizedEasing)) +
+                scaleIn(tween(240, easing = LinenMotion.EmphasizedEasing), initialScale = 0.88f) +
+                slideInVertically(tween(240, easing = LinenMotion.EmphasizedEasing)) { it / 3 }
+        }
+        val fabExit = if (reducedMotion) {
+            fadeOut(tween(LinenMotion.REDUCED_MOTION_FADE_MS))
+        } else {
+            fadeOut(tween(160, easing = LinenMotion.EmphasizedEasing)) +
+                scaleOut(tween(180, easing = LinenMotion.EmphasizedEasing), targetScale = 0.90f) +
+                slideOutVertically(tween(180, easing = LinenMotion.EmphasizedEasing)) { it / 4 }
+        }
+        AnimatedVisibility(
+            visible = isViewingOtherWeek,
+            enter = fabEnter,
+            exit = fabExit,
+            modifier = Modifier
+                .align(Alignment.BottomEnd)
+                .navigationBarsPadding()
+                .padding(end = LinenCobaltSpacing.margin, bottom = 84.dp),
+        ) {
+            val backWeekBgBrush = Brush.verticalGradient(
+                listOf(colors.primaryGradientTop, colors.primaryGradientBottom),
+            )
+            val backWeekRimBrush = Brush.verticalGradient(
+                listOf(colors.primaryRimTop, colors.primaryRimBottom),
+            )
+            val backWeekSurface = Modifier
+                .dropShadow(
+                    shape = CircleShape,
+                    shadow = Shadow(
+                        radius = 16.dp,
+                        color = colors.primaryGlowColor,
+                        offset = DpOffset(0.dp, 5.dp),
+                        alpha = colors.primaryGlowAlpha,
+                    ),
+                )
+                .clip(CircleShape)
+                .background(backWeekBgBrush)
+                .border(1.dp, backWeekRimBrush, CircleShape)
+
+            JellyInteractive(
+                spec = JellyTouchSpec.TopBarCapsule,
+                shape = CircleShape,
+                luminousOverlayColor = colors.primaryLuminousOverlay,
+                luminousRimColor = colors.primaryRimTop,
+                onClick = {
+                    scope.launch {
+                        pagerState.animateScrollToPage((realCurrentWeek - 1).coerceIn(0, totalWeeks - 1))
+                    }
+                },
+                modifier = Modifier.defaultMinSize(minHeight = 40.dp),
+                surfaceModifier = backWeekSurface,
+                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 9.dp),
+                hapticOnPress = true,
+                hapticOnClick = true,
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Icon(
+                        imageVector = CadenceLineIcons.Refresh,
+                        contentDescription = null,
+                        tint = colors.onCobalt,
+                        modifier = Modifier.size(16.dp),
+                    )
+                    Spacer(Modifier.width(6.dp))
+                    Text(
+                        text = "回到本周",
+                        color = colors.onCobalt,
+                        style = LinenCobaltTypography.action,
+                        maxLines = 1,
+                    )
+                }
             }
         }
     }
