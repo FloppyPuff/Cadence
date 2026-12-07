@@ -34,6 +34,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.PagerState
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -47,6 +48,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -186,19 +188,35 @@ fun WeekScheduleScreen(
         }
     }
 
-    val displayedWeek = pagerState.currentPage + 1
-    val isViewingOtherWeek = displayedWeek != realCurrentWeek
     var showWeekPicker by remember { mutableStateOf(false) }
 
-    val subtitle = when {
-        isViewingOtherWeek -> "${schedule.name} · 非本周"
-        currentWeekInfo?.phase == TermPhase.NOT_STARTED -> "未开学 · 距开学 ${currentWeekInfo.daysUntilStart} 天"
-        currentWeekInfo?.phase == TermPhase.ENDED -> "${schedule.name} · 已结课"
-        else -> schedule.name
-    }
     val hasCustomBg = !schedule.appearance.backgroundUri.isNullOrBlank()
     val chromeBgColor = if (hasCustomBg) colors.paper.copy(alpha = 0.88f) else colors.paper
     val topHairline = colors.hairline.copy(alpha = 0.72f)
+    val today = remember { LocalDate.now() }
+    val slotMap = remember(timeSlots) { timeSlots.associateBy { it.nodeIndex } }
+    val currentTimeLineRow = remember(nowTime, timeSlots, schedule.maxNodesPerDay) {
+        CourseCardFormatter.computeCurrentTimeLineRow(
+            now = nowTime,
+            timeSlots = timeSlots,
+            maxNodes = schedule.maxNodesPerDay.coerceAtLeast(1),
+        )
+    }
+    // 按周缓存已构建的网格数据，来回翻周零重复计算
+    val weekGridCache = remember(schedule, courses, swaps, today) {
+        mutableMapOf<Int, WeekGridData>()
+    }
+    val stableOnEmptyCellConfirmAdd = remember(onAddCourse) {
+        { dayOfWeek: Int, nodeIndex: Int, span: Int ->
+            onAddCourse(dayOfWeek, nodeIndex, span)
+        }
+    }
+    val stableOnCourseGroupTap = remember(haptics, onOpenCourseDetail) {
+        { group: CourseConflictGroup ->
+            haptics.click()
+            onOpenCourseDetail(group)
+        }
+    }
 
     Box(
         modifier = Modifier
@@ -216,113 +234,40 @@ fun WeekScheduleScreen(
         }
 
         Column(modifier = Modifier.fillMaxSize()) {
-            // 紧凑纯色顶栏：.drawBehind 置于 .statusBarsPadding() 之前覆盖状态栏防透字
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .zIndex(4f)
-                    .drawBehind {
-                        drawRect(chromeBgColor)
-                        val lineH = 0.5.dp.toPx()
-                        drawRect(
-                            color = topHairline,
-                            topLeft = Offset(0f, size.height - lineH),
-                            size = Size(size.width, lineH),
-                        )
-                    }
-                    .statusBarsPadding()
-                    .padding(horizontal = LinenCobaltSpacing.margin, vertical = 9.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                val weekInteraction = remember { MutableInteractionSource() }
-                Column(
-                    modifier = Modifier
-                        .weight(1f)
-                        .linenPressScale(weekInteraction, pressedScale = 0.97f)
-                        .clickable(
-                            interactionSource = weekInteraction,
-                            indication = null,
-                            role = Role.Button,
-                        ) {
-                            haptics.click()
-                            showWeekPicker = true
-                        },
-                ) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text(
-                            text = "第 $displayedWeek 周",
-                            color = colors.ink,
-                            style = LinenCobaltTypography.sectionHead,
-                            maxLines = 1,
-                        )
-                        Spacer(Modifier.width(2.dp))
-                        Icon(
-                            imageVector = Icons.Rounded.KeyboardArrowDown,
-                            contentDescription = "选择周次",
-                            tint = colors.secondary,
-                            modifier = Modifier.size(18.dp),
-                        )
-                    }
-                    Text(
-                        text = subtitle,
-                        color = colors.secondary,
-                        style = LinenCobaltTypography.rowSub,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                }
+            // 独立顶栏组件：仅自身读取 pagerState.targetPage，翻周时外层与 HorizontalPager 零重组
+            WeekScheduleTopBar(
+                pagerState = pagerState,
+                scheduleName = schedule.name,
+                realCurrentWeek = realCurrentWeek,
+                currentWeekInfo = currentWeekInfo,
+                chromeBgColor = chromeBgColor,
+                topHairline = topHairline,
+                onOpenWeekPicker = { showWeekPicker = true },
+                onJumpToTodayTab = onJumpToTodayTab,
+                onAddCourseClick = { onAddCourse(null, null, null) },
+                onSwitchScheduleHint = onSwitchScheduleHint,
+            )
 
-                // 右侧三枚圆钮统一 1.75dp 圆头线性图标 + 微立体白底（各自职责清晰，不与右下角「回到本周」冲突）
-                LinenTopBarIconButton(
-                    icon = CadenceLineIcons.CalendarToday,
-                    contentDescription = "切换今日视图",
-                    isAccent = false,
-                    onClick = onJumpToTodayTab,
-                )
-                Spacer(Modifier.width(6.dp))
-                LinenTopBarIconButton(
-                    icon = CadenceLineIcons.Plus,
-                    contentDescription = "添加课程",
-                    isAccent = false,
-                    onClick = { onAddCourse(null, null, null) },
-                )
-                Spacer(Modifier.width(6.dp))
-                LinenTopBarIconButton(
-                    icon = CadenceLineIcons.ArrowsSwap,
-                    contentDescription = "切换课表",
-                    isAccent = false,
-                    onClick = onSwitchScheduleHint,
-                )
-            }
-
-            // 周视图水平翻页器（beyondViewportPageCount = 0 保障 120Hz 零额外离屏开销）
-            val today = remember { LocalDate.now() }
-            val slotMap = remember(timeSlots) { timeSlots.associateBy { it.nodeIndex } }
-            val currentTimeLineRow = remember(nowTime, timeSlots, schedule.maxNodesPerDay) {
-                CourseCardFormatter.computeCurrentTimeLineRow(
-                    now = nowTime,
-                    timeSlots = timeSlots,
-                    maxNodes = schedule.maxNodesPerDay.coerceAtLeast(1),
-                )
-            }
-
+            // 周视图水平翻页器：预加载相邻 1 周（beyondViewportPageCount = 1），滑动首帧 0ms 构树延迟
             HorizontalPager(
                 state = pagerState,
-                beyondViewportPageCount = 0,
+                beyondViewportPageCount = 1,
                 key = { page -> page + 1 },
                 modifier = Modifier
                     .fillMaxWidth()
                     .weight(1f),
             ) { page ->
                 val weekNum = page + 1
-                val weekGrid = remember(schedule, courses, swaps, weekNum, today) {
-                    buildWeekGrid(
-                        schedule = schedule,
-                        coursesWithNodes = courses,
-                        swaps = swaps,
-                        weekNumber = weekNum,
-                        today = today,
-                    )
+                val weekGrid = remember(weekGridCache, weekNum) {
+                    weekGridCache.getOrPut(weekNum) {
+                        buildWeekGrid(
+                            schedule = schedule,
+                            coursesWithNodes = courses,
+                            swaps = swaps,
+                            weekNumber = weekNum,
+                            today = today,
+                        )
+                    }
                 }
                 WeekGridPage(
                     schedule = schedule,
@@ -330,100 +275,29 @@ fun WeekScheduleScreen(
                     slotMap = slotMap,
                     currentTimeLineRow = currentTimeLineRow,
                     hasCustomBg = hasCustomBg,
-                    onEmptyCellConfirmAdd = { dayOfWeek, nodeIndex, span ->
-                        onAddCourse(dayOfWeek, nodeIndex, span)
-                    },
-                    onCourseGroupTap = { group ->
-                        haptics.click()
-                        onOpenCourseDetail(group)
-                    },
+                    onEmptyCellConfirmAdd = stableOnEmptyCellConfirmAdd,
+                    onCourseGroupTap = stableOnCourseGroupTap,
                 )
             }
         }
 
-        // 右下角「回到本周」微立体果冻悬浮胶囊（仅在浏览非本周时浮现，位于悬浮底栏正上方靠右）
-        val fabEnter = if (reducedMotion) {
-            fadeIn(tween(LinenMotion.REDUCED_MOTION_FADE_MS))
-        } else {
-            fadeIn(tween(200, easing = LinenMotion.EmphasizedEasing)) +
-                scaleIn(tween(240, easing = LinenMotion.EmphasizedEasing), initialScale = 0.88f) +
-                slideInVertically(tween(240, easing = LinenMotion.EmphasizedEasing)) { it / 3 }
-        }
-        val fabExit = if (reducedMotion) {
-            fadeOut(tween(LinenMotion.REDUCED_MOTION_FADE_MS))
-        } else {
-            fadeOut(tween(160, easing = LinenMotion.EmphasizedEasing)) +
-                scaleOut(tween(180, easing = LinenMotion.EmphasizedEasing), targetScale = 0.90f) +
-                slideOutVertically(tween(180, easing = LinenMotion.EmphasizedEasing)) { it / 4 }
-        }
-        AnimatedVisibility(
-            visible = isViewingOtherWeek,
-            enter = fabEnter,
-            exit = fabExit,
+        // 独立「回到本周」悬浮胶囊：隔离 pagerState 读取，避免翻周带动整个课表树重组
+        BackToCurrentWeekFab(
+            pagerState = pagerState,
+            realCurrentWeek = realCurrentWeek,
+            totalWeeks = totalWeeks,
+            reducedMotion = reducedMotion,
             modifier = Modifier
                 .align(Alignment.BottomEnd)
                 .navigationBarsPadding()
                 .padding(end = LinenCobaltSpacing.margin, bottom = 84.dp),
-        ) {
-            val backWeekBgBrush = Brush.verticalGradient(
-                listOf(colors.primaryGradientTop, colors.primaryGradientBottom),
-            )
-            val backWeekRimBrush = Brush.verticalGradient(
-                listOf(colors.primaryRimTop, colors.primaryRimBottom),
-            )
-            val backWeekSurface = Modifier
-                .dropShadow(
-                    shape = CircleShape,
-                    shadow = Shadow(
-                        radius = 16.dp,
-                        color = colors.primaryGlowColor,
-                        offset = DpOffset(0.dp, 5.dp),
-                        alpha = colors.primaryGlowAlpha,
-                    ),
-                )
-                .clip(CircleShape)
-                .background(backWeekBgBrush)
-                .border(1.dp, backWeekRimBrush, CircleShape)
-
-            JellyInteractive(
-                spec = JellyTouchSpec.TopBarCapsule,
-                shape = CircleShape,
-                luminousOverlayColor = colors.primaryLuminousOverlay,
-                luminousRimColor = colors.primaryRimTop,
-                onClick = {
-                    scope.launch {
-                        pagerState.animateScrollToPage((realCurrentWeek - 1).coerceIn(0, totalWeeks - 1))
-                    }
-                },
-                modifier = Modifier.defaultMinSize(minHeight = 40.dp),
-                surfaceModifier = backWeekSurface,
-                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 9.dp),
-                hapticOnPress = true,
-                hapticOnClick = true,
-            ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Icon(
-                        imageVector = CadenceLineIcons.Refresh,
-                        contentDescription = null,
-                        tint = colors.onCobalt,
-                        modifier = Modifier.size(16.dp),
-                    )
-                    Spacer(Modifier.width(6.dp))
-                    Text(
-                        text = "回到本周",
-                        color = colors.onCobalt,
-                        style = LinenCobaltTypography.action,
-                        maxLines = 1,
-                    )
-                }
-            }
-        }
+        )
     }
 
     if (showWeekPicker) {
         WeekPickerBottomSheet(
             totalWeeks = totalWeeks,
-            selectedWeek = displayedWeek,
+            selectedWeek = pagerState.currentPage + 1,
             currentWeekInfo = currentWeekInfo,
             onSelectWeek = { targetWeek ->
                 scope.launch {
@@ -437,6 +311,199 @@ fun WeekScheduleScreen(
             },
             onDismiss = { showWeekPicker = false },
         )
+    }
+}
+
+@Composable
+private fun WeekScheduleTopBar(
+    pagerState: PagerState,
+    scheduleName: String,
+    realCurrentWeek: Int,
+    currentWeekInfo: CurrentWeekInfo?,
+    chromeBgColor: androidx.compose.ui.graphics.Color,
+    topHairline: androidx.compose.ui.graphics.Color,
+    onOpenWeekPicker: () -> Unit,
+    onJumpToTodayTab: () -> Unit,
+    onAddCourseClick: () -> Unit,
+    onSwitchScheduleHint: () -> Unit,
+) {
+    val colors = LocalLinenColors.current
+    val haptics = LocalLinenHaptics.current
+    val displayedWeek by remember(pagerState) {
+        derivedStateOf { pagerState.targetPage + 1 }
+    }
+    val subtitle = when {
+        displayedWeek != realCurrentWeek -> "$scheduleName · 非本周"
+        currentWeekInfo?.phase == TermPhase.NOT_STARTED -> "未开学 · 距开学 ${currentWeekInfo.daysUntilStart} 天"
+        currentWeekInfo?.phase == TermPhase.ENDED -> "$scheduleName · 已结课"
+        else -> scheduleName
+    }
+
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .zIndex(4f)
+            .drawBehind {
+                drawRect(chromeBgColor)
+                val lineH = 0.5.dp.toPx()
+                drawRect(
+                    color = topHairline,
+                    topLeft = Offset(0f, size.height - lineH),
+                    size = Size(size.width, lineH),
+                )
+            }
+            .statusBarsPadding()
+            .padding(horizontal = LinenCobaltSpacing.margin, vertical = 9.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        val weekInteraction = remember { MutableInteractionSource() }
+        Column(
+            modifier = Modifier
+                .weight(1f)
+                .linenPressScale(weekInteraction, pressedScale = 0.97f)
+                .clickable(
+                    interactionSource = weekInteraction,
+                    indication = null,
+                    role = Role.Button,
+                ) {
+                    haptics.click()
+                    onOpenWeekPicker()
+                },
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    text = "第 $displayedWeek 周",
+                    color = colors.ink,
+                    style = LinenCobaltTypography.sectionHead,
+                    maxLines = 1,
+                )
+                Spacer(Modifier.width(2.dp))
+                Icon(
+                    imageVector = Icons.Rounded.KeyboardArrowDown,
+                    contentDescription = "选择周次",
+                    tint = colors.secondary,
+                    modifier = Modifier.size(18.dp),
+                )
+            }
+            Text(
+                text = subtitle,
+                color = colors.secondary,
+                style = LinenCobaltTypography.rowSub,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+
+        // 右侧三枚圆钮统一 1.75dp 圆头线性图标 + 微立体白底
+        LinenTopBarIconButton(
+            icon = CadenceLineIcons.CalendarToday,
+            contentDescription = "切换今日视图",
+            isAccent = false,
+            onClick = onJumpToTodayTab,
+        )
+        Spacer(Modifier.width(6.dp))
+        LinenTopBarIconButton(
+            icon = CadenceLineIcons.Plus,
+            contentDescription = "添加课程",
+            isAccent = false,
+            onClick = onAddCourseClick,
+        )
+        Spacer(Modifier.width(6.dp))
+        LinenTopBarIconButton(
+            icon = CadenceLineIcons.ArrowsSwap,
+            contentDescription = "切换课表",
+            isAccent = false,
+            onClick = onSwitchScheduleHint,
+        )
+    }
+}
+
+@Composable
+private fun BackToCurrentWeekFab(
+    pagerState: PagerState,
+    realCurrentWeek: Int,
+    totalWeeks: Int,
+    reducedMotion: Boolean,
+    modifier: Modifier = Modifier,
+) {
+    val colors = LocalLinenColors.current
+    val scope = rememberCoroutineScope()
+    val isViewingOtherWeek by remember(pagerState, realCurrentWeek) {
+        derivedStateOf { (pagerState.targetPage + 1) != realCurrentWeek }
+    }
+    val fabEnter = if (reducedMotion) {
+        fadeIn(tween(LinenMotion.REDUCED_MOTION_FADE_MS))
+    } else {
+        fadeIn(tween(200, easing = LinenMotion.EmphasizedEasing)) +
+            scaleIn(tween(240, easing = LinenMotion.EmphasizedEasing), initialScale = 0.88f) +
+            slideInVertically(tween(240, easing = LinenMotion.EmphasizedEasing)) { it / 3 }
+    }
+    val fabExit = if (reducedMotion) {
+        fadeOut(tween(LinenMotion.REDUCED_MOTION_FADE_MS))
+    } else {
+        fadeOut(tween(160, easing = LinenMotion.EmphasizedEasing)) +
+            scaleOut(tween(180, easing = LinenMotion.EmphasizedEasing), targetScale = 0.90f) +
+            slideOutVertically(tween(180, easing = LinenMotion.EmphasizedEasing)) { it / 4 }
+    }
+
+    AnimatedVisibility(
+        visible = isViewingOtherWeek,
+        enter = fabEnter,
+        exit = fabExit,
+        modifier = modifier,
+    ) {
+        val backWeekBgBrush = remember(colors.primaryGradientTop, colors.primaryGradientBottom) {
+            Brush.verticalGradient(listOf(colors.primaryGradientTop, colors.primaryGradientBottom))
+        }
+        val backWeekRimBrush = remember(colors.primaryRimTop, colors.primaryRimBottom) {
+            Brush.verticalGradient(listOf(colors.primaryRimTop, colors.primaryRimBottom))
+        }
+        val backWeekSurface = Modifier
+            .dropShadow(
+                shape = CircleShape,
+                shadow = Shadow(
+                    radius = 16.dp,
+                    color = colors.primaryGlowColor,
+                    offset = DpOffset(0.dp, 5.dp),
+                    alpha = colors.primaryGlowAlpha,
+                ),
+            )
+            .clip(CircleShape)
+            .background(backWeekBgBrush)
+            .border(1.dp, backWeekRimBrush, CircleShape)
+
+        JellyInteractive(
+            spec = JellyTouchSpec.TopBarCapsule,
+            shape = CircleShape,
+            luminousOverlayColor = colors.primaryLuminousOverlay,
+            luminousRimColor = colors.primaryRimTop,
+            onClick = {
+                scope.launch {
+                    pagerState.animateScrollToPage((realCurrentWeek - 1).coerceIn(0, totalWeeks - 1))
+                }
+            },
+            modifier = Modifier.defaultMinSize(minHeight = 40.dp),
+            surfaceModifier = backWeekSurface,
+            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 9.dp),
+            hapticOnPress = true,
+            hapticOnClick = true,
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(
+                    imageVector = CadenceLineIcons.Refresh,
+                    contentDescription = null,
+                    tint = colors.onCobalt,
+                    modifier = Modifier.size(16.dp),
+                )
+                Spacer(Modifier.width(6.dp))
+                Text(
+                    text = "回到本周",
+                    color = colors.onCobalt,
+                    style = LinenCobaltTypography.action,
+                    maxLines = 1,
+                )
+            }
+        }
     }
 }
 
@@ -717,6 +784,7 @@ private fun WeekGridPage(
                                 cardAlpha = cardAlpha,
                                 fontSizeSp = fontSizeSp,
                                 showTeacher = showTeacher,
+                                cardHeightDp = blockHeight,
                                 showLocation = showLocation,
                                 showNote = showNote,
                                 centerText = centerText,

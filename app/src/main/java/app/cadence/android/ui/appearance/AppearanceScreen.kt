@@ -1021,6 +1021,7 @@ private fun AppearanceLivePreviewCard(
                                         cardAlpha = cardAlpha,
                                         fontSizeSp = fontSizeSp,
                                         showTeacher = showTeacher,
+                                        cardHeightDp = blockHeight,
                                         showLocation = showLocation,
                                         showNote = showNote,
                                         centerText = centerCardText,
@@ -1073,6 +1074,7 @@ private fun AppearanceLivePreviewCard(
                             .padding(horizontal = 6.dp, vertical = 4.dp),
                         horizontalArrangement = Arrangement.spacedBy(4.dp),
                     ) {
+                        val fallbackTileH = (scaledRowHeight * 2 - 4.dp).coerceAtLeast(40.dp)
                         Column(modifier = Modifier.weight(1f).fillMaxHeight()) {
                             CourseGridCard(
                                 title = "计算机网络A",
@@ -1085,13 +1087,14 @@ private fun AppearanceLivePreviewCard(
                                 cardAlpha = cardAlpha,
                                 fontSizeSp = fontSizeSp,
                                 showTeacher = showTeacher,
+                                cardHeightDp = fallbackTileH,
                                 showLocation = showLocation,
                                 showNote = showNote,
                                 centerText = centerCardText,
                                 nonCurrentWeekAlpha = nonCurrentAlpha,
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .height((scaledRowHeight * 2 - 4.dp).coerceAtLeast(40.dp)),
+                                    .height(fallbackTileH),
                             )
                         }
                         Column(modifier = Modifier.weight(1f).fillMaxHeight()) {
@@ -1107,13 +1110,14 @@ private fun AppearanceLivePreviewCard(
                                 cardAlpha = cardAlpha,
                                 fontSizeSp = fontSizeSp,
                                 showTeacher = showTeacher,
+                                cardHeightDp = fallbackTileH,
                                 showLocation = showLocation,
                                 showNote = showNote,
                                 centerText = centerCardText,
                                 nonCurrentWeekAlpha = nonCurrentAlpha,
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .height((scaledRowHeight * 2 - 4.dp).coerceAtLeast(40.dp)),
+                                    .height(fallbackTileH),
                             )
                         }
                         Column(modifier = Modifier.weight(1f).fillMaxHeight()) {
@@ -1129,13 +1133,14 @@ private fun AppearanceLivePreviewCard(
                                     cardAlpha = cardAlpha,
                                     fontSizeSp = fontSizeSp,
                                     showTeacher = showTeacher,
+                                    cardHeightDp = fallbackTileH,
                                     showLocation = showLocation,
                                     showNote = showNote,
                                     centerText = centerCardText,
                                     nonCurrentWeekAlpha = nonCurrentAlpha,
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .height((scaledRowHeight * 2 - 4.dp).coerceAtLeast(40.dp)),
+                                        .height(fallbackTileH),
                                 )
                             }
                         }

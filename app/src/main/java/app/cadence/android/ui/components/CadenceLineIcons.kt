@@ -498,4 +498,32 @@ object CadenceLineIcons {
             }
         }
     }
+
+    /** 在后台线程预热所有常用矢量图标路径，消除冷启动首次切页时的 lazy 构建毛刺 */
+    fun warmUp() {
+        Plus
+        CalendarGrid
+        CalendarToday
+        Clock
+        SwapCalendar
+        ArrowsSwap
+        Palette
+        Widgets
+        Bell
+        Haptics
+        Image
+        Crop
+        Trash
+        Weekend
+        Eye
+        GridLines
+        Person
+        Refresh
+        LocationPin
+        Note
+        CalendarClock
+        BellRing
+        AlarmClock
+        PlayOutline
+    }
 }

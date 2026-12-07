@@ -1,8 +1,10 @@
 package app.cadence.android
 
 import android.net.Uri
+import androidx.compose.runtime.Immutable
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import kotlinx.coroutines.flow.distinctUntilChanged
 import app.cadence.android.data.local.db.entity.CourseEntity
 import app.cadence.android.data.local.db.entity.CourseTimeNodeEntity
 import app.cadence.android.data.local.db.entity.CourseWithNodes
@@ -37,6 +39,7 @@ import kotlinx.coroutines.launch
 import java.time.LocalDate
 import javax.inject.Inject
 
+@Immutable
 data class MainUiState(
     val isReady: Boolean = false,
     val preferences: UserPreferences = UserPreferences(),
@@ -128,7 +131,7 @@ class MainViewModel @Inject constructor(
             swaps = swaps,
             currentWeekInfo = weekInfo,
         )
-    }.stateIn(
+    }.distinctUntilChanged().stateIn(
         scope = viewModelScope,
         started = SharingStarted.WhileSubscribed(5_000),
         initialValue = MainUiState(),

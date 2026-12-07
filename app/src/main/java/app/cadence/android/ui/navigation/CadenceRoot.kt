@@ -30,6 +30,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.PagerState
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -120,9 +121,12 @@ import app.cadence.android.widget.DualDayWidgetReceiver
 import app.cadence.android.widget.FocusNextWidgetReceiver
 import app.cadence.android.widget.TodayListWidgetReceiver
 import app.cadence.android.widget.WeekGridWidgetReceiver
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlin.math.absoluteValue
 
 private const val TAB_TODAY = 0
@@ -184,10 +188,17 @@ fun CadenceRoot(
     val coroutineScope = rememberCoroutineScope()
     val liveUpdateSupported = remember { ReminderScheduler.isLiveUpdateSupported() }
 
-    // 冷启动默认落在「课表」Tab（索引 1）；今日(0) 向左滑、设置(2) 向右滑均可跟手切入课表
+    // 冷启动默认落在「课表」Tab（索引 1）；不在此处直接读 targetPage，避免点底栏切页瞬间整树重组
     val tabPagerState = rememberPagerState(initialPage = TAB_SCHEDULE, pageCount = { 3 })
-    val selectedTab by remember { derivedStateOf { tabPagerState.targetPage } }
     var lastProgrammaticTarget by remember { mutableIntStateOf(-1) }
+
+    // 首帧渲染完成后在后台线程预热全应用线性图标，消除冷启动首次切去「设置 / 今日」时的 lazy 矢量构建毛刺
+    LaunchedEffect(Unit) {
+        delay(120L)
+        withContext(Dispatchers.Default) {
+            CadenceLineIcons.warmUp()
+        }
+    }
 
     fun navigateToTab(targetTab: Int, animate: Boolean = true) {
         val clamped = targetTab.coerceIn(TAB_TODAY, TAB_SETTINGS)
@@ -457,7 +468,7 @@ fun CadenceRoot(
 
                     TAB_SETTINGS -> SettingsTab(
                         uiState = uiState,
-                        refreshWidgetsKey = activeSubScreen == SubScreen.NONE && tabPagerState.settledPage == TAB_SETTINGS,
+                        isSettingsActiveProvider = { activeSubScreen == SubScreen.NONE && tabPagerState.settledPage == TAB_SETTINGS },
                         onOpenScheduleManager = { activeSubScreen = SubScreen.SCHEDULE_MANAGER },
                         onOpenTimeTemplates = { activeSubScreen = SubScreen.TIME_TEMPLATES },
                         onOpenSwapManager = { activeSubScreen = SubScreen.SWAP_MANAGER },
@@ -471,11 +482,11 @@ fun CadenceRoot(
             }
         }
 
-        // 常驻底部悬浮胶囊 Tab 栏（打开全屏子页或课程编辑器时隐去）
+        // 常驻底部悬浮胶囊 Tab 栏：独立子组件隔离 targetPage 读取，点底栏切页时主 Pager 零重组
         if (!hasFullOverlay) {
-            LinenFloatingTabBar(
+            CadenceFloatingTabOverlay(
+                tabPagerState = tabPagerState,
                 items = tabItems,
-                selectedIndex = selectedTab,
                 onSelect = { navigateToTab(it) },
                 modifier = Modifier.align(Alignment.BottomCenter),
             )
@@ -884,9 +895,27 @@ fun CadenceRoot(
 }
 
 @Composable
+private fun CadenceFloatingTabOverlay(
+    tabPagerState: PagerState,
+    items: List<LinenTabItem>,
+    onSelect: (Int) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val selectedTab by remember(tabPagerState) {
+        derivedStateOf { tabPagerState.targetPage }
+    }
+    LinenFloatingTabBar(
+        items = items,
+        selectedIndex = selectedTab,
+        onSelect = onSelect,
+        modifier = modifier,
+    )
+}
+
+@Composable
 private fun SettingsTab(
     uiState: MainUiState,
-    refreshWidgetsKey: Boolean,
+    isSettingsActiveProvider: () -> Boolean,
     onOpenScheduleManager: () -> Unit,
     onOpenTimeTemplates: () -> Unit,
     onOpenSwapManager: () -> Unit,
@@ -913,17 +942,30 @@ private fun SettingsTab(
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
 
-    val placedWidgetCount = remember(refreshWidgetsKey, resumeTick) {
-        val manager = AppWidgetManager.getInstance(context)
+    // 在 Dispatchers.IO 异步查询桌面小组件实例数，彻底消除切到「设置」Tab 时的主线程同步 Binder IPC 卡顿
+    var placedWidgetCount by remember { mutableIntStateOf(0) }
+    LaunchedEffect(context) {
         val receivers = listOf(
             FocusNextWidgetReceiver::class.java,
             TodayListWidgetReceiver::class.java,
             DualDayWidgetReceiver::class.java,
             WeekGridWidgetReceiver::class.java,
         )
-        receivers.sumOf { cls ->
-            runCatching { manager.getAppWidgetIds(ComponentName(context, cls)).size }.getOrDefault(0)
-        }
+        snapshotFlow { isSettingsActiveProvider() to resumeTick }
+            .distinctUntilChanged()
+            .collect { (active, _) ->
+                if (active) {
+                    val count = withContext(Dispatchers.IO) {
+                        val manager = AppWidgetManager.getInstance(context)
+                        receivers.sumOf { cls ->
+                            runCatching {
+                                manager.getAppWidgetIds(ComponentName(context, cls)).size
+                            }.getOrDefault(0)
+                        }
+                    }
+                    placedWidgetCount = count
+                }
+            }
     }
 
     val themeShortLabel = when (uiState.preferences.themeMode) {

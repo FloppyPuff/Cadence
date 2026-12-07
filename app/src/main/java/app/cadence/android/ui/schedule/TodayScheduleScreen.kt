@@ -200,16 +200,25 @@ fun TodayScheduleScreen(
         }
     }
 
-    val selectedDayResult = remember(schedule, courses, swaps, selectedDate) {
-        schedule?.let { s ->
+    // 按日期缓存单日查询结果，来回跟手翻日与周历点亮圆点零重复计算
+    val dayResultCache = remember(schedule, courses, swaps) {
+        mutableMapOf<LocalDate, DayScheduleResult>()
+    }
+    fun resolveDayResult(date: LocalDate): DayScheduleResult? {
+        val s = schedule ?: return null
+        return dayResultCache.getOrPut(date) {
             getDayCourses(
                 schedule = s,
                 coursesWithNodes = courses,
                 swaps = swaps,
-                targetDate = selectedDate,
+                targetDate = date,
                 includeNonCurrentWeek = false,
             )
         }
+    }
+
+    val selectedDayResult = remember(dayResultCache, selectedDate) {
+        resolveDayResult(selectedDate)
     }
     val slotMap = remember(timeSlots) { timeSlots.associateBy { it.nodeIndex } }
 
@@ -219,17 +228,14 @@ fun TodayScheduleScreen(
         selectedDate.with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY))
     }
     val weekDates = remember(weekStartMonday) { (0L..6L).map { weekStartMonday.plusDays(it) } }
-    val weekHasCourseMap = remember(schedule, courses, swaps, weekDates) {
+    val weekHasCourseMap = remember(dayResultCache, weekDates) {
         if (schedule == null) {
             emptyMap()
         } else {
-            CourseCardFormatter.computeDatesHaveCourses(
-                schedule = schedule,
-                coursesWithNodes = courses,
-                swaps = swaps,
-                dates = weekDates,
-                getDayCourses = getDayCourses,
-            )
+            weekDates.associateWith { date ->
+                val res = resolveDayResult(date)
+                res != null && !res.isDayOff && res.courses.isNotEmpty()
+            }
         }
     }
     val isViewingToday = selectedDate == today
@@ -458,16 +464,8 @@ fun TodayScheduleScreen(
                     val pageDate = remember(today, page) {
                         today.plusDays((page - DAY_PAGER_CENTER).toLong())
                     }
-                    val pageResult = remember(schedule, courses, swaps, pageDate) {
-                        schedule?.let { s ->
-                            getDayCourses(
-                                schedule = s,
-                                coursesWithNodes = courses,
-                                swaps = swaps,
-                                targetDate = pageDate,
-                                includeNonCurrentWeek = false,
-                            )
-                        }
+                    val pageResult = remember(dayResultCache, pageDate) {
+                        resolveDayResult(pageDate)
                     }
                     DaySchedulePageContent(
                         pageDate = pageDate,

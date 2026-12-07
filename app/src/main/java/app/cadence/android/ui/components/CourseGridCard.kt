@@ -6,7 +6,6 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -43,7 +42,7 @@ import app.cadence.android.ui.theme.LocalLinenColors
 /**
  * 课表网格与「外观与主题」实时预览共用的统一课程卡片组件：
  * - 非本周课程彻底移除 `[非本周]` 文本前缀，改以低饱和灰底 + `1.dp` 虚线圆角描边 + 可调透明度区分；
- * - 支持地点/教师/备注显隐开关、左上/居中对齐以及 [BoxWithConstraints] 真实高度防裁切。
+ * - 直接接收外部精确 [cardHeightDp] 计算排版策略，**零 `BoxWithConstraints` 子组合开销**，保障 120Hz 翻周丝滑不掉帧。
  */
 @Composable
 fun CourseGridCard(
@@ -56,6 +55,7 @@ fun CourseGridCard(
     cardAlpha: Float,
     fontSizeSp: Int,
     showTeacher: Boolean,
+    cardHeightDp: Dp,
     modifier: Modifier = Modifier,
     note: String = "",
     showLocation: Boolean = true,
@@ -68,20 +68,22 @@ fun CourseGridCard(
     val colors = LocalLinenColors.current
     val interaction = remember { MutableInteractionSource() }
     val clampedNonCurrent = nonCurrentWeekAlpha.coerceIn(0.25f, 0.80f)
-    val style = if (isCurrentWeek) {
-        LinenCoursePalette.resolveCardStyle(
-            colorHex = colorHex,
-            isDark = colors.isDark,
-            cardAlpha = cardAlpha,
-        )
-    } else {
-        LinenCoursePalette.resolveNonCurrentWeekStyle(
-            colors = colors,
-            cardAlpha = cardAlpha,
-            nonCurrentAlpha = clampedNonCurrent,
-        )
+    val style = remember(colorHex, isCurrentWeek, colors.isDark, cardAlpha, clampedNonCurrent, colors.well) {
+        if (isCurrentWeek) {
+            LinenCoursePalette.resolveCardStyle(
+                colorHex = colorHex,
+                isDark = colors.isDark,
+                cardAlpha = cardAlpha,
+            )
+        } else {
+            LinenCoursePalette.resolveNonCurrentWeekStyle(
+                colors = colors,
+                cardAlpha = cardAlpha,
+                nonCurrentAlpha = clampedNonCurrent,
+            )
+        }
     }
-    val shape = RoundedCornerShape(cardCornerRadius)
+    val shape = remember(cardCornerRadius) { RoundedCornerShape(cardCornerRadius) }
     val compactRoom = remember(room) { CourseCardFormatter.formatRoomCompact(room) }
     val formattedTeacher = remember(teacher) { CourseCardFormatter.formatTeachers(teacher) }
     val cleanNote = remember(note) { note.trim() }
@@ -93,6 +95,31 @@ fun CourseGridCard(
     } else {
         clampedNonCurrent
     }
+    // 外边距(2dp*2) + 内边距(4.5dp*2) = 13dp，直接算出精确内容高度，零 Subcomposition
+    val contentHeightDp = (cardHeightDp.value - 13f).coerceAtLeast(16f)
+    val policy = remember(
+        contentHeightDp,
+        fontSizeSp,
+        showLocation,
+        compactRoom.isNotEmpty(),
+        showTeacher,
+        formattedTeacher.isNotEmpty(),
+        isCurrentWeek,
+        showConflictBadge,
+        showNote,
+        cleanNote.isNotEmpty(),
+    ) {
+        CourseCardFormatter.computeCardLayoutPolicy(
+            contentHeightDp = contentHeightDp,
+            fontSizeSp = fontSizeSp,
+            hasRoom = showLocation && compactRoom.isNotEmpty(),
+            hasTeacher = showTeacher && formattedTeacher.isNotEmpty(),
+            isCurrentWeek = isCurrentWeek,
+            hasConflictBadge = showConflictBadge,
+            hasNote = showNote && cleanNote.isNotEmpty(),
+        )
+    }
+    val textAlign = if (centerText) TextAlign.Center else TextAlign.Start
 
     // 严禁在滚动网格卡片使用 dropShadow/shadow，确保 120Hz 零离屏开销
     Box(
@@ -169,97 +196,82 @@ fun CourseGridCard(
                 bottom = 4.5.dp,
             ),
     ) {
-        BoxWithConstraints(
+        Column(
             modifier = Modifier
                 .fillMaxSize()
-                .graphicsLayer { alpha = contentAlpha },
+                .then(if (contentAlpha < 0.999f) Modifier.graphicsLayer { alpha = contentAlpha } else Modifier),
+            horizontalAlignment = if (centerText) Alignment.CenterHorizontally else Alignment.Start,
+            verticalArrangement = if (centerText) Arrangement.Center else Arrangement.Top,
         ) {
-            val policy = CourseCardFormatter.computeCardLayoutPolicy(
-                contentHeightDp = maxHeight.value,
-                fontSizeSp = fontSizeSp,
-                hasRoom = showLocation && compactRoom.isNotEmpty(),
-                hasTeacher = showTeacher && formattedTeacher.isNotEmpty(),
-                isCurrentWeek = isCurrentWeek,
-                hasConflictBadge = showConflictBadge,
-                hasNote = showNote && cleanNote.isNotEmpty(),
+            Text(
+                text = title,
+                color = style.titleColor,
+                fontFamily = LinenUiFont,
+                fontSize = policy.titleFontSizeSp.sp,
+                lineHeight = policy.titleLineHeightSp.sp,
+                fontWeight = if (isCurrentWeek) FontWeight.SemiBold else FontWeight.Medium,
+                textAlign = textAlign,
+                maxLines = policy.titleMaxLines,
+                overflow = TextOverflow.Ellipsis,
             )
-            val textAlign = if (centerText) TextAlign.Center else TextAlign.Start
-
-            Column(
-                modifier = Modifier.fillMaxSize(),
-                horizontalAlignment = if (centerText) Alignment.CenterHorizontally else Alignment.Start,
-                verticalArrangement = if (centerText) Arrangement.Center else Arrangement.Top,
-            ) {
+            if (policy.showRoom) {
+                Spacer(Modifier.height(3.dp))
                 Text(
-                    text = title,
-                    color = style.titleColor,
+                    text = compactRoom,
+                    color = style.subtitleColor,
                     fontFamily = LinenUiFont,
-                    fontSize = policy.titleFontSizeSp.sp,
-                    lineHeight = policy.titleLineHeightSp.sp,
-                    fontWeight = if (isCurrentWeek) FontWeight.SemiBold else FontWeight.Medium,
+                    fontSize = policy.roomFontSizeSp.sp,
+                    lineHeight = policy.roomLineHeightSp.sp,
+                    fontWeight = FontWeight.Medium,
                     textAlign = textAlign,
-                    maxLines = policy.titleMaxLines,
+                    maxLines = policy.roomMaxLines,
                     overflow = TextOverflow.Ellipsis,
                 )
-                if (policy.showRoom) {
-                    Spacer(Modifier.height(3.dp))
-                    Text(
-                        text = compactRoom,
-                        color = style.subtitleColor,
-                        fontFamily = LinenUiFont,
-                        fontSize = policy.roomFontSizeSp.sp,
-                        lineHeight = policy.roomLineHeightSp.sp,
-                        fontWeight = FontWeight.Medium,
-                        textAlign = textAlign,
-                        maxLines = policy.roomMaxLines,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                }
-                val hasBottomGroup = policy.showTeacher || policy.showNote || policy.showNonCurrentBadge
-                if (hasBottomGroup && !centerText) {
-                    Spacer(Modifier.weight(1f, fill = true))
-                }
-                if (policy.showTeacher) {
-                    Spacer(Modifier.height(2.dp))
-                    Text(
-                        text = formattedTeacher,
-                        color = style.titleColor.copy(alpha = 0.55f),
-                        fontFamily = LinenUiFont,
-                        fontSize = policy.teacherFontSizeSp.sp,
-                        lineHeight = policy.teacherLineHeightSp.sp,
-                        fontWeight = FontWeight.Normal,
-                        textAlign = textAlign,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                }
-                if (policy.showNote) {
-                    Spacer(Modifier.height(2.dp))
-                    Text(
-                        text = cleanNote,
-                        color = style.subtitleColor.copy(alpha = 0.78f),
-                        fontFamily = LinenUiFont,
-                        fontSize = policy.noteFontSizeSp.sp,
-                        lineHeight = policy.noteLineHeightSp.sp,
-                        fontWeight = FontWeight.Normal,
-                        textAlign = textAlign,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                }
-                if (policy.showNonCurrentBadge) {
-                    Spacer(Modifier.height(2.dp))
-                    Text(
-                        text = "非本周",
-                        color = style.subtitleColor,
-                        fontFamily = LinenUiFont,
-                        fontSize = 9.sp,
-                        lineHeight = 11.sp,
-                        fontWeight = FontWeight.Medium,
-                        textAlign = textAlign,
-                        maxLines = 1,
-                    )
-                }
+            }
+            val hasBottomGroup = policy.showTeacher || policy.showNote || policy.showNonCurrentBadge
+            if (hasBottomGroup && !centerText) {
+                Spacer(Modifier.weight(1f, fill = true))
+            }
+            if (policy.showTeacher) {
+                Spacer(Modifier.height(2.dp))
+                Text(
+                    text = formattedTeacher,
+                    color = style.titleColor.copy(alpha = 0.55f),
+                    fontFamily = LinenUiFont,
+                    fontSize = policy.teacherFontSizeSp.sp,
+                    lineHeight = policy.teacherLineHeightSp.sp,
+                    fontWeight = FontWeight.Normal,
+                    textAlign = textAlign,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+            if (policy.showNote) {
+                Spacer(Modifier.height(2.dp))
+                Text(
+                    text = cleanNote,
+                    color = style.subtitleColor.copy(alpha = 0.78f),
+                    fontFamily = LinenUiFont,
+                    fontSize = policy.noteFontSizeSp.sp,
+                    lineHeight = policy.noteLineHeightSp.sp,
+                    fontWeight = FontWeight.Normal,
+                    textAlign = textAlign,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+            if (policy.showNonCurrentBadge) {
+                Spacer(Modifier.height(2.dp))
+                Text(
+                    text = "非本周",
+                    color = style.subtitleColor,
+                    fontFamily = LinenUiFont,
+                    fontSize = 9.sp,
+                    lineHeight = 11.sp,
+                    fontWeight = FontWeight.Medium,
+                    textAlign = textAlign,
+                    maxLines = 1,
+                )
             }
         }
 

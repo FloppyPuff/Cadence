@@ -1,5 +1,6 @@
 package app.cadence.android.domain.model
 
+import androidx.compose.runtime.Immutable
 import app.cadence.android.data.local.db.entity.CourseEntity
 import app.cadence.android.data.local.db.entity.CourseTimeNodeEntity
 import java.time.LocalDate
@@ -10,6 +11,7 @@ enum class TermPhase {
     ENDED,
 }
 
+@Immutable
 data class CurrentWeekInfo(
     val phase: TermPhase,
     /** 视图建议展示的周次（未开学默认 1，已放假默认 totalWeeks） */
@@ -20,6 +22,7 @@ data class CurrentWeekInfo(
     val daysUntilStart: Int = 0,
 )
 
+@Immutable
 data class DayCourseItem(
     val course: CourseEntity,
     val node: CourseTimeNodeEntity,
@@ -29,6 +32,7 @@ data class DayCourseItem(
     val endNode: Int get() = node.startNode + node.step.coerceAtLeast(1) - 1
 }
 
+@Immutable
 data class DayScheduleResult(
     val targetDate: LocalDate,
     val effectiveDate: LocalDate,
@@ -40,6 +44,7 @@ data class DayScheduleResult(
     val courses: List<DayCourseItem> = emptyList(),
 )
 
+@Immutable
 data class CourseConflictGroup(
     val primary: DayCourseItem,
     val allItems: List<DayCourseItem>,

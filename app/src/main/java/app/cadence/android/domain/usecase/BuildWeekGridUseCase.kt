@@ -1,5 +1,6 @@
 package app.cadence.android.domain.usecase
 
+import androidx.compose.runtime.Immutable
 import app.cadence.android.data.local.db.entity.CourseWithNodes
 import app.cadence.android.data.local.db.entity.ScheduleSwapEntity
 import app.cadence.android.data.local.db.entity.ScheduleTableEntity
@@ -7,6 +8,7 @@ import app.cadence.android.domain.model.CourseConflictGroup
 import java.time.LocalDate
 import javax.inject.Inject
 
+@Immutable
 data class WeekDayColumn(
     val date: LocalDate,
     val dayOfWeek: Int,
@@ -17,6 +19,7 @@ data class WeekDayColumn(
     val conflictGroups: List<CourseConflictGroup>,
 )
 
+@Immutable
 data class WeekGridData(
     val weekNumber: Int,
     val monthLabel: String,

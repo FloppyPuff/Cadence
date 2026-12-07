@@ -1,5 +1,6 @@
 package app.cadence.android.data.local.db.entity
 
+import androidx.compose.runtime.Immutable
 import androidx.room.ColumnInfo
 import androidx.room.Embedded
 import androidx.room.Entity
@@ -51,6 +52,7 @@ data class TimeSlotEntity(
     val endTime: String,
 )
 
+@Immutable
 @Serializable
 data class ScheduleAppearance(
     @ColumnInfo(name = "background_uri")
@@ -89,6 +91,7 @@ data class ScheduleAppearance(
     val nonCurrentWeekAlpha: Float = 0.50f,
 )
 
+@Immutable
 @Serializable
 @Entity(
     tableName = "schedule_tables",
@@ -136,6 +139,7 @@ data class ScheduleTableEntity(
         get() = appearance.showSunday ?: showWeekend
 }
 
+@Immutable
 @Serializable
 @Entity(
     tableName = "courses",
@@ -163,6 +167,7 @@ data class CourseEntity(
     val updatedAt: Long = System.currentTimeMillis(),
 )
 
+@Immutable
 @Serializable
 @Entity(
     tableName = "course_time_nodes",
@@ -191,6 +196,7 @@ data class CourseTimeNodeEntity(
     val teacher: String = "",
 )
 
+@Immutable
 @Serializable
 @Entity(
     tableName = "schedule_swaps",
@@ -221,6 +227,7 @@ data class ScheduleSwapEntity(
     val reason: String = "",
 )
 
+@Immutable
 data class TimeTableTemplateWithSlots(
     @Embedded
     val template: TimeTableTemplateEntity,
@@ -234,6 +241,7 @@ data class TimeTableTemplateWithSlots(
         get() = slots.sortedBy { it.nodeIndex }
 }
 
+@Immutable
 data class CourseWithNodes(
     @Embedded
     val course: CourseEntity,
