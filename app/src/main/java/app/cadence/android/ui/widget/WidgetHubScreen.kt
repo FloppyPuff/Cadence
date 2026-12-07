@@ -100,7 +100,9 @@ fun WidgetHubScreen(
     onBack: () -> Unit,
     onToast: (String, Boolean) -> Unit,
 ) {
-    BackHandler(enabled = !LocalContainerHandlesBack.current, onBack = onBack)
+    if (!LocalContainerHandlesBack.current) {
+        BackHandler(onBack = onBack)
+    }
 
     val colors = LocalLinenColors.current
     val haptics = LocalLinenHaptics.current

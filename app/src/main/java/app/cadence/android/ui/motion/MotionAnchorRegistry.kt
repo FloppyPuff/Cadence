@@ -34,14 +34,21 @@ data class MotionAnchorSnapshot(
 /**
  * 零重组锚点坐标注册表：
  * - 坐标存储于纯 `HashMap`（非 Snapshot State），列表滚动或网格重排更新坐标时绝不触发任何重组；
- * - 仅 `activeHiddenKey` 为单值 State，且仅在源槽位 `drawWithContent` 绘制阶段读取，起飞隐藏零重组。
+ * - 隐藏态彻底收敛为**单一数据源**（[hiddenKeyProvider]），严格由当前飞行容器内实际渲染的
+ *   `activeTransition.anchorKey` 实时派生，杜绝高频连点抢占时独立 `hiddenKey` 失步导致错误行变空白。
  */
 @Stable
 class MotionAnchorRegistry {
     private val anchors = HashMap<String, MotionAnchorSnapshot>()
 
-    /** 当前正由上层飞行容器接管绘制的源锚点 Key（底层源槽位据此在绘制阶段隐身防双影） */
-    var activeHiddenKey: String? by mutableStateOf(null)
+    /** 单一隐藏态数据源提供器：由 [ContainerTransformController] 绑定并在绘制阶段实时读取 */
+    internal var hiddenKeyProvider: () -> String? by mutableStateOf({ null })
+
+    fun bindHiddenKeyProvider(provider: () -> String?) {
+        hiddenKeyProvider = provider
+    }
+
+    fun isHidden(key: String): Boolean = hiddenKeyProvider() == key
 
     fun registerOrUpdate(
         key: String,
@@ -94,7 +101,7 @@ val LocalMotionAnchorRegistry = staticCompositionLocalOf<MotionAnchorRegistry?> 
  * 锚点采集与起飞防闪白修饰符：
  * - **层级约束**：必须挂在未受 `jellyTouch` / 按压缩放影响的基准槽位外层，确保采集到静止真实边界；
  * - **起飞防闪白**：在非隐藏态将本槽位渲染记录到轻量硬件 `GraphicsLayer`（零同步 Bitmap 拷贝）；
- *   起飞瞬间隐藏底层槽位并由飞行容器复用该 `GraphicsLayer` 做 `0% -> 28%` 平滑淡出交接，杜绝双影与闪白。
+ *   起飞瞬间按单一数据源隐身，由顶层飞行容器唯一接管绘制，杜绝双影与闪白。
  */
 fun Modifier.motionAnchor(
     key: String,
@@ -129,21 +136,18 @@ fun Modifier.motionAnchor(
             }
         }
         .drawWithContent {
-            val isHidden = registry.activeHiddenKey == key
+            val isHidden = registry.isHidden(key)
             if (snapshotLayer != null) {
                 if (!isHidden) {
-                    // 正常显示态：恢复满不透明度并将当前槽位内容录进硬件渲染层，起飞首帧零闪白
                     snapshotLayer.alpha = 1f
                     snapshotLayer.record {
                         this@drawWithContent.drawContent()
                     }
                     drawLayer(snapshotLayer)
                 }
-                // 隐藏态：跳过底层槽位绘制，由顶层飞行容器唯一绘制 snapshotLayer，彻底杜绝双影
             } else if (!isHidden) {
                 drawContent()
             }
-            // 确保首次绘制前即便尺寸未变也能同步最新的主题色 / 圆角元数据
             if (lastBounds.width > 1f && lastBounds.height > 1f) {
                 registry.registerOrUpdate(
                     key = key,

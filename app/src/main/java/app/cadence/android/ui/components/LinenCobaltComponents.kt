@@ -4,8 +4,16 @@ import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.AnimationVector1D
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.IndicationNodeFactory
+import androidx.compose.foundation.interaction.PressInteraction
+import androidx.compose.ui.graphics.drawscope.ContentDrawScope
+import androidx.compose.ui.node.DelegatableNode
+import androidx.compose.ui.node.DrawModifierNode
+import androidx.compose.ui.node.invalidateDraw
+import kotlinx.coroutines.Job
 import androidx.compose.animation.expandHorizontally
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
@@ -767,6 +775,69 @@ fun LinenStatusBadge(
     }
 }
 
+/**
+ * 列表行极浅克制按压高亮 Indication：
+ * - 替代偏暗的默认 Material Ripple 灰块，浅色采用 `Black 4%`、深色采用 `White 6%`；
+ * - 严格遵循外层卡片圆角裁切，且在松手触发页面展开瞬间立即归零释放，杜绝落位时残留灰色矩形。
+ */
+private data class LinenRowPressIndication(
+    private val isDark: Boolean,
+) : IndicationNodeFactory {
+    override fun create(interactionSource: InteractionSource): DelegatableNode =
+        LinenRowPressNode(interactionSource, isDark)
+}
+
+private class LinenRowPressNode(
+    private val interactionSource: InteractionSource,
+    private val isDark: Boolean,
+) : Modifier.Node(), DrawModifierNode {
+    private val maxAlpha = if (isDark) 0.06f else 0.04f
+    private val tintColor = if (isDark) Color.White else Color.Black
+    private var alphaAnim: Animatable<Float, AnimationVector1D>? = null
+    private var animJob: Job? = null
+    private var currentAlpha = 0f
+
+    override fun onAttach() {
+        coroutineScope.launch {
+            var pressCount = 0
+            interactionSource.interactions.collect { interaction ->
+                when (interaction) {
+                    is PressInteraction.Press -> {
+                        pressCount++
+                        val anim = alphaAnim ?: Animatable(0f).also { alphaAnim = it }
+                        animJob?.cancel()
+                        animJob = coroutineScope.launch {
+                            anim.animateTo(maxAlpha, tween(50)) {
+                                currentAlpha = value
+                                invalidateDraw()
+                            }
+                        }
+                    }
+                    is PressInteraction.Release, is PressInteraction.Cancel -> {
+                        pressCount = (pressCount - 1).coerceAtLeast(0)
+                        if (pressCount == 0) {
+                            animJob?.cancel()
+                            currentAlpha = 0f
+                            alphaAnim?.snapTo(0f)
+                            invalidateDraw()
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    override fun ContentDrawScope.draw() {
+        drawContent()
+        if (currentAlpha > 0.001f) {
+            drawRect(tintColor.copy(alpha = currentAlpha))
+        }
+    }
+}
+
+private val LightRowPressIndication = LinenRowPressIndication(isDark = false)
+private val DarkRowPressIndication = LinenRowPressIndication(isDark = true)
+
 @Composable
 fun LinenListRow(
     label: String,
@@ -789,9 +860,12 @@ fun LinenListRow(
             .defaultMinSize(minHeight = 52.dp)
             .then(
                 if (onClick != null) {
-                    Modifier.clickable(role = Role.Button) {
-                        // 可点击行统一在组件内给轻触感：此前只有部分行（展开行/开关）有反馈，
-                        // 列表行全部静默，导致同类交互手感不一致
+                    Modifier.clickable(
+                        interactionSource = null,
+                        indication = if (colors.isDark) DarkRowPressIndication else LightRowPressIndication,
+                        role = Role.Button,
+                    ) {
+                        // 可点击行统一在组件内给轻触感
                         haptics.tick()
                         onClick()
                     }

@@ -109,10 +109,12 @@ fun ImportExportScreen(
     var pendingRestorePayload by remember { mutableStateOf<ScheduleBackupPayload?>(null) }
 
     val handledByContainer = LocalContainerHandlesBack.current
-    BackHandler(enabled = pendingPdfResult != null || isBusy || !handledByContainer) {
-        when {
-            pendingPdfResult != null -> pendingPdfResult = null
-            !isBusy -> onBack()
+    if (pendingPdfResult != null || isBusy || !handledByContainer) {
+        BackHandler {
+            when {
+                pendingPdfResult != null -> pendingPdfResult = null
+                !isBusy -> onBack()
+            }
         }
     }
 
@@ -329,7 +331,7 @@ fun ImportExportScreen(
                         )
                         Spacer(Modifier.width(10.dp))
                         Text(
-                            text = "PDF 解析、备份与日历导出均在本地完成，不上传数据。",
+                            text = "PDF 解析、备份与日历导出均在本地完成",
                             color = colors.cobalt,
                             style = LinenCobaltTypography.rowSub,
                         )
@@ -363,7 +365,7 @@ fun ImportExportScreen(
                                         style = LinenCobaltTypography.cardTitle,
                                     )
                                     Text(
-                                        text = "支持多页续表、单双周、离散周次与导入前核对。",
+                                        text = "支持多页续表、单双周、离散周次与导入校对",
                                         color = colors.secondary,
                                         style = LinenCobaltTypography.rowSub,
                                     )

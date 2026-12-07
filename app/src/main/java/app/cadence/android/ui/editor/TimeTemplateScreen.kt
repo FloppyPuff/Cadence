@@ -103,11 +103,13 @@ fun TimeTemplateScreen(
     var pendingDelete by remember { mutableStateOf<TimeTableTemplateEntity?>(null) }
 
     val handledByContainer = LocalContainerHandlesBack.current
-    BackHandler(enabled = editorSeed != null || !handledByContainer) {
-        if (editorSeed != null) {
-            editorSeed = null
-        } else {
-            onBack()
+    if (editorSeed != null || !handledByContainer) {
+        BackHandler {
+            if (editorSeed != null) {
+                editorSeed = null
+            } else {
+                onBack()
+            }
         }
     }
 

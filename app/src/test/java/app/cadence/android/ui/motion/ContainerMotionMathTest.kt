@@ -27,19 +27,27 @@ class ContainerMotionMathTest {
     }
 
     @Test
-    fun `asymmetric crossfade fades source out quickly and reveals destination smoothly`() {
-        // Opening: source 0% -> 28% (1 -> 0), target 12% -> 72% (0 -> 1)
+    fun `asymmetric crossfade fades source out quickly and eliminates closing double-text overlap`() {
+        // Opening: source 0% -> 24% (1 -> 0), target 18% -> 72% (0 -> 1)
         assertEquals(1f, ContainerMotionTokens.computeSourceContentAlpha(0f, isClosing = false), 0.001f)
-        assertTrue(ContainerMotionTokens.computeSourceContentAlpha(0.14f, isClosing = false) in 0.4f..0.6f)
-        assertEquals(0f, ContainerMotionTokens.computeSourceContentAlpha(0.28f, isClosing = false), 0.001f)
+        assertTrue(ContainerMotionTokens.computeSourceContentAlpha(0.12f, isClosing = false) in 0.45f..0.55f)
+        assertEquals(0f, ContainerMotionTokens.computeSourceContentAlpha(0.24f, isClosing = false), 0.001f)
 
-        assertEquals(0f, ContainerMotionTokens.computeTargetContentAlpha(0.12f, isClosing = false), 0.001f)
-        assertTrue(ContainerMotionTokens.computeTargetContentAlpha(0.42f, isClosing = false) in 0.45f..0.55f)
+        assertEquals(0f, ContainerMotionTokens.computeTargetContentAlpha(0.18f, isClosing = false), 0.001f)
+        assertTrue(ContainerMotionTokens.computeTargetContentAlpha(0.45f, isClosing = false) in 0.45f..0.55f)
         assertEquals(1f, ContainerMotionTokens.computeTargetContentAlpha(0.72f, isClosing = false), 0.001f)
 
-        // Closing: target gone by 16%, source restored cleanly before docking at 0%
-        assertEquals(0f, ContainerMotionTokens.computeTargetContentAlpha(0.15f, isClosing = true), 0.001f)
-        assertEquals(1f, ContainerMotionTokens.computeSourceContentAlpha(0.03f, isClosing = true), 0.001f)
+        // Closing: target fully gone by 32%, source only begins emerging below 28% -> ZERO double-text overlap!
+        assertEquals(0f, ContainerMotionTokens.computeTargetContentAlpha(0.32f, isClosing = true), 0.001f)
+        assertEquals(0f, ContainerMotionTokens.computeSourceContentAlpha(0.28f, isClosing = true), 0.001f)
+        assertEquals(1f, ContainerMotionTokens.computeSourceContentAlpha(0.08f, isClosing = true), 0.001f)
+
+        // Opaque container surface strictly stays 1f throughout >= 0.08f when anchor is valid
+        assertEquals(1f, ContainerMotionTokens.computeContainerSurfaceAlpha(0.50f, hasValidAnchor = true), 0.001f)
+        assertEquals(1f, ContainerMotionTokens.computeContainerSurfaceAlpha(0.15f, hasValidAnchor = true), 0.001f)
+        assertEquals(1f, ContainerMotionTokens.computeContainerSurfaceAlpha(0.08f, hasValidAnchor = true), 0.001f)
+        assertEquals(0.5f, ContainerMotionTokens.computeContainerSurfaceAlpha(0.04f, hasValidAnchor = true), 0.001f)
+        assertEquals(0f, ContainerMotionTokens.computeContainerSurfaceAlpha(0f, hasValidAnchor = true), 0.001f)
     }
 
     @Test
@@ -149,5 +157,15 @@ class ContainerMotionMathTest {
         // Deleted / disposed -> must return null
         registry.unregister(key)
         assertNull(registry.resolveValidBounds(key, viewport))
+
+        // Single source of truth hidden key switches atomically with zero stale hidden rows
+        var activeKey: String? = SharedMotionKeys.settingItem("schedule_manager")
+        registry.bindHiddenKeyProvider { activeKey }
+        assertTrue(registry.isHidden(SharedMotionKeys.settingItem("schedule_manager")))
+        assertTrue(!registry.isHidden(SharedMotionKeys.settingItem("time_templates")))
+
+        activeKey = SharedMotionKeys.settingItem("time_templates")
+        assertTrue(!registry.isHidden(SharedMotionKeys.settingItem("schedule_manager")))
+        assertTrue(registry.isHidden(SharedMotionKeys.settingItem("time_templates")))
     }
 }
