@@ -7,6 +7,7 @@ import android.net.Uri
 import android.os.Build
 import android.provider.Settings
 import androidx.activity.compose.BackHandler
+import app.cadence.android.ui.motion.LocalContainerHandlesBack
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
@@ -110,7 +111,7 @@ fun ReminderSettingsScreen(
     onUpdateSchedule: (ScheduleTableEntity) -> Unit,
     onToast: (String, Boolean) -> Unit,
 ) {
-    BackHandler(onBack = onBack)
+    BackHandler(enabled = !LocalContainerHandlesBack.current, onBack = onBack)
 
     val colors = LocalLinenColors.current
     val haptics = LocalLinenHaptics.current

@@ -2,6 +2,7 @@ package app.cadence.android.ui.importexport
 
 import android.net.Uri
 import androidx.activity.compose.BackHandler
+import app.cadence.android.ui.motion.LocalContainerHandlesBack
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
@@ -107,7 +108,8 @@ fun ImportExportScreen(
     var pendingPdfResult by remember { mutableStateOf<PdfParseResult?>(null) }
     var pendingRestorePayload by remember { mutableStateOf<ScheduleBackupPayload?>(null) }
 
-    BackHandler {
+    val handledByContainer = LocalContainerHandlesBack.current
+    BackHandler(enabled = pendingPdfResult != null || isBusy || !handledByContainer) {
         when {
             pendingPdfResult != null -> pendingPdfResult = null
             !isBusy -> onBack()

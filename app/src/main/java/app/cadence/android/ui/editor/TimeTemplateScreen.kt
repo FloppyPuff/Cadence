@@ -1,6 +1,7 @@
 package app.cadence.android.ui.editor
 
 import androidx.activity.compose.BackHandler
+import app.cadence.android.ui.motion.LocalContainerHandlesBack
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -101,7 +102,8 @@ fun TimeTemplateScreen(
     var editorSeed by remember { mutableStateOf<TemplateEditorSeed?>(null) }
     var pendingDelete by remember { mutableStateOf<TimeTableTemplateEntity?>(null) }
 
-    BackHandler {
+    val handledByContainer = LocalContainerHandlesBack.current
+    BackHandler(enabled = editorSeed != null || !handledByContainer) {
         if (editorSeed != null) {
             editorSeed = null
         } else {

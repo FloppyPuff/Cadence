@@ -37,6 +37,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
@@ -103,6 +104,14 @@ import app.cadence.android.ui.editor.ScheduleManagerScreen
 import app.cadence.android.ui.editor.TimeTemplateScreen
 import app.cadence.android.ui.haptics.LocalLinenHaptics
 import app.cadence.android.ui.importexport.ImportExportScreen
+import app.cadence.android.ui.motion.ContainerTransformHost
+import app.cadence.android.ui.motion.LocalMotionAnchorRegistry
+import app.cadence.android.ui.motion.MotionAnchorRegistry
+import app.cadence.android.ui.motion.SharedMotionKeys
+import app.cadence.android.ui.motion.blockUnderlyingTouches
+import app.cadence.android.ui.motion.depthBackgroundTransition
+import app.cadence.android.ui.motion.motionAnchor
+import app.cadence.android.ui.motion.rememberContainerTransformController
 import app.cadence.android.ui.reminder.ReminderSettingsScreen
 import app.cadence.android.ui.reminder.openAppNotificationSettings
 import app.cadence.android.ui.reminder.openPromotedNotificationSettings
@@ -233,7 +242,8 @@ fun CadenceRoot(
             }
     }
 
-    var activeSubScreen by remember { mutableStateOf(SubScreen.NONE) }
+    val anchorRegistry = remember { MotionAnchorRegistry() }
+    val subScreenController = rememberContainerTransformController<SubScreen>(anchorRegistry)
     var showQuickScheduleSheet by remember { mutableStateOf(false) }
     var activeToast by remember { mutableStateOf<LinenToastMessage?>(null) }
     var nextToastId by remember { mutableLongStateOf(1L) }
@@ -358,7 +368,7 @@ fun CadenceRoot(
 
         lastProgrammaticTarget = TAB_SCHEDULE
         tabPagerState.scrollToPage(TAB_SCHEDULE)
-        activeSubScreen = SubScreen.NONE
+        subScreenController.dismissImmediate()
         editorTarget = null
 
         val targetCourseId = req.courseId
@@ -383,7 +393,7 @@ fun CadenceRoot(
         }
         onDeepLinkConsumed()
     }
-    val hasFullOverlay = editorTarget != null || activeSubScreen != SubScreen.NONE
+    val hasFullOverlay = editorTarget != null || subScreenController.isVisible
     // 「今日」页内置跟手翻日 HorizontalPager，因此仅在「设置」页允许外层向右滑入「课表」，彻底避免手势抢夺
     val canSwipeToSchedule by remember(hasFullOverlay) {
         derivedStateOf { !hasFullOverlay && tabPagerState.settledPage == TAB_SETTINGS }
@@ -423,254 +433,251 @@ fun CadenceRoot(
     }
     val stableOpenCourseDetail = remember { { group: CourseConflictGroup -> activeDetailGroup = group } }
     val stableOpenScheduleSheet = remember { { showQuickScheduleSheet = true } }
-    val stableIsSettingsActive = remember(tabPagerState) {
-        { activeSubScreen == SubScreen.NONE && tabPagerState.settledPage == TAB_SETTINGS }
+    val stableIsSettingsActive = remember(tabPagerState, subScreenController) {
+        { !subScreenController.isVisible && editorTarget == null && tabPagerState.settledPage == TAB_SETTINGS }
     }
-    val stableOpenScheduleManager = remember { { activeSubScreen = SubScreen.SCHEDULE_MANAGER } }
-    val stableOpenTimeTemplates = remember { { activeSubScreen = SubScreen.TIME_TEMPLATES } }
-    val stableOpenSwapManager = remember { { activeSubScreen = SubScreen.SWAP_MANAGER } }
-    val stableOpenAppearance = remember { { activeSubScreen = SubScreen.APPEARANCE } }
-    val stableOpenImportExport = remember { { activeSubScreen = SubScreen.IMPORT_EXPORT } }
-    val stableOpenReminder = remember { { activeSubScreen = SubScreen.REMINDER } }
-    val stableOpenWidgetHub = remember { { activeSubScreen = SubScreen.WIDGET_HUB } }
+    val openSubScreenFromSettings = remember(subScreenController) {
+        { target: SubScreen, routeKey: String ->
+            subScreenController.open(
+                payload = target,
+                anchorKey = SharedMotionKeys.settingItem(routeKey),
+                fallbackCornerDp = 16f,
+            )
+        }
+    }
+    val stableOpenScheduleManager = remember(openSubScreenFromSettings) {
+        { openSubScreenFromSettings(SubScreen.SCHEDULE_MANAGER, "schedule_manager") }
+    }
+    val stableOpenTimeTemplates = remember(openSubScreenFromSettings) {
+        { openSubScreenFromSettings(SubScreen.TIME_TEMPLATES, "time_templates") }
+    }
+    val stableOpenSwapManager = remember(openSubScreenFromSettings) {
+        { openSubScreenFromSettings(SubScreen.SWAP_MANAGER, "swap_manager") }
+    }
+    val stableOpenAppearance = remember(openSubScreenFromSettings) {
+        { openSubScreenFromSettings(SubScreen.APPEARANCE, "appearance") }
+    }
+    val stableOpenImportExport = remember(openSubScreenFromSettings) {
+        { openSubScreenFromSettings(SubScreen.IMPORT_EXPORT, "import_export") }
+    }
+    val stableOpenReminder = remember(openSubScreenFromSettings) {
+        { openSubScreenFromSettings(SubScreen.REMINDER, "reminder") }
+    }
+    val stableOpenWidgetHub = remember(openSubScreenFromSettings) {
+        { openSubScreenFromSettings(SubScreen.WIDGET_HUB, "widget_hub") }
+    }
 
-    Box(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(colors.paper),
-    ) {
-        // 3 个主 Tab 全量常驻（beyondViewportPageCount = 2），切「设置」或回「今日」零建树、零销毁嵌套 Pager；
-        // 移除整屏 graphicsLayer alpha 变换，彻底避免 120Hz 切页期间触发全屏离屏 FBO 合成掉帧。
-        HorizontalPager(
-            state = tabPagerState,
-            userScrollEnabled = canSwipeToSchedule,
-            beyondViewportPageCount = 2,
-            key = { it },
-            modifier = Modifier.fillMaxSize(),
-        ) { page ->
-            Box(modifier = Modifier.fillMaxSize()) {
-                when (page) {
-                    TAB_TODAY -> TodayScheduleScreen(
-                        schedule = uiState.activeSchedule,
-                        timeSlots = sortedTimeSlots,
-                        courses = uiState.courses,
-                        swaps = uiState.swaps,
-                        getDayCourses = getDayCourses,
-                        onJumpToScheduleTab = stableJumpToScheduleTab,
-                        onAddCourse = stableAddCourseFromToday,
-                        onOpenCourseDetail = stableOpenCourseDetail,
+    CompositionLocalProvider(LocalMotionAnchorRegistry provides anchorRegistry) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(colors.paper),
+        ) {
+            // 底层主空间画布：将 3-Tab 内容与底部悬浮横向展开 Tab 栏统一置于同一景深层，
+            // 打开二级页或侧滑返回时，底栏随母页同步微缩、实时高斯模糊与轻度压暗，杜绝闪隐或穿模。
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .depthBackgroundTransition(
+                        depthProgressProvider = { subScreenController.effectiveDepthProgress },
+                        isDark = colors.isDark,
+                        reducedMotion = reducedMotion,
+                    )
+                    .blockUnderlyingTouches {
+                        subScreenController.shouldBlockUnderlyingTouches || editorTarget != null
+                    },
+            ) {
+                // 3 个主 Tab 全量常驻（beyondViewportPageCount = 2），切「设置」或回「今日」零建树、零销毁嵌套 Pager
+                HorizontalPager(
+                    state = tabPagerState,
+                    userScrollEnabled = canSwipeToSchedule,
+                    beyondViewportPageCount = 2,
+                    key = { it },
+                    modifier = Modifier.fillMaxSize(),
+                ) { page ->
+                    Box(modifier = Modifier.fillMaxSize()) {
+                        when (page) {
+                            TAB_TODAY -> TodayScheduleScreen(
+                                schedule = uiState.activeSchedule,
+                                timeSlots = sortedTimeSlots,
+                                courses = uiState.courses,
+                                swaps = uiState.swaps,
+                                getDayCourses = getDayCourses,
+                                onJumpToScheduleTab = stableJumpToScheduleTab,
+                                onAddCourse = stableAddCourseFromToday,
+                                onOpenCourseDetail = stableOpenCourseDetail,
+                            )
+
+                            TAB_SCHEDULE -> WeekScheduleScreen(
+                                schedule = uiState.activeSchedule,
+                                timeSlots = sortedTimeSlots,
+                                courses = uiState.courses,
+                                swaps = uiState.swaps,
+                                currentWeekInfo = uiState.currentWeekInfo,
+                                buildWeekGrid = buildWeekGrid,
+                                onJumpToTodayTab = stableJumpToTodayTab,
+                                onAddCourse = stableAddCourseFromWeek,
+                                onOpenCourseDetail = stableOpenCourseDetail,
+                                onSwitchScheduleHint = stableOpenScheduleSheet,
+                            )
+
+                            TAB_SETTINGS -> SettingsTab(
+                                uiState = uiState,
+                                isSettingsActiveProvider = stableIsSettingsActive,
+                                onOpenScheduleManager = stableOpenScheduleManager,
+                                onOpenTimeTemplates = stableOpenTimeTemplates,
+                                onOpenSwapManager = stableOpenSwapManager,
+                                onOpenAppearance = stableOpenAppearance,
+                                onOpenImportExport = stableOpenImportExport,
+                                onOpenReminder = stableOpenReminder,
+                                onOpenWidgetHub = stableOpenWidgetHub,
+                                onHapticsEnabledChange = onHapticsEnabledChange,
+                            )
+                        }
+                    }
+                }
+
+                // 底部悬浮横向展开 Tab 栏与主空间同层，随母页同步进出景深模糊
+                CadenceFloatingTabOverlay(
+                    tabPagerState = tabPagerState,
+                    items = tabItems,
+                    onSelect = { navigateToTab(it) },
+                    modifier = Modifier.align(Alignment.BottomCenter),
+                )
+            }
+
+            // 顶层容器变形浮层：承载 7 个二级设置页（原位共享容器展开 + 2D 预测性返回 + 零重组等宽微缩裁切）
+            val activeSchedule = uiState.activeSchedule
+            ContainerTransformHost(
+                controller = subScreenController,
+                modifier = Modifier.fillMaxSize(),
+            ) { screen, dismissSubScreen ->
+                when (screen) {
+                    SubScreen.NONE -> Unit
+
+                    SubScreen.SCHEDULE_MANAGER -> ScheduleManagerScreen(
+                        schedules = uiState.allSchedules,
+                        activeScheduleId = uiState.activeSchedule?.id,
+                        templates = uiState.allTemplates,
+                        onBack = dismissSubScreen,
+                        onSelectSchedule = { id ->
+                            onSelectSchedule(id)
+                            showToast("已切换当前课表", false)
+                        },
+                        onSaveSchedule = { entity, switchToIt ->
+                            onSaveSchedule(entity, switchToIt) { msg -> showToast(msg, false) }
+                        },
+                        onDeleteSchedule = { entity ->
+                            onDeleteSchedule(entity) { result ->
+                                result.fold(
+                                    onSuccess = { showToast("已删除「${entity.name}」", false) },
+                                    onFailure = { e ->
+                                        haptics.reject()
+                                        showToast(e.message ?: "删除失败", true)
+                                    },
+                                )
+                            }
+                        },
+                        onValidationError = { msg -> showToast(msg, true) },
                     )
 
-                    TAB_SCHEDULE -> WeekScheduleScreen(
-                        schedule = uiState.activeSchedule,
-                        timeSlots = sortedTimeSlots,
-                        courses = uiState.courses,
-                        swaps = uiState.swaps,
-                        currentWeekInfo = uiState.currentWeekInfo,
-                        buildWeekGrid = buildWeekGrid,
-                        onJumpToTodayTab = stableJumpToTodayTab,
-                        onAddCourse = stableAddCourseFromWeek,
-                        onOpenCourseDetail = stableOpenCourseDetail,
-                        onSwitchScheduleHint = stableOpenScheduleSheet,
+                    SubScreen.TIME_TEMPLATES -> TimeTemplateScreen(
+                        templates = uiState.allTemplates,
+                        allSchedules = uiState.allSchedules,
+                        activeSchedule = uiState.activeSchedule,
+                        onBack = dismissSubScreen,
+                        onBindTemplateToActiveSchedule = { templateId ->
+                            onBindTemplateToActiveSchedule(templateId) {
+                                showToast("已绑定到当前课表", false)
+                            }
+                        },
+                        onSaveTemplate = { template, slots ->
+                            onSaveTemplate(template, slots) { msg -> showToast(msg, false) }
+                        },
+                        onDeleteTemplate = { template ->
+                            onDeleteTemplate(template) { result ->
+                                result.fold(
+                                    onSuccess = { showToast("已删除模板「${template.name}」", false) },
+                                    onFailure = { e ->
+                                        haptics.reject()
+                                        showToast(e.message ?: "删除失败", true)
+                                    },
+                                )
+                            }
+                        },
+                        onValidationError = { msg -> showToast(msg, true) },
                     )
 
-                    TAB_SETTINGS -> SettingsTab(
-                        uiState = uiState,
-                        isSettingsActiveProvider = stableIsSettingsActive,
-                        onOpenScheduleManager = stableOpenScheduleManager,
-                        onOpenTimeTemplates = stableOpenTimeTemplates,
-                        onOpenSwapManager = stableOpenSwapManager,
-                        onOpenAppearance = stableOpenAppearance,
-                        onOpenImportExport = stableOpenImportExport,
-                        onOpenReminder = stableOpenReminder,
-                        onOpenWidgetHub = stableOpenWidgetHub,
-                        onHapticsEnabledChange = onHapticsEnabledChange,
+                    SubScreen.SWAP_MANAGER -> if (activeSchedule != null) {
+                        SwapScreen(
+                            schedule = activeSchedule,
+                            swaps = uiState.swaps,
+                            calculateCurrentWeek = calculateCurrentWeek,
+                            onBack = dismissSubScreen,
+                            onSaveSwap = { swap ->
+                                onSaveSwap(swap) {
+                                    showToast("调休规则已生效", false)
+                                }
+                            },
+                            onDeleteSwap = { swapId ->
+                                onDeleteSwap(swapId) {
+                                    showToast("已移除调休记录", false)
+                                }
+                            },
+                            onValidationError = { msg -> showToast(msg, true) },
+                        )
+                    }
+
+                    SubScreen.APPEARANCE -> if (activeSchedule != null) {
+                        AppearanceScreen(
+                            schedule = activeSchedule,
+                            timeSlots = sortedTimeSlots,
+                            courses = uiState.courses,
+                            swaps = uiState.swaps,
+                            currentWeekInfo = uiState.currentWeekInfo,
+                            buildWeekGrid = buildWeekGrid,
+                            themeMode = uiState.preferences.themeMode,
+                            useDynamicColor = uiState.preferences.useDynamicColor,
+                            onBack = dismissSubScreen,
+                            onUpdateSchedule = onUpdateScheduleDirect,
+                            onThemeModeChange = onThemeModeChange,
+                            onDynamicColorChange = onDynamicColorChange,
+                            onToast = showToast,
+                        )
+                    }
+
+                    SubScreen.IMPORT_EXPORT -> ImportExportScreen(
+                        activeSchedule = uiState.activeSchedule,
+                        coursesCount = uiState.courses.size,
+                        onBack = dismissSubScreen,
+                        onParsePdfUri = onParsePdfUri,
+                        onImportParsedCourses = onImportParsedCourses,
+                        onBuildJsonBackup = onBuildJsonBackup,
+                        onRestoreJsonBackup = onRestoreJsonBackup,
+                        onBuildIcsContent = onBuildIcsContent,
+                        onCelebrateSuccess = { msg ->
+                            confettiTrigger++
+                            navigateToTab(TAB_SCHEDULE, animate = false)
+                            showToast(msg, false)
+                        },
+                        onToast = showToast,
+                    )
+
+                    SubScreen.REMINDER -> if (activeSchedule != null) {
+                        ReminderSettingsScreen(
+                            schedule = activeSchedule,
+                            onBack = dismissSubScreen,
+                            onUpdateSchedule = onUpdateScheduleDirect,
+                            onToast = showToast,
+                        )
+                    }
+
+                    SubScreen.WIDGET_HUB -> WidgetHubScreen(
+                        onBack = dismissSubScreen,
+                        onToast = showToast,
                     )
                 }
             }
-        }
-
-        // 常驻底部悬浮胶囊 Tab 栏：独立子组件隔离 targetPage 读取，点底栏切页时主 Pager 零重组
-        if (!hasFullOverlay) {
-            CadenceFloatingTabOverlay(
-                tabPagerState = tabPagerState,
-                items = tabItems,
-                onSelect = { navigateToTab(it) },
-                modifier = Modifier.align(Alignment.BottomCenter),
-            )
-        }
-
-        // 子页 1：多课表管理
-        AnimatedVisibility(
-            visible = activeSubScreen == SubScreen.SCHEDULE_MANAGER,
-            enter = overlayEnter,
-            exit = overlayExit,
-        ) {
-            ScheduleManagerScreen(
-                schedules = uiState.allSchedules,
-                activeScheduleId = uiState.activeSchedule?.id,
-                templates = uiState.allTemplates,
-                onBack = { activeSubScreen = SubScreen.NONE },
-                onSelectSchedule = { id ->
-                    onSelectSchedule(id)
-                    showToast("已切换当前课表", false)
-                },
-                onSaveSchedule = { entity, switchToIt ->
-                    onSaveSchedule(entity, switchToIt) { msg -> showToast(msg, false) }
-                },
-                onDeleteSchedule = { entity ->
-                    onDeleteSchedule(entity) { result ->
-                        result.fold(
-                            onSuccess = { showToast("已删除「${entity.name}」", false) },
-                            onFailure = { e ->
-                                haptics.reject()
-                                showToast(e.message ?: "删除失败", true)
-                            },
-                        )
-                    }
-                },
-                onValidationError = { msg -> showToast(msg, true) },
-            )
-        }
-
-        // 子页 2：作息时间模板管理
-        AnimatedVisibility(
-            visible = activeSubScreen == SubScreen.TIME_TEMPLATES,
-            enter = overlayEnter,
-            exit = overlayExit,
-        ) {
-            TimeTemplateScreen(
-                templates = uiState.allTemplates,
-                allSchedules = uiState.allSchedules,
-                activeSchedule = uiState.activeSchedule,
-                onBack = { activeSubScreen = SubScreen.NONE },
-                onBindTemplateToActiveSchedule = { templateId ->
-                    onBindTemplateToActiveSchedule(templateId) {
-                        showToast("已绑定到当前课表", false)
-                    }
-                },
-                onSaveTemplate = { template, slots ->
-                    onSaveTemplate(template, slots) { msg -> showToast(msg, false) }
-                },
-                onDeleteTemplate = { template ->
-                    onDeleteTemplate(template) { result ->
-                        result.fold(
-                            onSuccess = { showToast("已删除模板「${template.name}」", false) },
-                            onFailure = { e ->
-                                haptics.reject()
-                                showToast(e.message ?: "删除失败", true)
-                            },
-                        )
-                    }
-                },
-                onValidationError = { msg -> showToast(msg, true) },
-            )
-        }
-
-        // 子页 3：法定节假日调休与放假管理
-        val activeSchedule = uiState.activeSchedule
-        AnimatedVisibility(
-            visible = activeSubScreen == SubScreen.SWAP_MANAGER && activeSchedule != null,
-            enter = overlayEnter,
-            exit = overlayExit,
-        ) {
-            if (activeSchedule != null) {
-                SwapScreen(
-                    schedule = activeSchedule,
-                    swaps = uiState.swaps,
-                    calculateCurrentWeek = calculateCurrentWeek,
-                    onBack = { activeSubScreen = SubScreen.NONE },
-                    onSaveSwap = { swap ->
-                        onSaveSwap(swap) {
-                            showToast("调休规则已生效", false)
-                        }
-                    },
-                    onDeleteSwap = { swapId ->
-                        onDeleteSwap(swapId) {
-                            showToast("已移除调休记录", false)
-                        }
-                    },
-                    onValidationError = { msg -> showToast(msg, true) },
-                )
-            }
-        }
-
-        // 子页 4：外观深度自定义
-        AnimatedVisibility(
-            visible = activeSubScreen == SubScreen.APPEARANCE && activeSchedule != null,
-            enter = overlayEnter,
-            exit = overlayExit,
-        ) {
-            if (activeSchedule != null) {
-                AppearanceScreen(
-                    schedule = activeSchedule,
-                    timeSlots = sortedTimeSlots,
-                    courses = uiState.courses,
-                    swaps = uiState.swaps,
-                    currentWeekInfo = uiState.currentWeekInfo,
-                    buildWeekGrid = buildWeekGrid,
-                    themeMode = uiState.preferences.themeMode,
-                    useDynamicColor = uiState.preferences.useDynamicColor,
-                    onBack = { activeSubScreen = SubScreen.NONE },
-                    onUpdateSchedule = onUpdateScheduleDirect,
-                    onThemeModeChange = onThemeModeChange,
-                    onDynamicColorChange = onDynamicColorChange,
-                    onToast = showToast,
-                )
-            }
-        }
-
-        // 子页 5：PDF 课表导入、JSON 备份恢复与 ICS 日历导出
-        AnimatedVisibility(
-            visible = activeSubScreen == SubScreen.IMPORT_EXPORT,
-            enter = overlayEnter,
-            exit = overlayExit,
-        ) {
-            ImportExportScreen(
-                activeSchedule = uiState.activeSchedule,
-                coursesCount = uiState.courses.size,
-                onBack = { activeSubScreen = SubScreen.NONE },
-                onParsePdfUri = onParsePdfUri,
-                onImportParsedCourses = onImportParsedCourses,
-                onBuildJsonBackup = onBuildJsonBackup,
-                onRestoreJsonBackup = onRestoreJsonBackup,
-                onBuildIcsContent = onBuildIcsContent,
-                onCelebrateSuccess = { msg ->
-                    confettiTrigger++
-                    navigateToTab(TAB_SCHEDULE, animate = false)
-                    showToast(msg, false)
-                },
-                onToast = showToast,
-            )
-        }
-
-        // 子页 6：流体云上课提醒
-        AnimatedVisibility(
-            visible = activeSubScreen == SubScreen.REMINDER && activeSchedule != null,
-            enter = overlayEnter,
-            exit = overlayExit,
-        ) {
-            if (activeSchedule != null) {
-                ReminderSettingsScreen(
-                    schedule = activeSchedule,
-                    onBack = { activeSubScreen = SubScreen.NONE },
-                    onUpdateSchedule = onUpdateScheduleDirect,
-                    onToast = showToast,
-                )
-            }
-        }
-
-        // 子页 7：桌面小组件中心
-        AnimatedVisibility(
-            visible = activeSubScreen == SubScreen.WIDGET_HUB,
-            enter = overlayEnter,
-            exit = overlayExit,
-        ) {
-            WidgetHubScreen(
-                onBack = { activeSubScreen = SubScreen.NONE },
-                onToast = showToast,
-            )
-        }
 
         // 全屏课程新建 / 编辑页
         AnimatedVisibility(
@@ -707,7 +714,13 @@ fun CadenceRoot(
                     onSelectSchedule(id)
                     showToast("已切换当前课表", false)
                 },
-                onOpenFullManager = { activeSubScreen = SubScreen.SCHEDULE_MANAGER },
+                onOpenFullManager = {
+                    subScreenController.open(
+                        payload = SubScreen.SCHEDULE_MANAGER,
+                        anchorKey = null,
+                        fallbackCornerDp = 16f,
+                    )
+                },
                 onDismiss = { showQuickScheduleSheet = false },
             )
         }
@@ -892,13 +905,14 @@ fun CadenceRoot(
             modifier = Modifier.fillMaxSize(),
         )
 
-        // 悬浮提示微胶囊
-        LinenToastOverlay(
-            toast = activeToast,
-            onDismiss = { activeToast = null },
-            bottomPadding = if (hasFullOverlay) 24.dp else 84.dp,
-            modifier = Modifier.align(Alignment.BottomCenter),
-        )
+            // 悬浮提示微胶囊
+            LinenToastOverlay(
+                toast = activeToast,
+                onDismiss = { activeToast = null },
+                bottomPadding = if (hasFullOverlay) 24.dp else 84.dp,
+                modifier = Modifier.align(Alignment.BottomCenter),
+            )
+        }
     }
 }
 
@@ -1006,6 +1020,11 @@ private fun SettingsTab(
                         label = "课表管理",
                         trailingText = "${uiState.schedulesCount} 个",
                         onClick = onOpenScheduleManager,
+                        modifier = Modifier.motionAnchor(
+                            key = SharedMotionKeys.settingItem("schedule_manager"),
+                            cornerRadiusDp = 16f,
+                            surfaceColor = colors.card,
+                        ),
                     )
                     LinenInsetDivider()
                     LinenListRow(
@@ -1013,6 +1032,11 @@ private fun SettingsTab(
                         label = "作息时间",
                         trailingText = uiState.activeTemplate?.template?.name ?: "默认作息",
                         onClick = onOpenTimeTemplates,
+                        modifier = Modifier.motionAnchor(
+                            key = SharedMotionKeys.settingItem("time_templates"),
+                            cornerRadiusDp = 16f,
+                            surfaceColor = colors.card,
+                        ),
                     )
                     LinenInsetDivider()
                     LinenListRow(
@@ -1020,6 +1044,11 @@ private fun SettingsTab(
                         label = "调休与放假",
                         trailingText = if (uiState.swaps.isNotEmpty()) "${uiState.swaps.size} 条" else null,
                         onClick = onOpenSwapManager,
+                        modifier = Modifier.motionAnchor(
+                            key = SharedMotionKeys.settingItem("swap_manager"),
+                            cornerRadiusDp = 16f,
+                            surfaceColor = colors.card,
+                        ),
                     )
                     LinenInsetDivider()
                     LinenListRow(
@@ -1027,6 +1056,11 @@ private fun SettingsTab(
                         label = "导入与备份",
                         trailingText = "PDF · 备份 · 日历",
                         onClick = onOpenImportExport,
+                        modifier = Modifier.motionAnchor(
+                            key = SharedMotionKeys.settingItem("import_export"),
+                            cornerRadiusDp = 16f,
+                            surfaceColor = colors.card,
+                        ),
                     )
                 }
 
@@ -1040,6 +1074,11 @@ private fun SettingsTab(
                         label = "外观与主题",
                         trailingText = appearanceSummary,
                         onClick = onOpenAppearance,
+                        modifier = Modifier.motionAnchor(
+                            key = SharedMotionKeys.settingItem("appearance"),
+                            cornerRadiusDp = 16f,
+                            surfaceColor = colors.card,
+                        ),
                     )
                     LinenInsetDivider()
                     LinenListRow(
@@ -1047,6 +1086,11 @@ private fun SettingsTab(
                         label = "桌面小组件",
                         trailingText = if (placedWidgetCount > 0) "已添加 $placedWidgetCount 个" else "4 款样式",
                         onClick = onOpenWidgetHub,
+                        modifier = Modifier.motionAnchor(
+                            key = SharedMotionKeys.settingItem("widget_hub"),
+                            cornerRadiusDp = 16f,
+                            surfaceColor = colors.card,
+                        ),
                     )
                 }
 
@@ -1065,6 +1109,11 @@ private fun SettingsTab(
                             "已关闭"
                         },
                         onClick = onOpenReminder,
+                        modifier = Modifier.motionAnchor(
+                            key = SharedMotionKeys.settingItem("reminder"),
+                            cornerRadiusDp = 16f,
+                            surfaceColor = colors.card,
+                        ),
                     )
                     LinenInsetDivider()
                     LinenSwitchRow(
