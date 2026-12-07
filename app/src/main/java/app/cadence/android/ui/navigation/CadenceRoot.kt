@@ -402,34 +402,53 @@ fun CadenceRoot(
             slideOutVertically(tween(220, easing = LinenMotion.EmphasizedEasing)) { it / 16 }
     }
 
+    val stableJumpToScheduleTab = remember { { navigateToTab(TAB_SCHEDULE) } }
+    val stableJumpToTodayTab = remember { { navigateToTab(TAB_TODAY) } }
+    val stableAddCourseFromToday = remember {
+        { day: Int?, node: Int? ->
+            editorTarget = CourseEditorTarget(
+                prefillDayOfWeek = day,
+                prefillStartNode = node,
+            )
+        }
+    }
+    val stableAddCourseFromWeek = remember {
+        { day: Int?, node: Int?, step: Int? ->
+            editorTarget = CourseEditorTarget(
+                prefillDayOfWeek = day,
+                prefillStartNode = node,
+                prefillStep = step,
+            )
+        }
+    }
+    val stableOpenCourseDetail = remember { { group: CourseConflictGroup -> activeDetailGroup = group } }
+    val stableOpenScheduleSheet = remember { { showQuickScheduleSheet = true } }
+    val stableIsSettingsActive = remember(tabPagerState) {
+        { activeSubScreen == SubScreen.NONE && tabPagerState.settledPage == TAB_SETTINGS }
+    }
+    val stableOpenScheduleManager = remember { { activeSubScreen = SubScreen.SCHEDULE_MANAGER } }
+    val stableOpenTimeTemplates = remember { { activeSubScreen = SubScreen.TIME_TEMPLATES } }
+    val stableOpenSwapManager = remember { { activeSubScreen = SubScreen.SWAP_MANAGER } }
+    val stableOpenAppearance = remember { { activeSubScreen = SubScreen.APPEARANCE } }
+    val stableOpenImportExport = remember { { activeSubScreen = SubScreen.IMPORT_EXPORT } }
+    val stableOpenReminder = remember { { activeSubScreen = SubScreen.REMINDER } }
+    val stableOpenWidgetHub = remember { { activeSubScreen = SubScreen.WIDGET_HUB } }
+
     Box(
         modifier = Modifier
             .fillMaxSize()
             .background(colors.paper),
     ) {
+        // 3 个主 Tab 全量常驻（beyondViewportPageCount = 2），切「设置」或回「今日」零建树、零销毁嵌套 Pager；
+        // 移除整屏 graphicsLayer alpha 变换，彻底避免 120Hz 切页期间触发全屏离屏 FBO 合成掉帧。
         HorizontalPager(
             state = tabPagerState,
             userScrollEnabled = canSwipeToSchedule,
-            beyondViewportPageCount = 1,
+            beyondViewportPageCount = 2,
             key = { it },
             modifier = Modifier.fillMaxSize(),
         ) { page ->
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .graphicsLayer {
-                        if (!reducedMotion) {
-                            val pageOffset = (
-                                (tabPagerState.currentPage - page) +
-                                    tabPagerState.currentPageOffsetFraction
-                                ).absoluteValue.coerceIn(0f, 1f)
-                            alpha = 1f - 0.14f * pageOffset
-                            val scale = 1f - 0.02f * pageOffset
-                            scaleX = scale
-                            scaleY = scale
-                        }
-                    },
-            ) {
+            Box(modifier = Modifier.fillMaxSize()) {
                 when (page) {
                     TAB_TODAY -> TodayScheduleScreen(
                         schedule = uiState.activeSchedule,
@@ -437,14 +456,9 @@ fun CadenceRoot(
                         courses = uiState.courses,
                         swaps = uiState.swaps,
                         getDayCourses = getDayCourses,
-                        onJumpToScheduleTab = { navigateToTab(TAB_SCHEDULE) },
-                        onAddCourse = { day, node ->
-                            editorTarget = CourseEditorTarget(
-                                prefillDayOfWeek = day,
-                                prefillStartNode = node,
-                            )
-                        },
-                        onOpenCourseDetail = { group -> activeDetailGroup = group },
+                        onJumpToScheduleTab = stableJumpToScheduleTab,
+                        onAddCourse = stableAddCourseFromToday,
+                        onOpenCourseDetail = stableOpenCourseDetail,
                     )
 
                     TAB_SCHEDULE -> WeekScheduleScreen(
@@ -454,28 +468,22 @@ fun CadenceRoot(
                         swaps = uiState.swaps,
                         currentWeekInfo = uiState.currentWeekInfo,
                         buildWeekGrid = buildWeekGrid,
-                        onJumpToTodayTab = { navigateToTab(TAB_TODAY) },
-                        onAddCourse = { day, node, step ->
-                            editorTarget = CourseEditorTarget(
-                                prefillDayOfWeek = day,
-                                prefillStartNode = node,
-                                prefillStep = step,
-                            )
-                        },
-                        onOpenCourseDetail = { group -> activeDetailGroup = group },
-                        onSwitchScheduleHint = { showQuickScheduleSheet = true },
+                        onJumpToTodayTab = stableJumpToTodayTab,
+                        onAddCourse = stableAddCourseFromWeek,
+                        onOpenCourseDetail = stableOpenCourseDetail,
+                        onSwitchScheduleHint = stableOpenScheduleSheet,
                     )
 
                     TAB_SETTINGS -> SettingsTab(
                         uiState = uiState,
-                        isSettingsActiveProvider = { activeSubScreen == SubScreen.NONE && tabPagerState.settledPage == TAB_SETTINGS },
-                        onOpenScheduleManager = { activeSubScreen = SubScreen.SCHEDULE_MANAGER },
-                        onOpenTimeTemplates = { activeSubScreen = SubScreen.TIME_TEMPLATES },
-                        onOpenSwapManager = { activeSubScreen = SubScreen.SWAP_MANAGER },
-                        onOpenAppearance = { activeSubScreen = SubScreen.APPEARANCE },
-                        onOpenImportExport = { activeSubScreen = SubScreen.IMPORT_EXPORT },
-                        onOpenReminder = { activeSubScreen = SubScreen.REMINDER },
-                        onOpenWidgetHub = { activeSubScreen = SubScreen.WIDGET_HUB },
+                        isSettingsActiveProvider = stableIsSettingsActive,
+                        onOpenScheduleManager = stableOpenScheduleManager,
+                        onOpenTimeTemplates = stableOpenTimeTemplates,
+                        onOpenSwapManager = stableOpenSwapManager,
+                        onOpenAppearance = stableOpenAppearance,
+                        onOpenImportExport = stableOpenImportExport,
+                        onOpenReminder = stableOpenReminder,
+                        onOpenWidgetHub = stableOpenWidgetHub,
                         onHapticsEnabledChange = onHapticsEnabledChange,
                     )
                 }

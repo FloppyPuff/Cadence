@@ -9,7 +9,6 @@ import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -17,7 +16,6 @@ import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -50,6 +48,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -59,23 +58,35 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.draw.dropShadow
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.shadow.Shadow
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.layout.ParentDataModifier
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
+import kotlin.math.roundToInt
 import app.cadence.android.data.local.db.entity.CourseWithNodes
 import app.cadence.android.data.local.db.entity.ScheduleSwapEntity
 import app.cadence.android.data.local.db.entity.ScheduleTableEntity
@@ -112,6 +123,55 @@ import java.time.LocalTime
 
 private val TIME_AXIS_WIDTH_FULL = 42.dp
 private val TIME_AXIS_WIDTH_COMPACT = 26.dp
+
+private val HeaderDateNormalStyle = LinenCobaltTypography.chartLabel.copy(
+    fontSize = 12.sp,
+    fontWeight = FontWeight.Medium,
+)
+private val HeaderDateTodayStyle = LinenCobaltTypography.chartLabel.copy(
+    fontSize = 12.sp,
+    fontWeight = FontWeight.Bold,
+)
+private val TimeAxisNodeStyle = LinenCobaltTypography.monoSmall.copy(
+    fontFamily = DisplayFontFamily,
+    fontSize = 12.sp,
+    fontWeight = FontWeight.SemiBold,
+)
+private val TimeAxisStartStyle = LinenCobaltTypography.monoSmall.copy(
+    fontFamily = DisplayFontFamily,
+    fontSize = 9.sp,
+    lineHeight = 11.sp,
+)
+private val TimeAxisEndStyle = LinenCobaltTypography.monoSmall.copy(
+    fontFamily = DisplayFontFamily,
+    fontSize = 8.5.sp,
+    lineHeight = 10.sp,
+)
+
+private data class TimeAxisEntryLayout(
+    val numberLayout: TextLayoutResult,
+    val startLayout: TextLayoutResult?,
+    val endLayout: TextLayoutResult?,
+)
+
+private class TimeAxisDrawCache(
+    val entries: List<TimeAxisEntryLayout>,
+)
+
+private data class WeekGridSlotData(
+    val colIndex: Int,
+    val startNode: Int,
+    val spanNodes: Int,
+)
+
+private data class WeekGridSlotModifier(
+    val colIndex: Int,
+    val startNode: Int,
+    val spanNodes: Int,
+) : ParentDataModifier {
+    override fun Density.modifyParentData(parentData: Any?): Any =
+        WeekGridSlotData(colIndex, startNode, spanNodes)
+}
 
 private data class PendingAddSlot(
     val colIndex: Int,
@@ -216,11 +276,40 @@ fun WeekScheduleScreen(
     val topHairline = colors.hairline.copy(alpha = 0.72f)
     val today = remember { LocalDate.now() }
     val slotMap = remember(timeSlots) { timeSlots.associateBy { it.nodeIndex } }
-    val currentTimeLineRow = remember(nowTime, timeSlots, schedule.maxNodesPerDay) {
+    val maxNodes = schedule.maxNodesPerDay.coerceAtLeast(1)
+    val showTimeAxisTimes = schedule.appearance.showTimeAxisTimes
+    val cardCornerDp = schedule.appearance.cardCornerRadiusDp.coerceIn(4, 16).dp
+    val sharedCardShape = remember(cardCornerDp) { RoundedCornerShape(cardCornerDp) }
+    val textMeasurer = rememberTextMeasurer()
+    // 全局仅测量一次左侧时间轴文字，所有 20 周共享绘制缓存（每翻一周省去 48 个节点建树与 36 次文字排版）
+    val timeAxisDrawCache = remember(maxNodes, slotMap, showTimeAxisTimes, colors.ink, colors.tertiary) {
+        val nodeStyle = TimeAxisNodeStyle.copy(color = colors.ink)
+        val startStyle = TimeAxisStartStyle.copy(color = colors.tertiary)
+        val endStyle = TimeAxisEndStyle.copy(color = colors.tertiary.copy(alpha = 0.78f))
+        TimeAxisDrawCache(
+            entries = (1..maxNodes).map { nodeIndex ->
+                val slot = slotMap[nodeIndex]
+                TimeAxisEntryLayout(
+                    numberLayout = textMeasurer.measure(nodeIndex.toString(), style = nodeStyle, maxLines = 1),
+                    startLayout = if (showTimeAxisTimes && slot != null) {
+                        textMeasurer.measure(slot.startTime, style = startStyle, maxLines = 1)
+                    } else {
+                        null
+                    },
+                    endLayout = if (showTimeAxisTimes && slot != null) {
+                        textMeasurer.measure(slot.endTime, style = endStyle, maxLines = 1)
+                    } else {
+                        null
+                    },
+                )
+            },
+        )
+    }
+    val currentTimeLineRow = remember(nowTime, timeSlots, maxNodes) {
         CourseCardFormatter.computeCurrentTimeLineRow(
             now = nowTime,
             timeSlots = timeSlots,
-            maxNodes = schedule.maxNodesPerDay.coerceAtLeast(1),
+            maxNodes = maxNodes,
         )
     }
     // 按周缓存已构建的网格数据（引用相等 key，课表/外观变更时必定刷新且来回翻周零重复计算）
@@ -291,7 +380,9 @@ fun WeekScheduleScreen(
                 WeekGridPage(
                     schedule = schedule,
                     weekGrid = weekGrid,
-                    slotMap = slotMap,
+                    timeAxisDrawCache = timeAxisDrawCache,
+                    sharedCardShape = sharedCardShape,
+                    reducedMotion = reducedMotion,
                     currentTimeLineRow = currentTimeLineRow,
                     hasCustomBg = hasCustomBg,
                     onEmptyCellConfirmAdd = stableOnEmptyCellConfirmAdd,
@@ -530,7 +621,9 @@ private fun BackToCurrentWeekFab(
 private fun WeekGridPage(
     schedule: ScheduleTableEntity,
     weekGrid: WeekGridData,
-    slotMap: Map<Int, TimeSlotEntity>,
+    timeAxisDrawCache: TimeAxisDrawCache,
+    sharedCardShape: Shape,
+    reducedMotion: Boolean,
     currentTimeLineRow: Float?,
     hasCustomBg: Boolean,
     onEmptyCellConfirmAdd: (dayOfWeek: Int, startNode: Int, span: Int) -> Unit,
@@ -538,20 +631,22 @@ private fun WeekGridPage(
 ) {
     val colors = LocalLinenColors.current
     val haptics = LocalLinenHaptics.current
-    val reducedMotion = rememberReducedMotion()
     val scrollState = rememberScrollState()
     var pendingSlot by remember(schedule.id, weekGrid.weekNumber, weekGrid.columns.size) {
         mutableStateOf<PendingAddSlot?>(null)
     }
+    var gridWidthPx by remember { mutableIntStateOf(0) }
     val maxNodes = schedule.maxNodesPerDay.coerceAtLeast(1)
     val nodeHeightDp = schedule.appearance.nodeHeightDp.coerceIn(40, 96).dp
     val showTimeAxisTimes = schedule.appearance.showTimeAxisTimes
     val timeAxisWidth = if (showTimeAxisTimes) TIME_AXIS_WIDTH_FULL else TIME_AXIS_WIDTH_COMPACT
     val totalGridHeight = nodeHeightDp * maxNodes
     val headerBgColor = if (hasCustomBg) colors.paper.copy(alpha = 0.86f) else colors.paper
-    val axisBgColor = if (hasCustomBg) colors.paper.copy(alpha = 0.68f) else colors.paper.copy(alpha = 0f)
+    val axisBgColor = if (hasCustomBg) colors.paper.copy(alpha = 0.68f) else Color.Transparent
     val headerHairline = colors.hairline.copy(alpha = 0.72f)
     val todayColIndex = remember(weekGrid.columns) { weekGrid.columns.indexOfFirst { it.isToday } }
+    val density = LocalDensity.current
+    val nodeHeightPx = with(density) { nodeHeightDp.toPx() }
 
     Column(modifier = Modifier.fillMaxSize()) {
         // 固定星期与日期表头
@@ -631,10 +726,7 @@ private fun WeekGridPage(
                         Text(
                             text = col.date.dayOfMonth.toString(),
                             color = if (col.isToday) colors.onCobalt else colors.ink,
-                            style = LinenCobaltTypography.chartLabel.copy(
-                                fontSize = 12.sp,
-                                fontWeight = if (col.isToday) FontWeight.Bold else FontWeight.Medium,
-                            ),
+                            style = if (col.isToday) HeaderDateTodayStyle else HeaderDateNormalStyle,
                             maxLines = 1,
                         )
                     }
@@ -656,8 +748,8 @@ private fun WeekGridPage(
                     .height(totalGridHeight)
                     .padding(end = 4.dp),
             ) {
-                // 左侧节次与时间轴（关闭「节数栏显示时间」后缩至 26dp，横向多留 16dp 给课程卡片）
-                Column(
+                // 左侧节次与时间轴：单叶节点直接绘制全局预测量缓存，零节点建树、零排版开销
+                Spacer(
                     modifier = Modifier
                         .width(timeAxisWidth)
                         .fillMaxHeight()
@@ -665,62 +757,61 @@ private fun WeekGridPage(
                             if (hasCustomBg) {
                                 drawRect(axisBgColor)
                             }
-                        },
-                ) {
-                    for (nodeIndex in 1..maxNodes) {
-                        val slot = slotMap[nodeIndex]
-                        Column(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(nodeHeightDp),
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                            verticalArrangement = Arrangement.Center,
-                        ) {
-                            Text(
-                                text = nodeIndex.toString(),
-                                color = colors.ink,
-                                fontFamily = DisplayFontFamily,
-                                fontSize = 12.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                style = LinenCobaltTypography.monoSmall,
-                                maxLines = 1,
-                            )
-                            if (showTimeAxisTimes && slot != null) {
-                                Text(
-                                    text = slot.startTime,
-                                    color = colors.tertiary,
-                                    fontFamily = DisplayFontFamily,
-                                    fontSize = 9.sp,
-                                    lineHeight = 11.sp,
-                                    style = LinenCobaltTypography.monoSmall,
-                                    maxLines = 1,
-                                )
-                                Text(
-                                    text = slot.endTime,
-                                    color = colors.tertiary.copy(alpha = 0.78f),
-                                    fontFamily = DisplayFontFamily,
-                                    fontSize = 8.5.sp,
-                                    lineHeight = 10.sp,
-                                    style = LinenCobaltTypography.monoSmall,
-                                    maxLines = 1,
-                                )
+                            val entries = timeAxisDrawCache.entries
+                            val axisW = size.width
+                            for (idx in entries.indices) {
+                                val entry = entries[idx]
+                                val rowTop = idx * nodeHeightPx
+                                val num = entry.numberLayout
+                                val start = entry.startLayout
+                                val end = entry.endLayout
+                                if (start != null && end != null) {
+                                    val blockH = num.size.height + start.size.height + end.size.height
+                                    var y = rowTop + (nodeHeightPx - blockH) / 2f
+                                    drawText(
+                                        textLayoutResult = num,
+                                        topLeft = Offset((axisW - num.size.width) / 2f, y),
+                                    )
+                                    y += num.size.height
+                                    drawText(
+                                        textLayoutResult = start,
+                                        topLeft = Offset((axisW - start.size.width) / 2f, y),
+                                    )
+                                    y += start.size.height
+                                    drawText(
+                                        textLayoutResult = end,
+                                        topLeft = Offset((axisW - end.size.width) / 2f, y),
+                                    )
+                                } else {
+                                    val y = rowTop + (nodeHeightPx - num.size.height) / 2f
+                                    drawText(
+                                        textLayoutResult = num,
+                                        topLeft = Offset((axisW - num.size.width) / 2f, y),
+                                    )
+                                }
                             }
-                        }
-                    }
-                }
+                        },
+                )
 
-                // 右侧课程网格主体（单次 drawBehind 绘网格线 + 单次 tap 检测空位 + 顶层当前时间线）
+                // 右侧课程网格主体：自定义零子组合 Layout 替代 BoxWithConstraints + 单次 drawBehind 绘网格线 + 顶层缓存时间线
                 val colCount = weekGrid.columns.size.coerceAtLeast(1)
                 val showGridLines = schedule.appearance.showGridLines
                 val gridLineColor = colors.hairline.copy(alpha = if (colors.isDark) 0.45f else 0.65f)
                 val todayColumnTint = colors.cobalt.copy(alpha = if (colors.isDark) 0.045f else 0.032f)
-                val density = LocalDensity.current
-                val nodeHeightPx = with(density) { nodeHeightDp.toPx() }
+                val cornerDp = schedule.appearance.cardCornerRadiusDp.coerceIn(4, 16).dp
+                val cardAlpha = schedule.appearance.cardAlpha
+                val fontSizeSp = schedule.appearance.fontSizeSp.coerceIn(9, 16)
+                val showTeacher = schedule.appearance.showTeacherOnCard
+                val showLocation = schedule.appearance.showLocationOnCard
+                val showNote = schedule.appearance.showNoteOnCard
+                val centerText = schedule.appearance.centerCardText
+                val nonCurrentAlpha = schedule.appearance.nonCurrentWeekAlpha
 
-                BoxWithConstraints(
+                Layout(
                     modifier = Modifier
                         .weight(1f)
                         .fillMaxHeight()
+                        .onSizeChanged { gridWidthPx = it.width }
                         .drawBehind {
                             val colW = size.width / colCount
                             if (todayColIndex in 0 until colCount) {
@@ -741,10 +832,11 @@ private fun WeekGridPage(
                                         strokeWidth = stroke,
                                     )
                                 }
+                                val vLineColor = gridLineColor.copy(alpha = gridLineColor.alpha * 0.7f)
                                 for (c in 1 until colCount) {
                                     val x = c * colW
                                     drawLine(
-                                        color = gridLineColor.copy(alpha = gridLineColor.alpha * 0.7f),
+                                        color = vLineColor,
                                         start = Offset(x, 0f),
                                         end = Offset(x, size.height),
                                         strokeWidth = stroke,
@@ -768,267 +860,293 @@ private fun WeekGridPage(
                                 )
                             }
                         },
-                ) {
-                    val colWidthDp = maxWidth / colCount
-                    val cornerDp = schedule.appearance.cardCornerRadiusDp.coerceIn(4, 16).dp
-                    val cardAlpha = schedule.appearance.cardAlpha
-                    val fontSizeSp = schedule.appearance.fontSizeSp.coerceIn(9, 16)
-                    val showTeacher = schedule.appearance.showTeacherOnCard
-                    val showLocation = schedule.appearance.showLocationOnCard
-                    val showNote = schedule.appearance.showNoteOnCard
-                    val centerText = schedule.appearance.centerCardText
-                    val nonCurrentAlpha = schedule.appearance.nonCurrentWeekAlpha
+                    content = {
+                        weekGrid.columns.forEachIndexed { colIndex, column ->
+                            column.conflictGroups.forEach { group ->
+                                val primary = group.primary
+                                val clampedStart = primary.startNode.coerceIn(1, maxNodes)
+                                val clampedEnd = primary.endNode.coerceIn(clampedStart, maxNodes)
+                                val spanNodes = (clampedEnd - clampedStart + 1).coerceAtLeast(1)
+                                val blockHeight = nodeHeightDp * spanNodes
+                                val showConflictBadge = group.hasConflict && (
+                                    primary.isCurrentWeek || group.allItems.map { it.course.id }.distinct().size > 1
+                                )
 
-                    weekGrid.columns.forEachIndexed { colIndex, column ->
-                        val colOffsetX = colWidthDp * colIndex
-                        column.conflictGroups.forEach { group ->
-                            val primary = group.primary
-                            val clampedStart = primary.startNode.coerceIn(1, maxNodes)
-                            val clampedEnd = primary.endNode.coerceIn(clampedStart, maxNodes)
-                            val spanNodes = (clampedEnd - clampedStart + 1).coerceAtLeast(1)
-                            val topOffsetY = nodeHeightDp * (clampedStart - 1)
-                            val blockHeight = nodeHeightDp * spanNodes
-                            val showConflictBadge = group.hasConflict && (
-                                primary.isCurrentWeek || group.allItems.map { it.course.id }.distinct().size > 1
-                            )
+                                CourseGridCard(
+                                    title = primary.course.name,
+                                    room = primary.node.room,
+                                    teacher = primary.node.teacher,
+                                    note = primary.course.note,
+                                    colorHex = primary.course.colorHex,
+                                    isCurrentWeek = primary.isCurrentWeek,
+                                    cardCornerRadius = cornerDp,
+                                    sharedShape = sharedCardShape,
+                                    cardAlpha = cardAlpha,
+                                    fontSizeSp = fontSizeSp,
+                                    showTeacher = showTeacher,
+                                    cardHeightDp = blockHeight,
+                                    showLocation = showLocation,
+                                    showNote = showNote,
+                                    centerText = centerText,
+                                    nonCurrentWeekAlpha = nonCurrentAlpha,
+                                    conflictBadgeCount = if (showConflictBadge) group.conflictCount else 0,
+                                    onClick = {
+                                        pendingSlot = null
+                                        onCourseGroupTap(group)
+                                    },
+                                    modifier = WeekGridSlotModifier(
+                                        colIndex = colIndex,
+                                        startNode = clampedStart,
+                                        spanNodes = spanNodes,
+                                    ).padding(horizontal = 2.dp, vertical = 2.dp),
+                                )
+                            }
+                        }
 
-                            CourseGridCard(
-                                title = primary.course.name,
-                                room = primary.node.room,
-                                teacher = primary.node.teacher,
-                                note = primary.course.note,
-                                colorHex = primary.course.colorHex,
-                                isCurrentWeek = primary.isCurrentWeek,
-                                cardCornerRadius = cornerDp,
-                                cardAlpha = cardAlpha,
-                                fontSizeSp = fontSizeSp,
-                                showTeacher = showTeacher,
-                                cardHeightDp = blockHeight,
-                                showLocation = showLocation,
-                                showNote = showNote,
-                                centerText = centerText,
-                                nonCurrentWeekAlpha = nonCurrentAlpha,
-                                conflictBadgeCount = if (showConflictBadge) group.conflictCount else 0,
-                                onClick = {
-                                    pendingSlot = null
-                                    onCourseGroupTap(group)
-                                },
+                        // 当前时间进度线：drawWithCache 缓存虚线 PathEffect，零逐帧对象分配
+                        if (todayColIndex in 0 until colCount && currentTimeLineRow != null) {
+                            val indicatorColor = if (colors.isDark) colors.cobalt else colors.cobaltFill
+                            val guideDashColor = indicatorColor.copy(alpha = if (colors.isDark) 0.14f else 0.12f)
+                            val haloColor = colors.paper.copy(alpha = if (colors.isDark) 0.78f else 0.85f)
+                            Spacer(
                                 modifier = Modifier
-                                    .offset {
-                                        IntOffset(
-                                            x = colOffsetX.roundToPx(),
-                                            y = topOffsetY.roundToPx(),
+                                    .fillMaxSize()
+                                    .drawWithCache {
+                                        val colW = size.width / colCount
+                                        val startX = todayColIndex * colW
+                                        val endX = startX + colW
+                                        val y = (currentTimeLineRow * nodeHeightPx)
+                                            .coerceIn(2.dp.toPx(), size.height - 2.dp.toPx())
+                                        val dotRadius = 2.5.dp.toPx()
+                                        val dotX = startX + dotRadius + 1.dp.toPx()
+                                        val lineEndX = endX - 1.dp.toPx()
+                                        val guideStroke = 1.dp.toPx()
+                                        val haloStroke = 3.dp.toPx()
+                                        val indicatorStroke = 1.5.dp.toPx()
+                                        val haloDotRadius = dotRadius + 1.dp.toPx()
+                                        val dashEffect = PathEffect.dashPathEffect(
+                                            floatArrayOf(4.dp.toPx(), 3.dp.toPx()),
+                                            0f,
+                                        )
+                                        onDrawBehind {
+                                            drawLine(
+                                                color = guideDashColor,
+                                                start = Offset(0f, y),
+                                                end = Offset(size.width, y),
+                                                strokeWidth = guideStroke,
+                                                pathEffect = dashEffect,
+                                            )
+                                            drawLine(
+                                                color = haloColor,
+                                                start = Offset(dotX, y),
+                                                end = Offset(lineEndX, y),
+                                                strokeWidth = haloStroke,
+                                                cap = StrokeCap.Round,
+                                            )
+                                            drawCircle(
+                                                color = haloColor,
+                                                radius = haloDotRadius,
+                                                center = Offset(dotX, y),
+                                            )
+                                            drawLine(
+                                                color = indicatorColor,
+                                                start = Offset(dotX, y),
+                                                end = Offset(lineEndX, y),
+                                                strokeWidth = indicatorStroke,
+                                                cap = StrokeCap.Round,
+                                            )
+                                            drawCircle(
+                                                color = indicatorColor,
+                                                radius = dotRadius,
+                                                center = Offset(dotX, y),
+                                            )
+                                        }
+                                    },
+                            )
+                        }
+
+                        // 空白格预选加号格（仅点击空白格后按需组合，平时翻周零开销）
+                        val activePending = pendingSlot
+                        if (activePending != null && activePending.colIndex in 0 until colCount && gridWidthPx > 0) {
+                            val colWidthDp = with(density) { (gridWidthPx.toFloat() / colCount).toDp() }
+                            Box(modifier = Modifier.fillMaxSize()) {
+                                val slotTopY = nodeHeightDp * (activePending.startNode - 1)
+                                val targetSlotHeight = nodeHeightDp * activePending.span
+                                val animatedSlotHeight by animateDpAsState(
+                                    targetValue = targetSlotHeight,
+                                    animationSpec = if (reducedMotion) {
+                                        tween(0)
+                                    } else {
+                                        tween(180, easing = LinenMotion.EmphasizedEasing)
+                                    },
+                                    label = "pendingSlotHeight",
+                                )
+                                val slotInteraction = remember { MutableInteractionSource() }
+                                val slotBgBrush = Brush.verticalGradient(
+                                    listOf(colors.primaryGradientTop, colors.primaryGradientBottom),
+                                )
+                                val slotRimBrush = Brush.verticalGradient(
+                                    listOf(colors.primaryRimTop, colors.primaryRimBottom),
+                                )
+
+                                Box(
+                                    modifier = Modifier
+                                        .zIndex(6f)
+                                        .offset {
+                                            IntOffset(
+                                                x = (colWidthDp * activePending.colIndex).roundToPx(),
+                                                y = slotTopY.roundToPx(),
+                                            )
+                                        }
+                                        .size(width = colWidthDp, height = animatedSlotHeight)
+                                        .padding(horizontal = 2.dp, vertical = 2.dp)
+                                        .dropShadow(
+                                            shape = sharedCardShape,
+                                            shadow = Shadow(
+                                                radius = 8.dp,
+                                                color = colors.floatingShadowColor,
+                                                offset = DpOffset(0.dp, 3.dp),
+                                                alpha = colors.floatingShadowAlpha,
+                                            ),
+                                        )
+                                        .linenPressScale(slotInteraction, pressedScale = 0.94f)
+                                        .clip(sharedCardShape)
+                                        .background(slotBgBrush)
+                                        .border(0.5.dp, slotRimBrush, sharedCardShape)
+                                        .clickable(
+                                            interactionSource = slotInteraction,
+                                            indication = null,
+                                            role = Role.Button,
+                                        ) {
+                                            haptics.click()
+                                            val confirmed = activePending
+                                            pendingSlot = null
+                                            onEmptyCellConfirmAdd(confirmed.dayOfWeek, confirmed.startNode, confirmed.span)
+                                        },
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    Icon(
+                                        imageVector = CadenceLineIcons.Plus,
+                                        contentDescription = "再次点击添加课程",
+                                        tint = colors.onCobalt,
+                                        modifier = Modifier.size(22.dp),
+                                    )
+                                }
+
+                                // 旁侧 ↑/↓ 节数微调竖胶囊（最右列自动贴左侧，其余列贴右侧防越界）
+                                val stepperW = 28.dp
+                                val stepperH = 58.dp
+                                val placeOnLeft = activePending.colIndex >= colCount - 1 && colCount > 1
+                                val stepperX = if (placeOnLeft) {
+                                    (colWidthDp * activePending.colIndex - stepperW - 4.dp).coerceAtLeast(2.dp)
+                                } else {
+                                    colWidthDp * (activePending.colIndex + 1) + 4.dp
+                                }
+                                val stepperY = (slotTopY + (animatedSlotHeight - stepperH) / 2f)
+                                    .coerceIn(2.dp, (totalGridHeight - stepperH - 2.dp).coerceAtLeast(2.dp))
+                                val canShrink = activePending.span > 1
+                                val canExpand = activePending.startNode + activePending.span - 1 < maxNodes
+                                val stepperBg = Brush.verticalGradient(
+                                    listOf(colors.floatingSurfaceTop, colors.floatingSurfaceBottom),
+                                )
+                                val stepperRim = Brush.verticalGradient(
+                                    listOf(colors.floatingRimTop, colors.floatingRimBottom),
+                                )
+
+                                Column(
+                                    modifier = Modifier
+                                        .zIndex(7f)
+                                        .offset {
+                                            IntOffset(
+                                                x = stepperX.roundToPx(),
+                                                y = stepperY.roundToPx(),
+                                            )
+                                        }
+                                        .size(width = stepperW, height = stepperH)
+                                        .dropShadow(
+                                            shape = CircleShape,
+                                            shadow = Shadow(
+                                                radius = 10.dp,
+                                                color = colors.floatingShadowColor,
+                                                offset = DpOffset(0.dp, 3.dp),
+                                                alpha = colors.floatingShadowAlpha,
+                                            ),
+                                        )
+                                        .clip(CircleShape)
+                                        .background(stepperBg)
+                                        .border(0.8.dp, stepperRim, CircleShape),
+                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                    verticalArrangement = Arrangement.SpaceEvenly,
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .fillMaxWidth()
+                                            .clickable(enabled = canShrink, role = Role.Button) {
+                                                haptics.tick()
+                                                pendingSlot = activePending.copy(
+                                                    span = (activePending.span - 1).coerceAtLeast(1),
+                                                )
+                                            },
+                                        contentAlignment = Alignment.Center,
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.ArrowUpward,
+                                            contentDescription = "减少节数",
+                                            tint = if (canShrink) colors.ink else colors.tertiary.copy(alpha = 0.45f),
+                                            modifier = Modifier.size(14.dp),
                                         )
                                     }
-                                    .size(width = colWidthDp, height = blockHeight)
-                                    .padding(horizontal = 2.dp, vertical = 2.dp),
-                            )
+                                    Box(
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .fillMaxWidth()
+                                            .clickable(enabled = canExpand, role = Role.Button) {
+                                                haptics.tick()
+                                                pendingSlot = activePending.copy(
+                                                    span = (activePending.span + 1).coerceAtMost(maxNodes - activePending.startNode + 1),
+                                                )
+                                            },
+                                        contentAlignment = Alignment.Center,
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.ArrowDownward,
+                                            contentDescription = "增加节数",
+                                            tint = if (canExpand) colors.ink else colors.tertiary.copy(alpha = 0.45f),
+                                            modifier = Modifier.size(14.dp),
+                                        )
+                                    }
+                                }
+                            }
                         }
-                    }
-
-                    // 当前时间进度线：贯穿全周的极淡参考虚线 + 今日列高亮主色实线与左侧 5dp 圆点
-                    if (todayColIndex in 0 until colCount && currentTimeLineRow != null) {
-                        val indicatorColor = if (colors.isDark) colors.cobalt else colors.cobaltFill
-                        val guideDashColor = indicatorColor.copy(alpha = if (colors.isDark) 0.14f else 0.12f)
-                        val haloColor = colors.paper.copy(alpha = if (colors.isDark) 0.78f else 0.85f)
-                        Canvas(modifier = Modifier.fillMaxSize()) {
-                            val colW = size.width / colCount
-                            val startX = todayColIndex * colW
-                            val endX = startX + colW
-                            val y = (currentTimeLineRow * nodeHeightPx).coerceIn(2.dp.toPx(), size.height - 2.dp.toPx())
-                            val dotRadius = 2.5.dp.toPx()
-                            val dotX = startX + dotRadius + 1.dp.toPx()
-
-                            // 1. 贯穿整周的极淡横向参考虚线（避免今日单列短线被误看作卡片底边）
-                            drawLine(
-                                color = guideDashColor,
-                                start = Offset(0f, y),
-                                end = Offset(size.width, y),
-                                strokeWidth = 1.dp.toPx(),
-                                pathEffect = PathEffect.dashPathEffect(
-                                    floatArrayOf(4.dp.toPx(), 3.dp.toPx()),
-                                    0f,
+                    },
+                ) { measurables, constraints ->
+                    val width = constraints.maxWidth
+                    val height = constraints.maxHeight
+                    val colW = width.toFloat() / colCount
+                    val placements = ArrayList<Triple<androidx.compose.ui.layout.Placeable, Int, Int>>(measurables.size)
+                    for (measurable in measurables) {
+                        val slot = measurable.parentData as? WeekGridSlotData
+                        if (slot != null) {
+                            val left = (slot.colIndex * colW).roundToInt()
+                            val right = ((slot.colIndex + 1) * colW).roundToInt()
+                            val top = ((slot.startNode - 1) * nodeHeightPx).roundToInt()
+                            val bottom = ((slot.startNode - 1 + slot.spanNodes) * nodeHeightPx).roundToInt()
+                            val p = measurable.measure(
+                                Constraints.fixed(
+                                    width = (right - left).coerceAtLeast(0),
+                                    height = (bottom - top).coerceAtLeast(0),
                                 ),
                             )
-
-                            // 2. 今日列高亮实线 + 柔和底衬 + 左侧 5dp 圆点
-                            drawLine(
-                                color = haloColor,
-                                start = Offset(dotX, y),
-                                end = Offset(endX - 1.dp.toPx(), y),
-                                strokeWidth = 3.dp.toPx(),
-                                cap = StrokeCap.Round,
-                            )
-                            drawCircle(
-                                color = haloColor,
-                                radius = dotRadius + 1.dp.toPx(),
-                                center = Offset(dotX, y),
-                            )
-                            drawLine(
-                                color = indicatorColor,
-                                start = Offset(dotX, y),
-                                end = Offset(endX - 1.dp.toPx(), y),
-                                strokeWidth = 1.5.dp.toPx(),
-                                cap = StrokeCap.Round,
-                            )
-                            drawCircle(
-                                color = indicatorColor,
-                                radius = dotRadius,
-                                center = Offset(dotX, y),
-                            )
+                            placements.add(Triple(p, left, top))
+                        } else {
+                            val p = measurable.measure(Constraints.fixed(width, height))
+                            placements.add(Triple(p, 0, 0))
                         }
                     }
-
-                    // 空白格预选加号格（第一次点击浮现 + 旁侧 ↑/↓ 连堂节数微调，再次点击加号进入新建课程）
-                    val activePending = pendingSlot
-                    if (activePending != null && activePending.colIndex in 0 until colCount) {
-                        val slotTopY = nodeHeightDp * (activePending.startNode - 1)
-                        val targetSlotHeight = nodeHeightDp * activePending.span
-                        val animatedSlotHeight by animateDpAsState(
-                            targetValue = targetSlotHeight,
-                            animationSpec = if (reducedMotion) {
-                                tween(0)
-                            } else {
-                                tween(180, easing = LinenMotion.EmphasizedEasing)
-                            },
-                            label = "pendingSlotHeight",
-                        )
-                        val slotShape = RoundedCornerShape(cornerDp)
-                        val slotInteraction = remember { MutableInteractionSource() }
-                        val slotBgBrush = Brush.verticalGradient(
-                            listOf(colors.primaryGradientTop, colors.primaryGradientBottom),
-                        )
-                        val slotRimBrush = Brush.verticalGradient(
-                            listOf(colors.primaryRimTop, colors.primaryRimBottom),
-                        )
-
-                        Box(
-                            modifier = Modifier
-                                .zIndex(6f)
-                                .offset {
-                                    IntOffset(
-                                        x = (colWidthDp * activePending.colIndex).roundToPx(),
-                                        y = slotTopY.roundToPx(),
-                                    )
-                                }
-                                .size(width = colWidthDp, height = animatedSlotHeight)
-                                .padding(horizontal = 2.dp, vertical = 2.dp)
-                                .dropShadow(
-                                    shape = slotShape,
-                                    shadow = Shadow(
-                                        radius = 12.dp,
-                                        color = colors.primaryGlowColor,
-                                        offset = DpOffset(0.dp, 3.dp),
-                                        alpha = colors.primaryGlowAlpha,
-                                    ),
-                                )
-                                .linenPressScale(slotInteraction, pressedScale = 0.94f)
-                                .clip(slotShape)
-                                .background(slotBgBrush)
-                                .border(1.dp, slotRimBrush, slotShape)
-                                .clickable(
-                                    interactionSource = slotInteraction,
-                                    indication = null,
-                                    role = Role.Button,
-                                ) {
-                                    haptics.click()
-                                    val confirmed = activePending
-                                    pendingSlot = null
-                                    onEmptyCellConfirmAdd(confirmed.dayOfWeek, confirmed.startNode, confirmed.span)
-                                },
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            Icon(
-                                imageVector = CadenceLineIcons.Plus,
-                                contentDescription = "再次点击添加课程",
-                                tint = colors.onCobalt,
-                                modifier = Modifier.size(22.dp),
-                            )
-                        }
-
-                        // 旁侧 ↑/↓ 节数微调竖胶囊（最右列自动贴左侧，其余列贴右侧防越界）
-                        val stepperW = 28.dp
-                        val stepperH = 58.dp
-                        val placeOnLeft = activePending.colIndex >= colCount - 1 && colCount > 1
-                        val stepperX = if (placeOnLeft) {
-                            (colWidthDp * activePending.colIndex - stepperW - 4.dp).coerceAtLeast(2.dp)
-                        } else {
-                            colWidthDp * (activePending.colIndex + 1) + 4.dp
-                        }
-                        val stepperY = (slotTopY + (animatedSlotHeight - stepperH) / 2f)
-                            .coerceIn(2.dp, (totalGridHeight - stepperH - 2.dp).coerceAtLeast(2.dp))
-                        val canShrink = activePending.span > 1
-                        val canExpand = activePending.startNode + activePending.span - 1 < maxNodes
-                        val stepperBg = Brush.verticalGradient(
-                            listOf(colors.floatingSurfaceTop, colors.floatingSurfaceBottom),
-                        )
-                        val stepperRim = Brush.verticalGradient(
-                            listOf(colors.floatingRimTop, colors.floatingRimBottom),
-                        )
-
-                        Column(
-                            modifier = Modifier
-                                .zIndex(7f)
-                                .offset {
-                                    IntOffset(
-                                        x = stepperX.roundToPx(),
-                                        y = stepperY.roundToPx(),
-                                    )
-                                }
-                                .size(width = stepperW, height = stepperH)
-                                .dropShadow(
-                                    shape = CircleShape,
-                                    shadow = Shadow(
-                                        radius = 10.dp,
-                                        color = colors.floatingShadowColor,
-                                        offset = DpOffset(0.dp, 3.dp),
-                                        alpha = colors.floatingShadowAlpha,
-                                    ),
-                                )
-                                .clip(CircleShape)
-                                .background(stepperBg)
-                                .border(0.8.dp, stepperRim, CircleShape),
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                            verticalArrangement = Arrangement.SpaceEvenly,
-                        ) {
-                            Box(
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .fillMaxWidth()
-                                    .clickable(enabled = canShrink, role = Role.Button) {
-                                        haptics.tick()
-                                        pendingSlot = activePending.copy(
-                                            span = (activePending.span - 1).coerceAtLeast(1),
-                                        )
-                                    },
-                                contentAlignment = Alignment.Center,
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.ArrowUpward,
-                                    contentDescription = "减少节数",
-                                    tint = if (canShrink) colors.ink else colors.tertiary.copy(alpha = 0.45f),
-                                    modifier = Modifier.size(14.dp),
-                                )
-                            }
-                            Box(
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .fillMaxWidth()
-                                    .clickable(enabled = canExpand, role = Role.Button) {
-                                        haptics.tick()
-                                        pendingSlot = activePending.copy(
-                                            span = (activePending.span + 1).coerceAtMost(maxNodes - activePending.startNode + 1),
-                                        )
-                                    },
-                                contentAlignment = Alignment.Center,
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.ArrowDownward,
-                                    contentDescription = "增加节数",
-                                    tint = if (canExpand) colors.ink else colors.tertiary.copy(alpha = 0.45f),
-                                    modifier = Modifier.size(14.dp),
-                                )
-                            }
+                    layout(width, height) {
+                        for ((placeable, x, y) in placements) {
+                            placeable.placeRelative(x, y)
                         }
                     }
                 }

@@ -494,20 +494,7 @@ fun TodayScheduleScreen(
                         nowTime = nowTime,
                         onAddCourse = onAddCourse,
                         onOpenCourseDetail = onOpenCourseDetail,
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .graphicsLayer {
-                                if (!reducedMotion) {
-                                    val pageOffset = (
-                                        (dayPagerState.currentPage - page) +
-                                            dayPagerState.currentPageOffsetFraction
-                                        ).absoluteValue.coerceIn(0f, 1f)
-                                    alpha = 1f - 0.14f * pageOffset
-                                    val s = 1f - 0.015f * pageOffset
-                                    scaleX = s
-                                    scaleY = s
-                                }
-                            },
+                        modifier = Modifier.fillMaxSize(),
                     )
                 }
 

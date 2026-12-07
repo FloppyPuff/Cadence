@@ -1,9 +1,13 @@
 package app.cadence.android.ui.components
 
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.AnimationVector1D
+import androidx.compose.foundation.IndicationNodeFactory
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.InteractionSource
+import androidx.compose.foundation.interaction.PressInteraction
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -18,13 +22,18 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.drawscope.ContentDrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.drawscope.scale
+import androidx.compose.ui.node.DelegatableNode
+import androidx.compose.ui.node.DrawModifierNode
+import androidx.compose.ui.node.invalidateDraw
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -36,13 +45,82 @@ import app.cadence.android.domain.util.CourseCardFormatter
 import app.cadence.android.ui.theme.DisplayFontFamily
 import app.cadence.android.ui.theme.LinenCobaltTypography
 import app.cadence.android.ui.theme.LinenCoursePalette
+import app.cadence.android.ui.theme.LinenMotion
 import app.cadence.android.ui.theme.LinenUiFont
 import app.cadence.android.ui.theme.LocalLinenColors
+import app.cadence.android.ui.theme.rememberReducedMotion
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.launch
+
+private val ConflictBadgeTextStyle = LinenCobaltTypography.monoSmall.copy(
+    fontFamily = DisplayFontFamily,
+    fontSize = 9.sp,
+    lineHeight = 11.sp,
+    fontWeight = FontWeight.Bold,
+)
 
 /**
- * 课表网格与「外观与主题」实时预览共用的统一课程卡片组件：
- * - 非本周课程彻底移除 `[非本周]` 文本前缀，改以低饱和灰底 + `1.dp` 虚线圆角描边 + 可调透明度区分；
- * - 直接接收外部精确 [cardHeightDp] 计算排版策略，**零 `BoxWithConstraints` 子组合开销**，保障 120Hz 翻周丝滑不掉帧。
+ * 零空闲分配按压缩放 Indication：
+ * - 静态展示与翻周滑动期间零 `Animatable`、零 `MutableState`、零 `graphicsLayer` 离屏层；
+ * - 仅在用户真实按压某张课程卡片时按需懒初始化弹簧缩放（0.95f）并局部重绘。
+ */
+private object CardPressScaleIndication : IndicationNodeFactory {
+    override fun create(interactionSource: InteractionSource): DelegatableNode =
+        CardPressScaleNode(interactionSource)
+
+    override fun hashCode(): Int = 0x43505349
+    override fun equals(other: Any?): Boolean = other === this
+}
+
+private class CardPressScaleNode(
+    private val interactionSource: InteractionSource,
+) : Modifier.Node(), DrawModifierNode {
+    private var scaleAnim: Animatable<Float, AnimationVector1D>? = null
+    private var animateJob: Job? = null
+    private var currentScale: Float = 1f
+
+    override fun onAttach() {
+        coroutineScope.launch {
+            var pressCount = 0
+            interactionSource.interactions.collect { interaction ->
+                when (interaction) {
+                    is PressInteraction.Press -> pressCount++
+                    is PressInteraction.Release, is PressInteraction.Cancel -> {
+                        pressCount = (pressCount - 1).coerceAtLeast(0)
+                    }
+                }
+                val target = if (pressCount > 0) 0.95f else 1f
+                if (target != currentScale || scaleAnim != null) {
+                    val anim = scaleAnim ?: Animatable(1f).also { scaleAnim = it }
+                    animateJob?.cancel()
+                    animateJob = coroutineScope.launch {
+                        anim.animateTo(target, LinenMotion.PressSpring) {
+                            currentScale = value
+                            invalidateDraw()
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    override fun ContentDrawScope.draw() {
+        val s = currentScale
+        if (s == 1f) {
+            drawContent()
+        } else {
+            scale(s, s) {
+                this@draw.drawContent()
+            }
+        }
+    }
+}
+
+/**
+ * 课表网格与「外观与主题」实时预览共用的统一课程卡片组件（120Hz 零离屏精修版）：
+ * - 非本周课程使用低饱和灰底 + `1.dp` 虚线圆角描边 + 可调透明度（直接合入文本色，零 `graphicsLayer` 离屏合成层）；
+ * - 虚线 `PathEffect` / `Stroke` 在 `drawWithCache` 内按尺寸缓存，零逐帧 JNI 对象分配；
+ * - 按压缩放使用零空闲分配的 [CardPressScaleIndication]，翻周零协程风暴、零 `BoxWithConstraints` 子组合。
  */
 @Composable
 fun CourseGridCard(
@@ -57,6 +135,7 @@ fun CourseGridCard(
     showTeacher: Boolean,
     cardHeightDp: Dp,
     modifier: Modifier = Modifier,
+    sharedShape: Shape? = null,
     note: String = "",
     showLocation: Boolean = true,
     showNote: Boolean = false,
@@ -66,7 +145,7 @@ fun CourseGridCard(
     onClick: (() -> Unit)? = null,
 ) {
     val colors = LocalLinenColors.current
-    val interaction = remember { MutableInteractionSource() }
+    val reducedMotion = rememberReducedMotion()
     val clampedNonCurrent = nonCurrentWeekAlpha.coerceIn(0.25f, 0.80f)
     val style = remember(colorHex, isCurrentWeek, colors.isDark, cardAlpha, clampedNonCurrent, colors.well) {
         if (isCurrentWeek) {
@@ -83,7 +162,7 @@ fun CourseGridCard(
             )
         }
     }
-    val shape = remember(cardCornerRadius) { RoundedCornerShape(cardCornerRadius) }
+    val shape = sharedShape ?: remember(cardCornerRadius) { RoundedCornerShape(cardCornerRadius) }
     val compactRoom = remember(room) { CourseCardFormatter.formatRoomCompact(room) }
     val formattedTeacher = remember(teacher) { CourseCardFormatter.formatTeachers(teacher) }
     val cleanNote = remember(note) { note.trim() }
@@ -95,6 +174,20 @@ fun CourseGridCard(
     } else {
         clampedNonCurrent
     }
+    // 直接将非本周淡化透明度合入文字前景色，避免为每张非本周卡片分配独立 graphicsLayer 离屏层
+    val titleColor = if (contentAlpha >= 0.999f) {
+        style.titleColor
+    } else {
+        style.titleColor.copy(alpha = style.titleColor.alpha * contentAlpha)
+    }
+    val subtitleColor = if (contentAlpha >= 0.999f) {
+        style.subtitleColor
+    } else {
+        style.subtitleColor.copy(alpha = style.subtitleColor.alpha * contentAlpha)
+    }
+    val teacherColor = style.titleColor.copy(alpha = 0.55f * contentAlpha)
+    val noteColor = style.subtitleColor.copy(alpha = 0.78f * contentAlpha)
+
     // 外边距(2dp*2) + 内边距(4.5dp*2) = 13dp，直接算出精确内容高度，零 Subcomposition
     val contentHeightDp = (cardHeightDp.value - 13f).coerceAtLeast(16f)
     val policy = remember(
@@ -126,7 +219,12 @@ fun CourseGridCard(
         modifier = modifier
             .then(
                 if (onClick != null) {
-                    Modifier.linenPressScale(interaction, pressedScale = 0.95f)
+                    Modifier.clickable(
+                        interactionSource = null,
+                        indication = if (reducedMotion) null else CardPressScaleIndication,
+                        role = Role.Button,
+                        onClick = onClick,
+                    )
                 } else {
                     Modifier
                 },
@@ -139,7 +237,7 @@ fun CourseGridCard(
                     Modifier
                 },
             )
-            .drawBehind {
+            .drawWithCache {
                 if (isCurrentWeek) {
                     val barWidth = 2.5.dp.toPx()
                     val leftInset = 2.5.dp.toPx()
@@ -149,46 +247,47 @@ fun CourseGridCard(
                     )
                     val vInset = vInsetDp.dp.toPx()
                     val barH = (size.height - vInset * 2f).coerceAtLeast(4.dp.toPx())
-                    drawRoundRect(
-                        color = style.accentBar,
-                        topLeft = Offset(leftInset, (size.height - barH) / 2f),
-                        size = Size(barWidth, barH),
-                        cornerRadius = CornerRadius(barWidth / 2f, barWidth / 2f),
-                    )
+                    val barTopLeft = Offset(leftInset, (size.height - barH) / 2f)
+                    val barSize = Size(barWidth, barH)
+                    val barRadius = CornerRadius(barWidth / 2f, barWidth / 2f)
+                    val accentColor = style.accentBar
+                    onDrawBehind {
+                        drawRoundRect(
+                            color = accentColor,
+                            topLeft = barTopLeft,
+                            size = barSize,
+                            cornerRadius = barRadius,
+                        )
+                    }
                 } else {
                     val strokePx = 1.dp.toPx()
                     val half = strokePx / 2f
                     val cornerPx = (cardCornerRadius.toPx() - half).coerceAtLeast(0f)
-                    drawRoundRect(
-                        color = style.border,
-                        topLeft = Offset(half, half),
-                        size = Size(
-                            (size.width - strokePx).coerceAtLeast(0f),
-                            (size.height - strokePx).coerceAtLeast(0f),
-                        ),
-                        cornerRadius = CornerRadius(cornerPx, cornerPx),
-                        style = Stroke(
-                            width = strokePx,
-                            pathEffect = PathEffect.dashPathEffect(
-                                floatArrayOf(4.dp.toPx(), 3.dp.toPx()),
-                                0f,
-                            ),
+                    val topLeft = Offset(half, half)
+                    val rectSize = Size(
+                        (size.width - strokePx).coerceAtLeast(0f),
+                        (size.height - strokePx).coerceAtLeast(0f),
+                    )
+                    val cornerRadius = CornerRadius(cornerPx, cornerPx)
+                    val dashStroke = Stroke(
+                        width = strokePx,
+                        pathEffect = PathEffect.dashPathEffect(
+                            floatArrayOf(4.dp.toPx(), 3.dp.toPx()),
+                            0f,
                         ),
                     )
+                    val borderColor = style.border
+                    onDrawBehind {
+                        drawRoundRect(
+                            color = borderColor,
+                            topLeft = topLeft,
+                            size = rectSize,
+                            cornerRadius = cornerRadius,
+                            style = dashStroke,
+                        )
+                    }
                 }
             }
-            .then(
-                if (onClick != null) {
-                    Modifier.clickable(
-                        interactionSource = interaction,
-                        indication = null,
-                        role = Role.Button,
-                        onClick = onClick,
-                    )
-                } else {
-                    Modifier
-                },
-            )
             .padding(
                 start = if (isCurrentWeek) 7.5.dp else 5.5.dp,
                 end = 4.5.dp,
@@ -197,15 +296,13 @@ fun CourseGridCard(
             ),
     ) {
         Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .then(if (contentAlpha < 0.999f) Modifier.graphicsLayer { alpha = contentAlpha } else Modifier),
+            modifier = Modifier.fillMaxSize(),
             horizontalAlignment = if (centerText) Alignment.CenterHorizontally else Alignment.Start,
             verticalArrangement = if (centerText) Arrangement.Center else Arrangement.Top,
         ) {
             Text(
                 text = title,
-                color = style.titleColor,
+                color = titleColor,
                 fontFamily = LinenUiFont,
                 fontSize = policy.titleFontSizeSp.sp,
                 lineHeight = policy.titleLineHeightSp.sp,
@@ -218,7 +315,7 @@ fun CourseGridCard(
                 Spacer(Modifier.height(3.dp))
                 Text(
                     text = compactRoom,
-                    color = style.subtitleColor,
+                    color = subtitleColor,
                     fontFamily = LinenUiFont,
                     fontSize = policy.roomFontSizeSp.sp,
                     lineHeight = policy.roomLineHeightSp.sp,
@@ -236,7 +333,7 @@ fun CourseGridCard(
                 Spacer(Modifier.height(2.dp))
                 Text(
                     text = formattedTeacher,
-                    color = style.titleColor.copy(alpha = 0.55f),
+                    color = teacherColor,
                     fontFamily = LinenUiFont,
                     fontSize = policy.teacherFontSizeSp.sp,
                     lineHeight = policy.teacherLineHeightSp.sp,
@@ -250,7 +347,7 @@ fun CourseGridCard(
                 Spacer(Modifier.height(2.dp))
                 Text(
                     text = cleanNote,
-                    color = style.subtitleColor.copy(alpha = 0.78f),
+                    color = noteColor,
                     fontFamily = LinenUiFont,
                     fontSize = policy.noteFontSizeSp.sp,
                     lineHeight = policy.noteLineHeightSp.sp,
@@ -264,7 +361,7 @@ fun CourseGridCard(
                 Spacer(Modifier.height(2.dp))
                 Text(
                     text = "非本周",
-                    color = style.subtitleColor,
+                    color = subtitleColor,
                     fontFamily = LinenUiFont,
                     fontSize = 9.sp,
                     lineHeight = 11.sp,
@@ -289,15 +386,7 @@ fun CourseGridCard(
                 Text(
                     text = "+$conflictBadgeCount",
                     color = colors.onCobalt,
-                    fontFamily = DisplayFontFamily,
-                    fontSize = 9.sp,
-                    fontWeight = FontWeight.Bold,
-                    lineHeight = 11.sp,
-                    style = LinenCobaltTypography.monoSmall.copy(
-                        fontSize = 9.sp,
-                        lineHeight = 11.sp,
-                        fontWeight = FontWeight.Bold,
-                    ),
+                    style = ConflictBadgeTextStyle,
                     maxLines = 1,
                 )
             }
