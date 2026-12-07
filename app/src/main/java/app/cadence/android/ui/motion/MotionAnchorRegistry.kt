@@ -41,14 +41,24 @@ data class MotionAnchorSnapshot(
 class MotionAnchorRegistry {
     private val anchors = HashMap<String, MotionAnchorSnapshot>()
 
-    /** 单一隐藏态数据源提供器：由 [ContainerTransformController] 绑定并在绘制阶段实时读取 */
+    /** 单一隐藏态数据源提供器：由根级容器控制器绑定并在绘制阶段实时读取 */
     internal var hiddenKeyProvider: () -> String? by mutableStateOf({ null })
+
+    /** 坐标冻结门控：母页处于景深缩放（`progress > 0f`）期间冻结边界更新，防止 0.95x 偏移坐标污染静止槽位 */
+    internal var freezeUpdatesProvider: () -> Boolean by mutableStateOf({ false })
 
     fun bindHiddenKeyProvider(provider: () -> String?) {
         hiddenKeyProvider = provider
     }
 
+    fun bindFreezeUpdatesProvider(provider: () -> Boolean) {
+        freezeUpdatesProvider = provider
+    }
+
     fun isHidden(key: String): Boolean = hiddenKeyProvider() == key
+
+    val isUpdatesFrozen: Boolean
+        get() = freezeUpdatesProvider()
 
     fun registerOrUpdate(
         key: String,
@@ -58,9 +68,16 @@ class MotionAnchorRegistry {
         accentColor: Color,
         graphicsLayer: GraphicsLayer?,
     ) {
+        val existing = anchors[key]
+        // 过渡期（母页处于景深缩放）仅保留静止期已采集的精准 boundsInRoot，绝不写入缩偏后的坐标
+        val effectiveBounds = if (isUpdatesFrozen && existing != null && existing.boundsInRoot.width > 1f) {
+            existing.boundsInRoot
+        } else {
+            boundsInRoot
+        }
         anchors[key] = MotionAnchorSnapshot(
             key = key,
-            boundsInRoot = boundsInRoot,
+            boundsInRoot = effectiveBounds,
             cornerRadiusDp = cornerRadiusDp,
             surfaceColor = surfaceColor,
             accentColor = accentColor,
@@ -122,7 +139,7 @@ fun Modifier.motionAnchor(
 
     this
         .onGloballyPositioned { coords ->
-            if (coords.isAttached) {
+            if (coords.isAttached && !registry.isUpdatesFrozen) {
                 val bounds = coords.boundsInRoot()
                 lastBounds = bounds
                 registry.registerOrUpdate(
@@ -148,7 +165,7 @@ fun Modifier.motionAnchor(
             } else if (!isHidden) {
                 drawContent()
             }
-            if (lastBounds.width > 1f && lastBounds.height > 1f) {
+            if (!registry.isUpdatesFrozen && lastBounds.width > 1f && lastBounds.height > 1f) {
                 registry.registerOrUpdate(
                     key = key,
                     boundsInRoot = lastBounds,

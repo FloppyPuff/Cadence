@@ -1013,6 +1013,8 @@ private fun AppearanceLivePreviewCard(
                                         primary.isCurrentWeek || group.allItems.map { it.course.id }.distinct().size > 1
                                     )
 
+                                    // 预览卡片比主课表窄约 40dp，按微缩比例轻调字号使居中完整房号与主课表观感一致，避免 3A2... 截断
+                                    val previewFontSizeSp = (fontSizeSp * 0.86f).roundToInt().coerceAtLeast(9)
                                     CourseGridCard(
                                         title = primary.course.name,
                                         room = primary.node.room,
@@ -1022,7 +1024,7 @@ private fun AppearanceLivePreviewCard(
                                         isCurrentWeek = primary.isCurrentWeek,
                                         cardCornerRadius = cornerDp,
                                         cardAlpha = cardAlpha,
-                                        fontSizeSp = fontSizeSp,
+                                        fontSizeSp = previewFontSizeSp,
                                         showTeacher = showTeacher,
                                         cardHeightDp = blockHeight,
                                         showLocation = showLocation,

@@ -115,7 +115,7 @@ import app.cadence.android.ui.motion.rememberContainerTransformController
 import app.cadence.android.ui.reminder.ReminderSettingsScreen
 import app.cadence.android.ui.reminder.openAppNotificationSettings
 import app.cadence.android.ui.reminder.openPromotedNotificationSettings
-import app.cadence.android.ui.schedule.CourseDetailBottomSheet
+import app.cadence.android.ui.schedule.CourseDetailScreen
 import app.cadence.android.ui.schedule.TodayScheduleScreen
 import app.cadence.android.ui.schedule.WeekScheduleScreen
 import app.cadence.android.ui.swap.SwapScreen
@@ -157,6 +157,11 @@ private enum class SubScreen {
     IMPORT_EXPORT,
     REMINDER,
     WIDGET_HUB,
+}
+
+private sealed interface PrimaryOverlayRoute {
+    data class SettingsSub(val screen: SubScreen) : PrimaryOverlayRoute
+    data class CourseDetail(val initialGroup: CourseConflictGroup, val sourceTag: String) : PrimaryOverlayRoute
 }
 
 @Composable
@@ -243,15 +248,33 @@ fun CadenceRoot(
     }
 
     val anchorRegistry = remember { MotionAnchorRegistry() }
-    val subScreenController = rememberContainerTransformController<SubScreen>(anchorRegistry)
+    val primaryController = rememberContainerTransformController<PrimaryOverlayRoute>(
+        anchorRegistry = anchorRegistry,
+        bindToRegistry = false,
+    )
+    val editorController = rememberContainerTransformController<CourseEditorTarget>(
+        anchorRegistry = anchorRegistry,
+        bindToRegistry = false,
+    )
+    // 双层栈统一单源锚点绑定：顶层编辑页优先，否则由课程详情/设置二级页派生；任一浮层活跃期间冻结母页坐标刷新
+    DisposableEffect(anchorRegistry, primaryController, editorController) {
+        anchorRegistry.bindHiddenKeyProvider {
+            editorController.hiddenAnchorKey ?: primaryController.hiddenAnchorKey
+        }
+        anchorRegistry.bindFreezeUpdatesProvider {
+            primaryController.isVisible || editorController.isVisible
+        }
+        onDispose {
+            anchorRegistry.bindHiddenKeyProvider { null }
+            anchorRegistry.bindFreezeUpdatesProvider { false }
+        }
+    }
     var showQuickScheduleSheet by remember { mutableStateOf(false) }
     var activeToast by remember { mutableStateOf<LinenToastMessage?>(null) }
     var nextToastId by remember { mutableLongStateOf(1L) }
     var confettiTrigger by remember { mutableIntStateOf(0) }
 
-    var activeDetailGroup by remember { mutableStateOf<CourseConflictGroup?>(null) }
     var pendingDeleteItem by remember { mutableStateOf<DayCourseItem?>(null) }
-    var editorTarget by remember { mutableStateOf<CourseEditorTarget?>(null) }
     var showNotificationGuide by remember { mutableStateOf(false) }
     var guideNotifGranted by remember { mutableStateOf(ReminderScheduler.hasNotificationPermission(context)) }
     var guidePromotedGranted by remember { mutableStateOf(ReminderScheduler.canPostPromotedNotifications(context)) }
@@ -368,8 +391,8 @@ fun CadenceRoot(
 
         lastProgrammaticTarget = TAB_SCHEDULE
         tabPagerState.scrollToPage(TAB_SCHEDULE)
-        subScreenController.dismissImmediate()
-        editorTarget = null
+        editorController.dismissImmediate()
+        primaryController.dismissImmediate()
 
         val targetCourseId = req.courseId
         if (targetCourseId != null) {
@@ -383,17 +406,23 @@ fun CadenceRoot(
                     node = foundNode,
                     isCurrentWeek = weekNum in foundNode.weeks,
                 )
-                activeDetailGroup = CourseConflictGroup(
+                val deepGroup = CourseConflictGroup(
                     primary = item,
                     allItems = listOf(item),
                     spanStartNode = item.startNode,
                     spanEndNode = item.endNode,
                 )
+                // 小组件 / 流体云 DeepLink 直达无源锚点，自动降级为居中柔和放大展开
+                primaryController.open(
+                    payload = PrimaryOverlayRoute.CourseDetail(deepGroup, sourceTag = "deeplink"),
+                    anchorKey = null,
+                    fallbackCornerDp = 16f,
+                )
             }
         }
         onDeepLinkConsumed()
     }
-    val hasFullOverlay = editorTarget != null || subScreenController.isVisible
+    val hasFullOverlay = editorController.isVisible || primaryController.isVisible
     // 「今日」页内置跟手翻日 HorizontalPager，因此仅在「设置」页允许外层向右滑入「课表」，彻底避免手势抢夺
     val canSwipeToSchedule by remember(hasFullOverlay) {
         derivedStateOf { !hasFullOverlay && tabPagerState.settledPage == TAB_SETTINGS }
@@ -414,32 +443,64 @@ fun CadenceRoot(
 
     val stableJumpToScheduleTab = remember { { navigateToTab(TAB_SCHEDULE) } }
     val stableJumpToTodayTab = remember { { navigateToTab(TAB_TODAY) } }
-    val stableAddCourseFromToday = remember {
+    val stableAddCourseFromToday = remember(editorController) {
         { day: Int?, node: Int? ->
-            editorTarget = CourseEditorTarget(
-                prefillDayOfWeek = day,
-                prefillStartNode = node,
+            editorController.open(
+                payload = CourseEditorTarget(
+                    prefillDayOfWeek = day,
+                    prefillStartNode = node,
+                ),
+                anchorKey = if (node == 1) SharedMotionKeys.createAction("today_empty_add") else null,
+                fallbackCornerDp = 22f,
             )
         }
     }
-    val stableAddCourseFromWeek = remember {
+    val stableAddCourseFromWeek = remember(editorController) {
         { day: Int?, node: Int?, step: Int? ->
-            editorTarget = CourseEditorTarget(
-                prefillDayOfWeek = day,
-                prefillStartNode = node,
-                prefillStep = step,
+            val anchor = if (day == null && node == null) {
+                SharedMotionKeys.createAction("week_topbar_add")
+            } else {
+                null
+            }
+            editorController.open(
+                payload = CourseEditorTarget(
+                    prefillDayOfWeek = day,
+                    prefillStartNode = node,
+                    prefillStep = step,
+                ),
+                anchorKey = anchor,
+                fallbackCornerDp = 20f,
             )
         }
     }
-    val stableOpenCourseDetail = remember { { group: CourseConflictGroup -> activeDetailGroup = group } }
-    val stableOpenScheduleSheet = remember { { showQuickScheduleSheet = true } }
-    val stableIsSettingsActive = remember(tabPagerState, subScreenController) {
-        { !subScreenController.isVisible && editorTarget == null && tabPagerState.settledPage == TAB_SETTINGS }
+    val stableOpenCourseDetailFromToday = remember(primaryController) {
+        { group: CourseConflictGroup, sourceTag: String ->
+            val p = group.primary
+            primaryController.open(
+                payload = PrimaryOverlayRoute.CourseDetail(group, sourceTag = sourceTag),
+                anchorKey = SharedMotionKeys.courseCard(sourceTag, p.course.id, p.node.dayOfWeek, p.startNode),
+                fallbackCornerDp = 16f,
+            )
+        }
     }
-    val openSubScreenFromSettings = remember(subScreenController) {
+    val stableOpenCourseDetailFromWeek = remember(primaryController) {
+        { group: CourseConflictGroup, sourceTag: String ->
+            val p = group.primary
+            primaryController.open(
+                payload = PrimaryOverlayRoute.CourseDetail(group, sourceTag = sourceTag),
+                anchorKey = SharedMotionKeys.courseCard(sourceTag, p.course.id, p.node.dayOfWeek, p.startNode),
+                fallbackCornerDp = 12f,
+            )
+        }
+    }
+    val stableOpenScheduleSheet = remember { { showQuickScheduleSheet = true } }
+    val stableIsSettingsActive = remember(tabPagerState, primaryController, editorController) {
+        { !primaryController.isVisible && !editorController.isVisible && tabPagerState.settledPage == TAB_SETTINGS }
+    }
+    val openSubScreenFromSettings = remember(primaryController) {
         { target: SubScreen, routeKey: String ->
-            subScreenController.open(
-                payload = target,
+            primaryController.open(
+                payload = PrimaryOverlayRoute.SettingsSub(target),
                 anchorKey = SharedMotionKeys.settingItem(routeKey),
                 fallbackCornerDp = 16f,
             )
@@ -473,18 +534,24 @@ fun CadenceRoot(
                 .fillMaxSize()
                 .background(colors.paper),
         ) {
-            // 底层主空间画布：将 3-Tab 内容与底部悬浮横向展开 Tab 栏统一置于同一景深层，
-            // 打开二级页或侧滑返回时，底栏随母页同步微缩、实时高斯模糊与轻度压暗，杜绝闪隐或穿模。
+            // Z=0 底层主空间画布：3-Tab 内容与底部悬浮横向展开 Tab 栏统一置于同一景深层，
+            // 打开任意二级页、课程详情或课程编辑页时，底栏随母页同步微缩、实时高斯模糊与轻度压暗。
             Box(
                 modifier = Modifier
                     .fillMaxSize()
                     .depthBackgroundTransition(
-                        depthProgressProvider = { subScreenController.effectiveDepthProgress },
+                        depthProgressProvider = {
+                            maxOf(
+                                primaryController.effectiveDepthProgress,
+                                editorController.effectiveDepthProgress,
+                            )
+                        },
                         isDark = colors.isDark,
                         reducedMotion = reducedMotion,
                     )
                     .blockUnderlyingTouches {
-                        subScreenController.shouldBlockUnderlyingTouches || editorTarget != null
+                        primaryController.shouldBlockUnderlyingTouches ||
+                            editorController.shouldBlockUnderlyingTouches
                     },
             ) {
                 // 3 个主 Tab 全量常驻（beyondViewportPageCount = 2），切「设置」或回「今日」零建树、零销毁嵌套 Pager
@@ -505,7 +572,7 @@ fun CadenceRoot(
                                 getDayCourses = getDayCourses,
                                 onJumpToScheduleTab = stableJumpToScheduleTab,
                                 onAddCourse = stableAddCourseFromToday,
-                                onOpenCourseDetail = stableOpenCourseDetail,
+                                onOpenCourseDetail = stableOpenCourseDetailFromToday,
                             )
 
                             TAB_SCHEDULE -> WeekScheduleScreen(
@@ -517,7 +584,7 @@ fun CadenceRoot(
                                 buildWeekGrid = buildWeekGrid,
                                 onJumpToTodayTab = stableJumpToTodayTab,
                                 onAddCourse = stableAddCourseFromWeek,
-                                onOpenCourseDetail = stableOpenCourseDetail,
+                                onOpenCourseDetail = stableOpenCourseDetailFromWeek,
                                 onSwitchScheduleHint = stableOpenScheduleSheet,
                             )
 
@@ -546,200 +613,213 @@ fun CadenceRoot(
                 )
             }
 
-            // 顶层容器变形浮层：承载 7 个二级设置页（原位共享容器展开 + 2D 预测性返回 + 零重组等宽微缩裁切）
+            // Z=1 第一层容器变形浮层：承载 7 个二级设置页 + 同窗口全屏 CourseDetailScreen；
+            // 当 Z=2 课程编辑页从详情内推入时，本层同步退入景深并让出预测性返回优先级，编辑返回后原锚点完好保留。
             val activeSchedule = uiState.activeSchedule
             ContainerTransformHost(
-                controller = subScreenController,
-                modifier = Modifier.fillMaxSize(),
-            ) { screen, dismissSubScreen ->
-                when (screen) {
-                    SubScreen.NONE -> Unit
-
-                    SubScreen.SCHEDULE_MANAGER -> ScheduleManagerScreen(
-                        schedules = uiState.allSchedules,
-                        activeScheduleId = uiState.activeSchedule?.id,
-                        templates = uiState.allTemplates,
-                        onBack = dismissSubScreen,
-                        onSelectSchedule = { id ->
-                            onSelectSchedule(id)
-                            showToast("已切换当前课表", false)
-                        },
-                        onSaveSchedule = { entity, switchToIt ->
-                            onSaveSchedule(entity, switchToIt) { msg -> showToast(msg, false) }
-                        },
-                        onDeleteSchedule = { entity ->
-                            onDeleteSchedule(entity) { result ->
-                                result.fold(
-                                    onSuccess = { showToast("已删除「${entity.name}」", false) },
-                                    onFailure = { e ->
-                                        haptics.reject()
-                                        showToast(e.message ?: "删除失败", true)
-                                    },
+                controller = primaryController,
+                predictiveBackEnabled = !editorController.isVisible && pendingDeleteItem == null && !showNotificationGuide,
+                modifier = Modifier
+                    .fillMaxSize()
+                    .depthBackgroundTransition(
+                        depthProgressProvider = { editorController.effectiveDepthProgress },
+                        isDark = colors.isDark,
+                        reducedMotion = reducedMotion,
+                    )
+                    .blockUnderlyingTouches { editorController.shouldBlockUnderlyingTouches },
+            ) { route, dismissPrimary ->
+                when (route) {
+                    is PrimaryOverlayRoute.CourseDetail -> CourseDetailScreen(
+                        initialGroup = route.initialGroup,
+                        allCourses = uiState.courses,
+                        timeSlots = sortedTimeSlots,
+                        onBack = dismissPrimary,
+                        onEditCourse = { courseId ->
+                            val found = uiState.courses.firstOrNull { it.course.id == courseId }
+                            if (found != null) {
+                                editorController.open(
+                                    payload = CourseEditorTarget(editingCourse = found),
+                                    anchorKey = null,
+                                    fallbackCornerDp = 20f,
                                 )
                             }
                         },
-                        onValidationError = { msg -> showToast(msg, true) },
+                        onRequestDelete = { item -> pendingDeleteItem = item },
+                        onAnchorInvalidated = { primaryController.invalidateAnchor() },
                     )
 
-                    SubScreen.TIME_TEMPLATES -> TimeTemplateScreen(
-                        templates = uiState.allTemplates,
-                        allSchedules = uiState.allSchedules,
-                        activeSchedule = uiState.activeSchedule,
-                        onBack = dismissSubScreen,
-                        onBindTemplateToActiveSchedule = { templateId ->
-                            onBindTemplateToActiveSchedule(templateId) {
-                                showToast("已绑定到当前课表", false)
-                            }
-                        },
-                        onSaveTemplate = { template, slots ->
-                            onSaveTemplate(template, slots) { msg -> showToast(msg, false) }
-                        },
-                        onDeleteTemplate = { template ->
-                            onDeleteTemplate(template) { result ->
-                                result.fold(
-                                    onSuccess = { showToast("已删除模板「${template.name}」", false) },
-                                    onFailure = { e ->
-                                        haptics.reject()
-                                        showToast(e.message ?: "删除失败", true)
-                                    },
-                                )
-                            }
-                        },
-                        onValidationError = { msg -> showToast(msg, true) },
-                    )
+                    is PrimaryOverlayRoute.SettingsSub -> when (route.screen) {
+                        SubScreen.NONE -> Unit
 
-                    SubScreen.SWAP_MANAGER -> if (activeSchedule != null) {
-                        SwapScreen(
-                            schedule = activeSchedule,
-                            swaps = uiState.swaps,
-                            calculateCurrentWeek = calculateCurrentWeek,
-                            onBack = dismissSubScreen,
-                            onSaveSwap = { swap ->
-                                onSaveSwap(swap) {
-                                    showToast("调休规则已生效", false)
-                                }
+                        SubScreen.SCHEDULE_MANAGER -> ScheduleManagerScreen(
+                            schedules = uiState.allSchedules,
+                            activeScheduleId = uiState.activeSchedule?.id,
+                            templates = uiState.allTemplates,
+                            onBack = dismissPrimary,
+                            onSelectSchedule = { id ->
+                                onSelectSchedule(id)
+                                showToast("已切换当前课表", false)
                             },
-                            onDeleteSwap = { swapId ->
-                                onDeleteSwap(swapId) {
-                                    showToast("已移除调休记录", false)
+                            onSaveSchedule = { entity, switchToIt ->
+                                onSaveSchedule(entity, switchToIt) { msg -> showToast(msg, false) }
+                            },
+                            onDeleteSchedule = { entity ->
+                                onDeleteSchedule(entity) { result ->
+                                    result.fold(
+                                        onSuccess = { showToast("已删除「${entity.name}」", false) },
+                                        onFailure = { e ->
+                                            haptics.reject()
+                                            showToast(e.message ?: "删除失败", true)
+                                        },
+                                    )
                                 }
                             },
                             onValidationError = { msg -> showToast(msg, true) },
                         )
-                    }
 
-                    SubScreen.APPEARANCE -> if (activeSchedule != null) {
-                        AppearanceScreen(
-                            schedule = activeSchedule,
-                            timeSlots = sortedTimeSlots,
-                            courses = uiState.courses,
-                            swaps = uiState.swaps,
-                            currentWeekInfo = uiState.currentWeekInfo,
-                            buildWeekGrid = buildWeekGrid,
-                            themeMode = uiState.preferences.themeMode,
-                            useDynamicColor = uiState.preferences.useDynamicColor,
-                            onBack = dismissSubScreen,
-                            onUpdateSchedule = onUpdateScheduleDirect,
-                            onThemeModeChange = onThemeModeChange,
-                            onDynamicColorChange = onDynamicColorChange,
+                        SubScreen.TIME_TEMPLATES -> TimeTemplateScreen(
+                            templates = uiState.allTemplates,
+                            allSchedules = uiState.allSchedules,
+                            activeSchedule = uiState.activeSchedule,
+                            onBack = dismissPrimary,
+                            onBindTemplateToActiveSchedule = { templateId ->
+                                onBindTemplateToActiveSchedule(templateId) {
+                                    showToast("已绑定到当前课表", false)
+                                }
+                            },
+                            onSaveTemplate = { template, slots ->
+                                onSaveTemplate(template, slots) { msg -> showToast(msg, false) }
+                            },
+                            onDeleteTemplate = { template ->
+                                onDeleteTemplate(template) { result ->
+                                    result.fold(
+                                        onSuccess = { showToast("已删除模板「${template.name}」", false) },
+                                        onFailure = { e ->
+                                            haptics.reject()
+                                            showToast(e.message ?: "删除失败", true)
+                                        },
+                                    )
+                                }
+                            },
+                            onValidationError = { msg -> showToast(msg, true) },
+                        )
+
+                        SubScreen.SWAP_MANAGER -> if (activeSchedule != null) {
+                            SwapScreen(
+                                schedule = activeSchedule,
+                                swaps = uiState.swaps,
+                                calculateCurrentWeek = calculateCurrentWeek,
+                                onBack = dismissPrimary,
+                                onSaveSwap = { swap ->
+                                    onSaveSwap(swap) {
+                                        showToast("调休规则已生效", false)
+                                    }
+                                },
+                                onDeleteSwap = { swapId ->
+                                    onDeleteSwap(swapId) {
+                                        showToast("已移除调休记录", false)
+                                    }
+                                },
+                                onValidationError = { msg -> showToast(msg, true) },
+                            )
+                        }
+
+                        SubScreen.APPEARANCE -> if (activeSchedule != null) {
+                            AppearanceScreen(
+                                schedule = activeSchedule,
+                                timeSlots = sortedTimeSlots,
+                                courses = uiState.courses,
+                                swaps = uiState.swaps,
+                                currentWeekInfo = uiState.currentWeekInfo,
+                                buildWeekGrid = buildWeekGrid,
+                                themeMode = uiState.preferences.themeMode,
+                                useDynamicColor = uiState.preferences.useDynamicColor,
+                                onBack = dismissPrimary,
+                                onUpdateSchedule = onUpdateScheduleDirect,
+                                onThemeModeChange = onThemeModeChange,
+                                onDynamicColorChange = onDynamicColorChange,
+                                onToast = showToast,
+                            )
+                        }
+
+                        SubScreen.IMPORT_EXPORT -> ImportExportScreen(
+                            activeSchedule = uiState.activeSchedule,
+                            coursesCount = uiState.courses.size,
+                            onBack = dismissPrimary,
+                            onParsePdfUri = onParsePdfUri,
+                            onImportParsedCourses = onImportParsedCourses,
+                            onBuildJsonBackup = onBuildJsonBackup,
+                            onRestoreJsonBackup = onRestoreJsonBackup,
+                            onBuildIcsContent = onBuildIcsContent,
+                            onCelebrateSuccess = { msg ->
+                                confettiTrigger++
+                                navigateToTab(TAB_SCHEDULE, animate = false)
+                                showToast(msg, false)
+                            },
+                            onToast = showToast,
+                        )
+
+                        SubScreen.REMINDER -> if (activeSchedule != null) {
+                            ReminderSettingsScreen(
+                                schedule = activeSchedule,
+                                onBack = dismissPrimary,
+                                onUpdateSchedule = onUpdateScheduleDirect,
+                                onToast = showToast,
+                            )
+                        }
+
+                        SubScreen.WIDGET_HUB -> WidgetHubScreen(
+                            onBack = dismissPrimary,
                             onToast = showToast,
                         )
                     }
+                }
+            }
 
-                    SubScreen.IMPORT_EXPORT -> ImportExportScreen(
-                        activeSchedule = uiState.activeSchedule,
-                        coursesCount = uiState.courses.size,
-                        onBack = dismissSubScreen,
-                        onParsePdfUri = onParsePdfUri,
-                        onImportParsedCourses = onImportParsedCourses,
-                        onBuildJsonBackup = onBuildJsonBackup,
-                        onRestoreJsonBackup = onRestoreJsonBackup,
-                        onBuildIcsContent = onBuildIcsContent,
-                        onCelebrateSuccess = { msg ->
-                            confettiTrigger++
-                            navigateToTab(TAB_SCHEDULE, animate = false)
-                            showToast(msg, false)
+            // Z=2 第二层容器变形浮层：承载全屏课程新建 / 编辑页（支持从顶栏 `+` 原位展开或从详情页双层叠加推入）
+            ContainerTransformHost(
+                controller = editorController,
+                predictiveBackEnabled = pendingDeleteItem == null && !showNotificationGuide,
+                modifier = Modifier.fillMaxSize(),
+            ) { currentTarget, dismissEditor ->
+                if (activeSchedule != null) {
+                    CourseEditorScreen(
+                        schedule = activeSchedule,
+                        timeSlots = sortedTimeSlots,
+                        existingCourseCount = uiState.courses.size,
+                        target = currentTarget,
+                        onBack = dismissEditor,
+                        onValidationError = { msg -> showToast(msg, true) },
+                        onSaveCourse = { courseEntity, nodeEntities ->
+                            val isUpdate = courseEntity.id != 0L
+                            onSaveCourse(courseEntity, nodeEntities) {
+                                dismissEditor()
+                                showToast(if (isUpdate) "课程已更新" else "已添加课程「${courseEntity.name}」", false)
+                            }
                         },
-                        onToast = showToast,
-                    )
-
-                    SubScreen.REMINDER -> if (activeSchedule != null) {
-                        ReminderSettingsScreen(
-                            schedule = activeSchedule,
-                            onBack = dismissSubScreen,
-                            onUpdateSchedule = onUpdateScheduleDirect,
-                            onToast = showToast,
-                        )
-                    }
-
-                    SubScreen.WIDGET_HUB -> WidgetHubScreen(
-                        onBack = dismissSubScreen,
-                        onToast = showToast,
                     )
                 }
             }
 
-        // 全屏课程新建 / 编辑页
-        AnimatedVisibility(
-            visible = editorTarget != null && activeSchedule != null,
-            enter = overlayEnter,
-            exit = overlayExit,
-        ) {
-            val currentTarget = editorTarget
-            if (currentTarget != null && activeSchedule != null) {
-                CourseEditorScreen(
-                    schedule = activeSchedule,
-                    timeSlots = sortedTimeSlots,
-                    existingCourseCount = uiState.courses.size,
-                    target = currentTarget,
-                    onBack = { editorTarget = null },
-                    onValidationError = { msg -> showToast(msg, true) },
-                    onSaveCourse = { courseEntity, nodeEntities ->
-                        val isUpdate = courseEntity.id != 0L
-                        onSaveCourse(courseEntity, nodeEntities) {
-                            editorTarget = null
-                            showToast(if (isUpdate) "课程已更新" else "已添加课程「${courseEntity.name}」", false)
-                        }
+            // 课表顶栏快捷切换课表抽屉
+            if (showQuickScheduleSheet) {
+                QuickScheduleSwitchSheet(
+                    schedules = uiState.allSchedules,
+                    activeScheduleId = uiState.activeSchedule?.id,
+                    onSelectSchedule = { id ->
+                        onSelectSchedule(id)
+                        showToast("已切换当前课表", false)
                     },
+                    onOpenFullManager = {
+                        primaryController.open(
+                            payload = PrimaryOverlayRoute.SettingsSub(SubScreen.SCHEDULE_MANAGER),
+                            anchorKey = null,
+                            fallbackCornerDp = 16f,
+                        )
+                    },
+                    onDismiss = { showQuickScheduleSheet = false },
                 )
             }
-        }
-
-        // 课表顶栏快捷切换课表抽屉
-        if (showQuickScheduleSheet) {
-            QuickScheduleSwitchSheet(
-                schedules = uiState.allSchedules,
-                activeScheduleId = uiState.activeSchedule?.id,
-                onSelectSchedule = { id ->
-                    onSelectSchedule(id)
-                    showToast("已切换当前课表", false)
-                },
-                onOpenFullManager = {
-                    subScreenController.open(
-                        payload = SubScreen.SCHEDULE_MANAGER,
-                        anchorKey = null,
-                        fallbackCornerDp = 16f,
-                    )
-                },
-                onDismiss = { showQuickScheduleSheet = false },
-            )
-        }
-
-        // 课程详情抽屉
-        activeDetailGroup?.let { group ->
-            CourseDetailBottomSheet(
-                group = group,
-                timeSlots = sortedTimeSlots,
-                onEditCourse = { courseId ->
-                    val found = uiState.courses.firstOrNull { it.course.id == courseId }
-                    if (found != null) {
-                        editorTarget = CourseEditorTarget(editingCourse = found)
-                    }
-                },
-                onRequestDelete = { item -> pendingDeleteItem = item },
-                onDismiss = { activeDetailGroup = null },
-            )
-        }
 
         // 删除课程确认模态对话框
         val targetDelete = pendingDeleteItem
@@ -768,7 +848,9 @@ fun CadenceRoot(
                         val item = targetDelete ?: return@LinenSecondaryButton
                         haptics.confirm()
                         pendingDeleteItem = null
+                        primaryController.invalidateAnchor()
                         onDeleteWholeCourse(item.course.id) {
+                            primaryController.dismiss()
                             showToast("已删除「${item.course.name}」", false)
                         }
                     },
@@ -793,7 +875,9 @@ fun CadenceRoot(
                             onClick = {
                                 haptics.confirm()
                                 pendingDeleteItem = null
+                                primaryController.invalidateAnchor()
                                 onDeleteCourseNode(targetDelete.course.id, targetDelete.node.id) {
+                                    primaryController.dismiss()
                                     showToast("已删除该上课时段", false)
                                 }
                             },

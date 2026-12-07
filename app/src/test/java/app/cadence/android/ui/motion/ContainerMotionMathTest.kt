@@ -27,7 +27,7 @@ class ContainerMotionMathTest {
     }
 
     @Test
-    fun `asymmetric crossfade fades source out quickly and eliminates closing double-text overlap`() {
+    fun `asymmetric crossfade avoids blank white gap while closing and keeps surface opaque`() {
         // Opening: source 0% -> 24% (1 -> 0), target 18% -> 72% (0 -> 1)
         assertEquals(1f, ContainerMotionTokens.computeSourceContentAlpha(0f, isClosing = false), 0.001f)
         assertTrue(ContainerMotionTokens.computeSourceContentAlpha(0.12f, isClosing = false) in 0.45f..0.55f)
@@ -37,17 +37,34 @@ class ContainerMotionMathTest {
         assertTrue(ContainerMotionTokens.computeTargetContentAlpha(0.45f, isClosing = false) in 0.45f..0.55f)
         assertEquals(1f, ContainerMotionTokens.computeTargetContentAlpha(0.72f, isClosing = false), 0.001f)
 
-        // Closing: target fully gone by 32%, source only begins emerging below 28% -> ZERO double-text overlap!
-        assertEquals(0f, ContainerMotionTokens.computeTargetContentAlpha(0.32f, isClosing = true), 0.001f)
-        assertEquals(0f, ContainerMotionTokens.computeSourceContentAlpha(0.28f, isClosing = true), 0.001f)
-        assertEquals(1f, ContainerMotionTokens.computeSourceContentAlpha(0.08f, isClosing = true), 0.001f)
+        // Closing: target stays legible down past 0.22f (0.52 -> 0.18), source emerges 0.45 -> 0.15 -> ZERO blank white gap!
+        assertTrue(ContainerMotionTokens.computeTargetContentAlpha(0.25f, isClosing = true) > 0.15f)
+        assertEquals(0f, ContainerMotionTokens.computeTargetContentAlpha(0.18f, isClosing = true), 0.001f)
+        assertEquals(0f, ContainerMotionTokens.computeSourceContentAlpha(0.45f, isClosing = true), 0.001f)
+        assertEquals(1f, ContainerMotionTokens.computeSourceContentAlpha(0.15f, isClosing = true), 0.001f)
+        for (step in 15..52) {
+            val p = step / 100f
+            val combined = ContainerMotionTokens.computeTargetContentAlpha(p, isClosing = true) +
+                ContainerMotionTokens.computeSourceContentAlpha(p, isClosing = true)
+            assertTrue("No mid-flight blank white gap at p=$p (combined=$combined)", combined >= 0.75f)
+        }
 
-        // Opaque container surface strictly stays 1f throughout >= 0.08f when anchor is valid
+        // Opaque container surface stays strictly 1f down to 0.02f when anchor is valid
         assertEquals(1f, ContainerMotionTokens.computeContainerSurfaceAlpha(0.50f, hasValidAnchor = true), 0.001f)
-        assertEquals(1f, ContainerMotionTokens.computeContainerSurfaceAlpha(0.15f, hasValidAnchor = true), 0.001f)
-        assertEquals(1f, ContainerMotionTokens.computeContainerSurfaceAlpha(0.08f, hasValidAnchor = true), 0.001f)
-        assertEquals(0.5f, ContainerMotionTokens.computeContainerSurfaceAlpha(0.04f, hasValidAnchor = true), 0.001f)
+        assertEquals(1f, ContainerMotionTokens.computeContainerSurfaceAlpha(0.10f, hasValidAnchor = true), 0.001f)
+        assertEquals(1f, ContainerMotionTokens.computeContainerSurfaceAlpha(0.02f, hasValidAnchor = true), 0.001f)
+        assertEquals(0.5f, ContainerMotionTokens.computeContainerSurfaceAlpha(0.01f, hasValidAnchor = true), 0.001f)
         assertEquals(0f, ContainerMotionTokens.computeContainerSurfaceAlpha(0f, hasValidAnchor = true), 0.001f)
+    }
+
+    @Test
+    fun `equal-width FillWidth scaling computes accurate ratio for narrow 7-column course cards`() {
+        // 7-column narrow card ~144px wide on 1080px screen
+        val narrowRatio = ContainerMotionTokens.computeEqualWidthScale(containerWidthPx = 144f, rootWidthPx = 1080f)
+        assertEquals(144f / 1080f, narrowRatio, 0.0005f)
+        assertEquals(1f, ContainerMotionTokens.computeEqualWidthScale(1080f, 1080f), 0.0001f)
+        assertEquals(0.01f, ContainerMotionTokens.computeEqualWidthScale(0f, 1080f), 0.0001f)
+        assertEquals(1f, ContainerMotionTokens.computeEqualWidthScale(144f, 0f), 0.0001f)
     }
 
     @Test
@@ -167,5 +184,40 @@ class ContainerMotionMathTest {
         activeKey = SharedMotionKeys.settingItem("time_templates")
         assertTrue(!registry.isHidden(SharedMotionKeys.settingItem("schedule_manager")))
         assertTrue(registry.isHidden(SharedMotionKeys.settingItem("time_templates")))
+    }
+
+    @Test
+    fun `MotionAnchorRegistry freezes bounds during depth scale and honors dual-layer priority`() {
+        val registry = MotionAnchorRegistry()
+        val viewport = Size(1080f, 2400f)
+        val courseKey = SharedMotionKeys.courseCard("week_13", courseId = 7L, dayOfWeek = 1, startSection = 1)
+        val addKey = SharedMotionKeys.createAction("week_topbar_add")
+        val stationaryRect = Rect(120f, 300f, 260f, 520f)
+        val scaledDepthRect = Rect(145f, 340f, 278f, 549f)
+
+        // Register stationary resting bounds
+        registry.registerOrUpdate(courseKey, stationaryRect, 12f, Color.White, Color.Blue, null)
+        assertEquals(stationaryRect, registry.resolveValidBounds(courseKey, viewport))
+
+        // Freeze updates during 0.95x depth scale -> shifted bounds must NOT overwrite resting slot
+        var frozen = true
+        registry.bindFreezeUpdatesProvider { frozen }
+        registry.registerOrUpdate(courseKey, scaledDepthRect, 12f, Color.White, Color.Blue, null)
+        assertEquals(stationaryRect, registry.resolveValidBounds(courseKey, viewport))
+
+        // Dual-layer hidden priority: Z=2 editor takes precedence, restoring Z=1 detail anchor upon editor dismiss
+        var primaryHidden: String? = courseKey
+        var editorHidden: String? = addKey
+        registry.bindHiddenKeyProvider { editorHidden ?: primaryHidden }
+        assertTrue(registry.isHidden(addKey))
+        assertTrue(!registry.isHidden(courseKey))
+
+        editorHidden = null
+        assertTrue(registry.isHidden(courseKey))
+
+        // Deleting course while frozen still unregisters anchor so closing degrades safely
+        registry.unregister(courseKey)
+        assertNull(registry.resolveValidBounds(courseKey, viewport))
+        frozen = false
     }
 }

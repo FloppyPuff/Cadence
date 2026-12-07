@@ -1,6 +1,7 @@
 package app.cadence.android.ui.editor
 
 import androidx.activity.compose.BackHandler
+import app.cadence.android.ui.motion.LocalContainerHandlesBack
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -106,7 +107,9 @@ fun CourseEditorScreen(
     onValidationError: (String) -> Unit,
     onSaveCourse: (CourseEntity, List<CourseTimeNodeEntity>) -> Unit,
 ) {
-    BackHandler(onBack = onBack)
+    if (!LocalContainerHandlesBack.current) {
+        BackHandler(onBack = onBack)
+    }
 
     val colors = LocalLinenColors.current
     val haptics = LocalLinenHaptics.current

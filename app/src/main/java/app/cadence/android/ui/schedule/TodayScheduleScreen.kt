@@ -97,6 +97,8 @@ import app.cadence.android.ui.components.LinenStatusBadge
 import app.cadence.android.ui.components.linenEdgeArrivalHaptics
 import app.cadence.android.ui.components.linenPressScale
 import app.cadence.android.ui.haptics.LocalLinenHaptics
+import app.cadence.android.ui.motion.SharedMotionKeys
+import app.cadence.android.ui.motion.motionAnchor
 import app.cadence.android.ui.theme.DisplayFontFamily
 import app.cadence.android.ui.theme.LinenCobaltRadius
 import app.cadence.android.ui.theme.LinenCobaltSpacing
@@ -162,7 +164,7 @@ fun TodayScheduleScreen(
     getDayCourses: GetDayCoursesUseCase,
     onJumpToScheduleTab: () -> Unit,
     onAddCourse: (prefillDayOfWeek: Int?, prefillStartNode: Int?) -> Unit,
-    onOpenCourseDetail: (CourseConflictGroup) -> Unit,
+    onOpenCourseDetail: (CourseConflictGroup, sourceTag: String) -> Unit,
 ) {
     val colors = LocalLinenColors.current
     val haptics = LocalLinenHaptics.current
@@ -646,7 +648,7 @@ private fun DaySchedulePageContent(
     slotMap: Map<Int, TimeSlotEntity>,
     nowTime: LocalTime,
     onAddCourse: (prefillDayOfWeek: Int?, prefillStartNode: Int?) -> Unit,
-    onOpenCourseDetail: (CourseConflictGroup) -> Unit,
+    onOpenCourseDetail: (CourseConflictGroup, sourceTag: String) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val colors = LocalLinenColors.current
@@ -763,12 +765,25 @@ private fun DaySchedulePageContent(
                                 style = LinenCobaltTypography.rowSub,
                             )
                             Spacer(Modifier.height(16.dp))
-                            LinenPrimaryButton(
-                                text = "添加课程",
-                                leadingIcon = CadenceLineIcons.PlusBold,
-                                style = LinenPrimaryButtonStyle.PILL,
-                                onClick = { onAddCourse(pageDate.dayOfWeek.value, 1) },
-                            )
+                            Box(
+                                modifier = if (isToday) {
+                                    Modifier.motionAnchor(
+                                        key = SharedMotionKeys.createAction("today_empty_add"),
+                                        cornerRadiusDp = 22f,
+                                        surfaceColor = colors.primaryGradientTop,
+                                        accentColor = colors.cobaltFill,
+                                    )
+                                } else {
+                                    Modifier
+                                },
+                            ) {
+                                LinenPrimaryButton(
+                                    text = "添加课程",
+                                    leadingIcon = CadenceLineIcons.PlusBold,
+                                    style = LinenPrimaryButtonStyle.PILL,
+                                    onClick = { onAddCourse(pageDate.dayOfWeek.value, 1) },
+                                )
+                            }
                         }
                     }
                 }
@@ -804,6 +819,7 @@ private fun DaySchedulePageContent(
                     )
 
                     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        val todaySourceTag = "today_$pageDate"
                         var highlightedNext = false
                         sortedCourses.forEach { item ->
                             val startClock = slotMap[item.startNode]?.startTime
@@ -823,6 +839,12 @@ private fun DaySchedulePageContent(
 
                             DayTimelineCard(
                                 item = item,
+                                anchorKey = SharedMotionKeys.courseCard(
+                                    source = todaySourceTag,
+                                    courseId = item.course.id,
+                                    dayOfWeek = item.node.dayOfWeek,
+                                    startSection = item.startNode,
+                                ),
                                 startClock = startClock,
                                 endClock = endClock,
                                 liveStatus = status,
@@ -835,6 +857,7 @@ private fun DaySchedulePageContent(
                                             spanStartNode = item.startNode,
                                             spanEndNode = item.endNode,
                                         ),
+                                        todaySourceTag,
                                     )
                                 },
                             )
@@ -880,6 +903,7 @@ private fun computeLiveCourseStatus(
 @Composable
 private fun DayTimelineCard(
     item: DayCourseItem,
+    anchorKey: String,
     startClock: String?,
     endClock: String?,
     liveStatus: LiveCourseStatus,
@@ -887,7 +911,9 @@ private fun DayTimelineCard(
 ) {
     val colors = LocalLinenColors.current
     val interaction = remember { MutableInteractionSource() }
-    val cardStyle = LinenCoursePalette.resolveCardStyle(item.course.colorHex, colors.isDark)
+    val cardStyle = remember(item.course.colorHex, colors.isDark) {
+        LinenCoursePalette.resolveCardStyle(item.course.colorHex, colors.isDark)
+    }
     val isFinished = liveStatus is LiveCourseStatus.Finished
     val nodeText = if (item.startNode == item.endNode) {
         "第${item.startNode}节"
@@ -898,6 +924,12 @@ private fun DayTimelineCard(
     Row(
         modifier = Modifier
             .fillMaxWidth()
+            .motionAnchor(
+                key = anchorKey,
+                cornerRadiusDp = 16f,
+                surfaceColor = colors.card,
+                accentColor = cardStyle.accentBar,
+            )
             .clickable(
                 interactionSource = interaction,
                 indication = TimelineCardPressIndication,

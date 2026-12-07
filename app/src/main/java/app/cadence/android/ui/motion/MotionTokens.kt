@@ -54,8 +54,11 @@ object ContainerMotionTokens {
     /** 容器飞行中段饱满悬浮大圆角（dp） */
     const val MID_FLIGHT_CORNER_DP = 34f
 
-    /** 收起末段容器实体底板保持完全不透明的下限阈值（仅最后 0.08 -> 0 顺滑交回原槽位） */
-    const val SURFACE_OPAQUE_FLOOR = 0.08f
+    /** 收起末段容器实体底板保持完全不透明的下限阈值（仅最后 0.02 -> 0 贴合槽位时瞬时交接） */
+    const val SURFACE_OPAQUE_FLOOR = 0.02f
+
+    /** 收起末段底层源槽位保持隐藏的阈值（直至容器完全贴合原位 <= 0.015f 再交回，消除最后 ~50ms 视差重影） */
+    const val SOURCE_REVEAL_PROGRESS_THRESHOLD = 0.015f
 
     /** 收起末段提前释放底层触摸穿透的进度阈值（支持高频连点抢占新卡片） */
     const val EARLY_DISMISS_TOUCH_THRESHOLD = 0.35f
@@ -81,45 +84,51 @@ object ContainerMotionTokens {
     }
 
     /**
-     * 源卡片快照内容透明度（非对称交错叠化，杜绝与目标页文字重影）：
+     * 源卡片快照内容透明度（非对称交错叠化）：
      * - 展开（isClosing = false）：`0% -> 24%` 快速淡出；
-     * - 收回（isClosing = true）：待目标页在 `32%` 完全淡出后，源快照在 `28% -> 8%` 于不透明底板上清晰浮现。
+     * - 收回（isClosing = true）：在 `45% -> 15%` 提前平滑浮现，与目标页无缝接棒，消除中段白板空窗。
      */
     fun computeSourceContentAlpha(progress: Float, isClosing: Boolean): Float {
         val p = progress.coerceIn(0f, 1f)
         return if (!isClosing) {
             (1f - inverseLerp(0.00f, 0.24f, p)).coerceIn(0f, 1f)
         } else {
-            (1f - inverseLerp(0.08f, 0.28f, p)).coerceIn(0f, 1f)
+            (1f - inverseLerp(0.15f, 0.45f, p)).coerceIn(0f, 1f)
         }
     }
 
     /**
      * 源卡片主题色底衬锚点透明度（消除彩色窄格变全屏时的视觉割裂）：
      * - 展开：`0% -> 18%` 柔化退场；
-     * - 收回：`24% -> 4%` 柔和浮现。
+     * - 收回：`28% -> 4%` 柔和浮现。
      */
     fun computeSourceAccentAlpha(progress: Float, isClosing: Boolean): Float {
         val p = progress.coerceIn(0f, 1f)
         return if (!isClosing) {
             (1f - inverseLerp(0.00f, 0.18f, p)).coerceIn(0f, 1f)
         } else {
-            (1f - inverseLerp(0.04f, 0.24f, p)).coerceIn(0f, 1f)
+            (1f - inverseLerp(0.04f, 0.28f, p)).coerceIn(0f, 1f)
         }
     }
 
     /**
-     * 目标页内容透明度（非对称交错叠化，杜绝双文字重影）：
+     * 目标页内容透明度（非对称交错叠化）：
      * - 展开：`18% -> 72%` 柔和浮现；
-     * - 收回：`76% -> 32%` 先行彻底淡出，避免与源卡片快照重叠产生双影。
+     * - 收回：`52% -> 18%` 保留更久清晰可读，配合源快照 `45% -> 15%` 柔和接棒，杜绝白板发空。
      */
     fun computeTargetContentAlpha(progress: Float, isClosing: Boolean): Float {
         val p = progress.coerceIn(0f, 1f)
         return if (!isClosing) {
             inverseLerp(0.18f, 0.72f, p).coerceIn(0f, 1f)
         } else {
-            inverseLerp(0.32f, 0.76f, p).coerceIn(0f, 1f)
+            inverseLerp(0.18f, 0.52f, p).coerceIn(0f, 1f)
         }
+    }
+
+    /** 等宽微缩比例（`FillWidth + TopStart` 核心缩放因子，确保窄卡片展开时顶栏始终完整无截断） */
+    fun computeEqualWidthScale(containerWidthPx: Float, rootWidthPx: Float): Float {
+        if (rootWidthPx <= 1f) return 1f
+        return (containerWidthPx / rootWidthPx).coerceIn(0.01f, 1f)
     }
 
     /**

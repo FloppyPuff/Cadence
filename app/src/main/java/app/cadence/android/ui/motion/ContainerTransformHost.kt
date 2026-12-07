@@ -99,14 +99,16 @@ class ContainerTransformController<T : Any>(
 
     /**
      * 单一数据源：当前母页中唯一隐藏的锚点 Key，严格由当前飞行容器内正在渲染的 [currentEntry] 实时派生。
-     * 在最后 `0.04f -> 0f` 落位瞬间提前还原底行，配合 `0.08f -> 0f` 底板微融实现零闪烁交接。
+     * 收起期间保持底槽隐藏直至容器完全贴合原位（`progress <= 0.015f`）再瞬间交接，彻底消除最后 ~50ms 视差重影。
      */
     val hiddenAnchorKey: String?
         get() {
             val entry = currentEntry ?: return null
             if (fallbackFadeOut) return null
             val key = entry.anchorKey ?: return null
-            if (isClosing && flightProgress.value <= 0.04f) return null
+            if (isClosing && flightProgress.value <= ContainerMotionTokens.SOURCE_REVEAL_PROGRESS_THRESHOLD) {
+                return null
+            }
             if (entry.initialRect == null && resolveLiveReturnRect(entry) == null) return null
             return key
         }
@@ -193,6 +195,16 @@ class ContainerTransformController<T : Any>(
         }
     }
 
+    /**
+     * 显式将当前条目的源锚点标记为失效（例如在课程详情页删除了课程，或经编辑修改了星期/节次导致原槽位迁移）：
+     * 关闭详情页时安全降级为原位微缩淡出，严禁飞向空槽或 `(0, 0)`。
+     */
+    fun invalidateAnchor() {
+        if (currentEntry != null) {
+            fallbackFadeOut = true
+        }
+    }
+
     /** 常规返回（点击顶栏返回键或业务完成关闭）：平滑吸回实时源槽位，锚点失效则安全微缩淡出 */
     fun dismiss() {
         val entry = currentEntry ?: return
@@ -200,7 +212,7 @@ class ContainerTransformController<T : Any>(
         activeAnimationJob?.cancel()
         isClosing = true
 
-        val liveRect = resolveLiveReturnRect(entry)
+        val liveRect = if (fallbackFadeOut) null else resolveLiveReturnRect(entry)
         fallbackFadeOut = (liveRect == null)
 
         activeAnimationJob = scope.launch {
@@ -273,7 +285,7 @@ class ContainerTransformController<T : Any>(
         activeAnimationJob?.cancel()
         isClosing = true
 
-        val liveRect = resolveLiveReturnRect(expectedEntry)
+        val liveRect = if (fallbackFadeOut) null else resolveLiveReturnRect(expectedEntry)
         fallbackFadeOut = (liveRect == null)
 
         val pBack = predictiveProgress.value.coerceIn(0f, 1f)
@@ -344,6 +356,7 @@ class ContainerTransformController<T : Any>(
 @Composable
 fun <T : Any> rememberContainerTransformController(
     anchorRegistry: MotionAnchorRegistry,
+    bindToRegistry: Boolean = true,
 ): ContainerTransformController<T> {
     val scope = rememberCoroutineScope()
     val reducedMotion = rememberReducedMotion()
@@ -354,11 +367,14 @@ fun <T : Any> rememberContainerTransformController(
             isReducedMotion = { reducedMotion },
         )
     }
-    // 绑定单一数据源：母页隐藏槽位始终严格等于 controller.hiddenAnchorKey
-    DisposableEffect(anchorRegistry, controller) {
-        anchorRegistry.bindHiddenKeyProvider { controller.hiddenAnchorKey }
-        onDispose {
-            anchorRegistry.bindHiddenKeyProvider { null }
+    if (bindToRegistry) {
+        DisposableEffect(anchorRegistry, controller) {
+            anchorRegistry.bindHiddenKeyProvider { controller.hiddenAnchorKey }
+            anchorRegistry.bindFreezeUpdatesProvider { controller.isVisible }
+            onDispose {
+                anchorRegistry.bindHiddenKeyProvider { null }
+                anchorRegistry.bindFreezeUpdatesProvider { false }
+            }
         }
     }
     return controller
@@ -367,13 +383,14 @@ fun <T : Any> rememberContainerTransformController(
 /**
  * 旗舰级容器变形承载浮层（120Hz 零重组 + FillWidth 等宽微缩裁切 + 2D 预测性返回）：
  * - 目标页始终按全屏宽度只布局一次，每帧位移/等比缩放/圆角裁切/叠化全部在绘制阶段完成；
- * - 飞行容器实体底板在 `progress >= 0.08f` 期间严格保持 `alpha = 1f` 不透明，彻底隔绝底层母页穿透；
+ * - 飞行容器实体底板在 `progress >= 0.02f` 期间严格保持 `alpha = 1f` 不透明，彻底隔绝底层母页穿透；
  * - 静止满屏态（`flightProgress >= 0.999f && predictiveProgress <= 0.001f`）完全释放裁切层，零常驻性能损耗。
  */
 @Composable
 fun <T : Any> ContainerTransformHost(
     controller: ContainerTransformController<T>,
     modifier: Modifier = Modifier,
+    predictiveBackEnabled: Boolean = true,
     content: @Composable (payload: T, dismiss: () -> Unit) -> Unit,
 ) {
     val colors = LocalLinenColors.current
@@ -381,8 +398,8 @@ fun <T : Any> ContainerTransformHost(
     val screenCornerDp = rememberScreenCornerRadiusDp()
     val entry = controller.currentEntry
 
-    // 实时捕获系统预测性返回手势（含 progress、touchY 纵向阻尼跟手、swipeEdge 反方向微移）
-    PredictiveBackHandler(enabled = controller.canHandlePredictiveBack) { backEvents ->
+    // 实时捕获系统预测性返回手势（当更高 Z 轴子层如课程编辑页盖在上方时，通过 predictiveBackEnabled 自动让位）
+    PredictiveBackHandler(enabled = predictiveBackEnabled && controller.canHandlePredictiveBack) { backEvents ->
         val handledEntry = controller.currentEntry ?: return@PredictiveBackHandler
         var startTouchY: Float? = null
         var started = false
@@ -630,11 +647,10 @@ fun <T : Any> ContainerTransformHost(
                             }
 
                             val (curRect, _) = computeCurrentRectAndCorner(size.width, size.height)
-                            val widthRatio = if (size.width > 1f) {
-                                (curRect.width / size.width).coerceAtLeast(0.01f)
-                            } else {
-                                1f
-                            }
+                            val widthRatio = ContainerMotionTokens.computeEqualWidthScale(
+                                containerWidthPx = curRect.width,
+                                rootWidthPx = size.width,
+                            )
                             val hasAnchor = !controller.fallbackFadeOut &&
                                 (entry.initialRect != null || controller.resolveLiveReturnRect(entry) != null)
 

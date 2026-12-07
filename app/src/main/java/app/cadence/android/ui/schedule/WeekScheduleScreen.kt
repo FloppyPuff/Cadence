@@ -107,9 +107,12 @@ import app.cadence.android.ui.components.LinenTopBarIconButton
 import app.cadence.android.ui.components.linenEdgeArrivalHaptics
 import app.cadence.android.ui.components.linenPressScale
 import app.cadence.android.ui.haptics.LocalLinenHaptics
+import app.cadence.android.ui.motion.SharedMotionKeys
+import app.cadence.android.ui.motion.motionAnchor
 import app.cadence.android.ui.theme.DisplayFontFamily
 import app.cadence.android.ui.theme.LinenCobaltSpacing
 import app.cadence.android.ui.theme.LinenCobaltTypography
+import app.cadence.android.ui.theme.LinenCoursePalette
 import app.cadence.android.ui.theme.LinenMotion
 import app.cadence.android.ui.theme.LinenUiFont
 import app.cadence.android.ui.theme.LocalLinenColors
@@ -211,7 +214,7 @@ fun WeekScheduleScreen(
     buildWeekGrid: BuildWeekGridUseCase,
     onJumpToTodayTab: () -> Unit,
     onAddCourse: (prefillDayOfWeek: Int?, prefillStartNode: Int?, prefillStep: Int?) -> Unit,
-    onOpenCourseDetail: (CourseConflictGroup) -> Unit,
+    onOpenCourseDetail: (CourseConflictGroup, sourceTag: String) -> Unit,
     onSwitchScheduleHint: () -> Unit,
 ) {
     val colors = LocalLinenColors.current
@@ -328,9 +331,9 @@ fun WeekScheduleScreen(
         }
     }
     val stableOnCourseGroupTap = remember(haptics, onOpenCourseDetail) {
-        { group: CourseConflictGroup ->
+        { group: CourseConflictGroup, sourceTag: String ->
             haptics.click()
-            onOpenCourseDetail(group)
+            onOpenCourseDetail(group, sourceTag)
         }
     }
 
@@ -512,12 +515,20 @@ private fun WeekScheduleTopBar(
             onClick = onJumpToTodayTab,
         )
         Spacer(Modifier.width(6.dp))
-        LinenTopBarIconButton(
-            icon = CadenceLineIcons.Plus,
-            contentDescription = "添加课程",
-            isAccent = false,
-            onClick = onAddCourseClick,
-        )
+        Box(
+            modifier = Modifier.motionAnchor(
+                key = SharedMotionKeys.createAction("week_topbar_add"),
+                cornerRadiusDp = 20f,
+                surfaceColor = colors.floatingSurfaceTop,
+            ),
+        ) {
+            LinenTopBarIconButton(
+                icon = CadenceLineIcons.Plus,
+                contentDescription = "添加课程",
+                isAccent = false,
+                onClick = onAddCourseClick,
+            )
+        }
         Spacer(Modifier.width(6.dp))
         LinenTopBarIconButton(
             icon = CadenceLineIcons.ArrowsSwap,
@@ -627,7 +638,7 @@ private fun WeekGridPage(
     currentTimeLineRow: Float?,
     hasCustomBg: Boolean,
     onEmptyCellConfirmAdd: (dayOfWeek: Int, startNode: Int, span: Int) -> Unit,
-    onCourseGroupTap: (CourseConflictGroup) -> Unit,
+    onCourseGroupTap: (CourseConflictGroup, sourceTag: String) -> Unit,
 ) {
     val colors = LocalLinenColors.current
     val haptics = LocalLinenHaptics.current
@@ -861,6 +872,7 @@ private fun WeekGridPage(
                             }
                         },
                     content = {
+                        val weekSourceTag = "week_${weekGrid.weekNumber}"
                         weekGrid.columns.forEachIndexed { colIndex, column ->
                             column.conflictGroups.forEach { group ->
                                 val primary = group.primary
@@ -871,6 +883,34 @@ private fun WeekGridPage(
                                 val showConflictBadge = group.hasConflict && (
                                     primary.isCurrentWeek || group.allItems.map { it.course.id }.distinct().size > 1
                                 )
+                                val anchorKey = SharedMotionKeys.courseCard(
+                                    source = weekSourceTag,
+                                    courseId = primary.course.id,
+                                    dayOfWeek = primary.node.dayOfWeek,
+                                    startSection = primary.startNode,
+                                )
+                                val anchorStyle = remember(
+                                    primary.course.colorHex,
+                                    primary.isCurrentWeek,
+                                    colors.isDark,
+                                    cardAlpha,
+                                    nonCurrentAlpha,
+                                    colors.well,
+                                ) {
+                                    if (primary.isCurrentWeek) {
+                                        LinenCoursePalette.resolveCardStyle(
+                                            colorHex = primary.course.colorHex,
+                                            isDark = colors.isDark,
+                                            cardAlpha = cardAlpha,
+                                        )
+                                    } else {
+                                        LinenCoursePalette.resolveNonCurrentWeekStyle(
+                                            colors = colors,
+                                            cardAlpha = cardAlpha,
+                                            nonCurrentAlpha = nonCurrentAlpha.coerceIn(0.25f, 0.80f),
+                                        )
+                                    }
+                                }
 
                                 CourseGridCard(
                                     title = primary.course.name,
@@ -892,13 +932,20 @@ private fun WeekGridPage(
                                     conflictBadgeCount = if (showConflictBadge) group.conflictCount else 0,
                                     onClick = {
                                         pendingSlot = null
-                                        onCourseGroupTap(group)
+                                        onCourseGroupTap(group, weekSourceTag)
                                     },
                                     modifier = WeekGridSlotModifier(
                                         colIndex = colIndex,
                                         startNode = clampedStart,
                                         spanNodes = spanNodes,
-                                    ).padding(horizontal = 2.dp, vertical = 2.dp),
+                                    )
+                                        .padding(horizontal = 2.dp, vertical = 2.dp)
+                                        .motionAnchor(
+                                            key = anchorKey,
+                                            cornerRadiusDp = cornerDp.value,
+                                            surfaceColor = anchorStyle.container,
+                                            accentColor = anchorStyle.accentBar,
+                                        ),
                                 )
                             }
                         }
