@@ -29,11 +29,6 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Alarm
-import androidx.compose.material.icons.rounded.NotificationsActive
-import androidx.compose.material.icons.rounded.NotificationsNone
-import androidx.compose.material.icons.rounded.Timelapse
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -59,10 +54,12 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import app.cadence.android.data.local.db.entity.ScheduleTableEntity
+import app.cadence.android.domain.util.CourseCardFormatter
 import app.cadence.android.domain.util.WeekRangeFormatter
 import app.cadence.android.reminder.LiveUpdatePhase
 import app.cadence.android.reminder.ReminderScheduler
 import app.cadence.android.reminder.UpcomingClassReminder
+import app.cadence.android.ui.components.CadenceLineIcons
 import app.cadence.android.ui.components.LinenBackButton
 import app.cadence.android.ui.components.LinenGroupedCard
 import app.cadence.android.ui.components.LinenInsetDivider
@@ -186,7 +183,8 @@ fun ReminderSettingsScreen(
     }
 
     val presetOptions = remember { listOf(0, 5, 10, 15, 20, 30) }
-    val triggerFmt = remember { DateTimeFormatter.ofPattern("M月d日 HH:mm") }
+    val triggerDateFmt = remember { DateTimeFormatter.ofPattern("M月d日") }
+    val triggerTimeFmt = remember { DateTimeFormatter.ofPattern("HH:mm") }
 
     Column(
         modifier = Modifier
@@ -230,7 +228,7 @@ fun ReminderSettingsScreen(
                 LinenRuledSectionHead(title = "流体云提醒")
                 LinenGroupedCard {
                     LinenSwitchRow(
-                        icon = Icons.Rounded.Timelapse,
+                        icon = CadenceLineIcons.Clock,
                         label = "开启流体云提醒",
                         checked = schedule.reminderEnabled,
                         onCheckedChange = { enabled ->
@@ -343,31 +341,48 @@ fun ReminderSettingsScreen(
                             }
                         }
                         Spacer(Modifier.height(6.dp))
-                        val detail = if (schedule.reminderEnabled && upcoming != null) {
+                        if (schedule.reminderEnabled && upcoming != null) {
                             val dayStr = WeekRangeFormatter.dayOfWeekFullLabel(upcoming.classStartDateTime.dayOfWeek.value)
-                            val modeHint = if (draftLeadMinutes == 0) "准时弹出" else "提前弹出"
-                            val roomPart = upcoming.room.trim().takeIf { it.isNotEmpty() }?.let { " · $it" }.orEmpty()
-                            "将于 ${upcoming.triggerDateTime.format(triggerFmt)}（$dayStr）$modeHint · ${upcoming.startTimeText}上课$roomPart"
+                            val (firstLine, secondLine) = CourseCardFormatter.formatNextReminderLines(
+                                triggerDateLabel = upcoming.triggerDateTime.format(triggerDateFmt),
+                                dayOfWeekFullLabel = dayStr,
+                                triggerTimeLabel = upcoming.triggerDateTime.format(triggerTimeFmt),
+                                leadMinutes = draftLeadMinutes,
+                                classStartTimeLabel = upcoming.startTimeText,
+                                rawRoom = upcoming.room,
+                            )
+                            Text(
+                                text = firstLine,
+                                color = colors.secondary,
+                                style = LinenCobaltTypography.rowSub,
+                            )
+                            Spacer(Modifier.height(2.dp))
+                            Text(
+                                text = secondLine,
+                                color = colors.secondary,
+                                style = LinenCobaltTypography.rowSub,
+                            )
                         } else {
-                            "零轮询省电模式：仅在课前与上课整点/小节边界按需唤醒，下课自动收回胶囊，重启手机后自动恢复。"
+                            Text(
+                                text = "零轮询省电模式：仅在课前与上课整点/小节边界按需唤醒，下课自动收回胶囊，重启手机后自动恢复。",
+                                color = colors.secondary,
+                                style = LinenCobaltTypography.rowSub,
+                            )
                         }
-                        Text(
-                            text = detail,
-                            color = colors.secondary,
-                            style = LinenCobaltTypography.rowSub,
-                        )
                     }
                 }
 
                 Spacer(Modifier.height(LinenCobaltSpacing.sectionGap))
 
-                // 3. 系统权限状态
+                // 3. 系统权限状态（统一 1.75dp 圆头线性图标 + 翠绿/暖橙就绪态区分）
                 LinenRuledSectionHead(title = "系统权限")
                 LinenGroupedCard {
                     LinenListRow(
-                        icon = Icons.Rounded.NotificationsNone,
+                        icon = CadenceLineIcons.Bell,
                         label = "通知权限",
                         trailingText = if (notifGranted) "已授权" else "点击授权",
+                        trailingStatusColor = if (notifGranted) colors.success else colors.warning,
+                        trailingDotColor = if (notifGranted) colors.success else colors.warning,
                         onClick = {
                             if (!notifGranted && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
                                 notifPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
@@ -379,18 +394,22 @@ fun ReminderSettingsScreen(
                     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.BAKLAVA) {
                         LinenInsetDivider()
                         LinenListRow(
-                            icon = Icons.Rounded.NotificationsActive,
+                            icon = CadenceLineIcons.BellRing,
                             label = "流体云 / 实况通知权限",
                             trailingText = if (promotedGranted) "已开启" else "去开启",
+                            trailingStatusColor = if (promotedGranted) colors.success else colors.warning,
+                            trailingDotColor = if (promotedGranted) colors.success else colors.warning,
                             onClick = { openPromotedNotificationSettings(context) },
                         )
                     }
                     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
                         LinenInsetDivider()
                         LinenListRow(
-                            icon = Icons.Rounded.Alarm,
+                            icon = CadenceLineIcons.AlarmClock,
                             label = "精确闹钟权限",
                             trailingText = if (exactGranted) "精准模式" else "降级模式 · 去开启",
+                            trailingStatusColor = if (exactGranted) colors.success else colors.warning,
+                            trailingDotColor = if (exactGranted) colors.success else colors.warning,
                             onClick = {
                                 val intent = Intent(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM).apply {
                                     data = Uri.parse("package:${context.packageName}")
@@ -404,6 +423,7 @@ fun ReminderSettingsScreen(
                 Spacer(Modifier.height(14.dp))
                 LinenPrimaryButton(
                     text = "预览流体云实况（即将上课）",
+                    leadingIcon = CadenceLineIcons.PlayOutline,
                     onClick = {
                         if (!notifGranted && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
                             notifPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)

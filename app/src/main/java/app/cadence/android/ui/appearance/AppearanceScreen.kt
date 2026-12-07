@@ -443,10 +443,14 @@ fun AppearanceScreen(
             )
         }
 
-        // 下方滚动配置项 + 顶部 16dp 纵向渐隐遮罩
+        // 下方滚动配置项 + 顶部 6dp 实色延伸衔接 16dp 纵向渐隐遮罩（彻底遮挡滚动穿过的滑块圆弧）
         val stickyFadeBrush = remember(colors.paper) {
             Brush.verticalGradient(
-                colors = listOf(colors.paper, colors.paper.copy(alpha = 0f)),
+                colorStops = arrayOf(
+                    0.0f to colors.paper,
+                    0.28f to colors.paper,
+                    1.0f to colors.paper.copy(alpha = 0f),
+                ),
             )
         }
         Box(
@@ -459,7 +463,7 @@ fun AppearanceScreen(
                     .fillMaxSize()
                     .linenEdgeArrivalHaptics(scrollState)
                     .verticalScroll(scrollState)
-                    .padding(start = LinenCobaltSpacing.margin, end = LinenCobaltSpacing.margin, top = 12.dp, bottom = 6.dp),
+                    .padding(start = LinenCobaltSpacing.margin, end = LinenCobaltSpacing.margin, top = 16.dp, bottom = 6.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
                 Column(modifier = Modifier.widthIn(max = 560.dp).fillMaxWidth()) {
@@ -713,12 +717,12 @@ fun AppearanceScreen(
                 Spacer(Modifier.navigationBarsPadding().height(36.dp))
             }
 
-            // 吸顶预览容器下方 16dp 纵向渐隐过渡遮罩
+            // 吸顶预览容器下方 6dp 实色延伸 + 16dp 纵向渐隐过渡遮罩（共 22dp，彻底避免底边露弧）
             Spacer(
                 modifier = Modifier
                     .align(Alignment.TopCenter)
                     .fillMaxWidth()
-                    .height(16.dp)
+                    .height(22.dp)
                     .background(stickyFadeBrush),
             )
         }
@@ -817,11 +821,23 @@ private fun AppearanceLivePreviewCard(
                     style = LinenCobaltTypography.caption,
                     modifier = Modifier.weight(1f),
                 )
-                Text(
-                    text = "$visibleDayCount 天视图",
-                    color = colors.cobalt,
-                    style = LinenCobaltTypography.caption.copy(fontWeight = FontWeight.SemiBold),
-                )
+                // 只读状态小标签：降噪为低饱和中性灰，避免与下方可调蓝色参数值混淆
+                Box(
+                    modifier = Modifier
+                        .background(colors.well, CircleShape)
+                        .padding(horizontal = 7.dp, vertical = 1.5.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        text = "$visibleDayCount 天视图",
+                        color = colors.secondary,
+                        style = LinenCobaltTypography.caption.copy(
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Medium,
+                        ),
+                        maxLines = 1,
+                    )
+                }
             }
 
             if (hasRealCourses) {

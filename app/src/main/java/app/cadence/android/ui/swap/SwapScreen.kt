@@ -60,6 +60,7 @@ import app.cadence.android.data.local.db.entity.ScheduleTableEntity
 import app.cadence.android.data.local.db.entity.SwapType
 import app.cadence.android.domain.usecase.CalculateCurrentWeekUseCase
 import app.cadence.android.domain.util.WeekRangeFormatter
+import app.cadence.android.ui.components.CadenceLineIcons
 import app.cadence.android.ui.components.LinenBackButton
 import app.cadence.android.ui.components.LinenBottomSheet
 import app.cadence.android.ui.components.LinenFormCaption
@@ -176,7 +177,7 @@ fun SwapScreen(
                             .padding(horizontal = 14.dp, vertical = 11.dp),
                     ) {
                         Text(
-                            text = "调休与放假仅作临时覆盖，不改动原始排课；删除后立即恢复",
+                            text = "调休与放假仅作临时覆盖，不影响原课表，删除即恢复。",
                             color = colors.cobalt,
                             style = LinenCobaltTypography.rowSub,
                         )
@@ -204,7 +205,7 @@ fun SwapScreen(
                                     contentAlignment = Alignment.Center,
                                 ) {
                                     Icon(
-                                        imageVector = Icons.Rounded.EventRepeat,
+                                        imageVector = CadenceLineIcons.CalendarClock,
                                         contentDescription = null,
                                         tint = colors.secondary,
                                         modifier = Modifier.size(22.dp),

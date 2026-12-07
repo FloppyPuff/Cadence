@@ -83,6 +83,7 @@ fun CourseGridCard(
     }
     val shape = RoundedCornerShape(cardCornerRadius)
     val compactRoom = remember(room) { CourseCardFormatter.formatRoomCompact(room) }
+    val formattedTeacher = remember(teacher) { CourseCardFormatter.formatTeachers(teacher) }
     val cleanNote = remember(note) { note.trim() }
     val showConflictBadge = conflictBadgeCount > 0
     val contentAlpha = if (isCurrentWeek) {
@@ -115,7 +116,11 @@ fun CourseGridCard(
                 if (isCurrentWeek) {
                     val barWidth = 2.5.dp.toPx()
                     val leftInset = 2.5.dp.toPx()
-                    val vInset = 5.dp.toPx().coerceAtMost(size.height * 0.18f)
+                    val vInsetDp = CourseCardFormatter.computeAccentBarVerticalInsetDp(
+                        cardHeightDp = size.height.toDp().value,
+                        cornerRadiusDp = cardCornerRadius.value,
+                    )
+                    val vInset = vInsetDp.dp.toPx()
                     val barH = (size.height - vInset * 2f).coerceAtLeast(4.dp.toPx())
                     drawRoundRect(
                         color = style.accentBar,
@@ -173,7 +178,7 @@ fun CourseGridCard(
                 contentHeightDp = maxHeight.value,
                 fontSizeSp = fontSizeSp,
                 hasRoom = showLocation && compactRoom.isNotEmpty(),
-                hasTeacher = showTeacher && teacher.isNotBlank(),
+                hasTeacher = showTeacher && formattedTeacher.isNotEmpty(),
                 isCurrentWeek = isCurrentWeek,
                 hasConflictBadge = showConflictBadge,
                 hasNote = showNote && cleanNote.isNotEmpty(),
@@ -217,7 +222,7 @@ fun CourseGridCard(
                 if (policy.showTeacher) {
                     Spacer(Modifier.height(2.dp))
                     Text(
-                        text = teacher,
+                        text = formattedTeacher,
                         color = style.titleColor.copy(alpha = 0.55f),
                         fontFamily = LinenUiFont,
                         fontSize = policy.teacherFontSizeSp.sp,

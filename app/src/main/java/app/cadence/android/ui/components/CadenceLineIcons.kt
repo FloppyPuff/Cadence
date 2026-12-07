@@ -406,4 +406,96 @@ object CadenceLineIcons {
             }
         }
     }
+
+    /** 调休与放假（1.75dp 线性日历 + 右下角小时钟，区分于「导入与备份」双箭头） */
+    val CalendarClock: ImageVector by lazy {
+        lineIcon("CadenceLineCalendarClock") {
+            strokePath {
+                moveTo(8.25f, 3.25f)
+                verticalLineTo(5.9f)
+                moveTo(15.75f, 3.25f)
+                verticalLineTo(5.9f)
+                moveTo(4.2f, 9.6f)
+                horizontalLineTo(19.8f)
+                // 日历左/上/右外框，右下为时钟留出呼吸空间
+                moveTo(11.4f, 19.8f)
+                horizontalLineTo(6.55f)
+                curveTo(5.0f, 19.8f, 3.75f, 18.55f, 3.75f, 17.0f)
+                verticalLineTo(8.05f)
+                curveTo(3.75f, 6.5f, 5.0f, 5.25f, 6.55f, 5.25f)
+                horizontalLineTo(17.45f)
+                curveTo(19.0f, 5.25f, 20.25f, 6.5f, 20.25f, 8.05f)
+                verticalLineTo(11.2f)
+                // 右下角时钟圆与指针
+                moveTo(20.6f, 16.8f)
+                arcTo(3.8f, 3.8f, 0f, true, true, 13.0f, 16.8f)
+                arcTo(3.8f, 3.8f, 0f, true, true, 20.6f, 16.8f)
+                close()
+                moveTo(16.8f, 14.9f)
+                verticalLineTo(16.9f)
+                lineTo(18.1f, 17.7f)
+            }
+        }
+    }
+
+    /** 流体云 / 实况通知权限（1.75dp 圆头线性响铃，两侧轻波纹） */
+    val BellRing: ImageVector by lazy {
+        lineIcon("CadenceLineBellRing") {
+            strokePath {
+                moveTo(6.9f, 15.8f)
+                verticalLineTo(10.8f)
+                curveTo(6.9f, 7.95f, 9.18f, 5.65f, 12f, 5.65f)
+                curveTo(14.82f, 5.65f, 17.1f, 7.95f, 17.1f, 10.8f)
+                verticalLineTo(15.8f)
+                lineTo(18.5f, 17.5f)
+                horizontalLineTo(5.5f)
+                lineTo(6.9f, 15.8f)
+                close()
+                moveTo(10.1f, 18.2f)
+                curveTo(10.5f, 19.25f, 11.2f, 19.9f, 12f, 19.9f)
+                curveTo(12.8f, 19.9f, 13.5f, 19.25f, 13.9f, 18.2f)
+                // 两侧轻振波纹
+                moveTo(4.2f, 7.4f)
+                curveTo(3.45f, 8.6f, 3.05f, 9.95f, 3.05f, 11.4f)
+                moveTo(19.8f, 7.4f)
+                curveTo(20.55f, 8.6f, 20.95f, 9.95f, 20.95f, 11.4f)
+            }
+        }
+    }
+
+    /** 精确闹钟权限（1.75dp 圆头线性闹钟） */
+    val AlarmClock: ImageVector by lazy {
+        lineIcon("CadenceLineAlarmClock") {
+            strokePath {
+                moveTo(19.25f, 13f)
+                arcTo(7.25f, 7.25f, 0f, true, true, 4.75f, 13f)
+                arcTo(7.25f, 7.25f, 0f, true, true, 19.25f, 13f)
+                close()
+                moveTo(12f, 9.2f)
+                verticalLineTo(13.2f)
+                lineTo(14.8f, 14.8f)
+                // 顶部双耳
+                moveTo(5.1f, 4.6f)
+                lineTo(2.9f, 6.8f)
+                moveTo(18.9f, 4.6f)
+                lineTo(21.1f, 6.8f)
+            }
+        }
+    }
+
+    /** 预览播放（1.75dp 圆头线性播放圆框） */
+    val PlayOutline: ImageVector by lazy {
+        lineIcon("CadenceLinePlayOutline") {
+            strokePath {
+                moveTo(20.25f, 12f)
+                arcTo(8.25f, 8.25f, 0f, true, true, 3.75f, 12f)
+                arcTo(8.25f, 8.25f, 0f, true, true, 20.25f, 12f)
+                close()
+                moveTo(10.1f, 8.85f)
+                lineTo(15.65f, 12f)
+                lineTo(10.1f, 15.15f)
+                close()
+            }
+        }
+    }
 }

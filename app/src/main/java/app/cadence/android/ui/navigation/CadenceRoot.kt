@@ -966,7 +966,7 @@ private fun SettingsTab(
                     )
                     LinenInsetDivider()
                     LinenListRow(
-                        icon = CadenceLineIcons.SwapCalendar,
+                        icon = CadenceLineIcons.CalendarClock,
                         label = "调休与放假",
                         trailingText = if (uiState.swaps.isNotEmpty()) "${uiState.swaps.size} 条" else null,
                         onClick = onOpenSwapManager,

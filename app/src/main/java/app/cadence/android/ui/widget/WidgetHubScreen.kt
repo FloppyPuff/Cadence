@@ -153,7 +153,7 @@ fun WidgetHubScreen(
             WidgetCatalogEntry(
                 title = "整周课表网格",
                 sizeTag = "4 × 4",
-                description = "桌面整周总览，主题色高亮当天，支持冲突角标与周末开关。",
+                description = "整周课表总览，高亮当天并支持冲突角标与周末显示。",
                 previewKind = WidgetPreviewKind.WEEK_GRID_4X4,
                 receiverClass = WeekGridWidgetReceiver::class.java,
             ),
@@ -262,9 +262,9 @@ fun WidgetHubScreen(
                 modifier = Modifier.widthIn(max = 560.dp).fillMaxWidth(),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                // 完整清晰的顶部副标题（彻底杜绝截断）
+                // 完整清晰的顶部副标题（去开发框架术语，杜绝截断）
                 Text(
-                    text = "提供 4 款 Glance 桌面小组件，添加后自动同步当前课表",
+                    text = "提供 4 款桌面小组件，添加后自动同步当前课表",
                     color = colors.secondary,
                     style = LinenCobaltTypography.rowSub,
                     modifier = Modifier.padding(horizontal = 4.dp),

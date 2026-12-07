@@ -327,7 +327,7 @@ fun ImportExportScreen(
                         )
                         Spacer(Modifier.width(10.dp))
                         Text(
-                            text = "所有 PDF 解析、备份与日历生成均在本地离线完成，不上传任何数据",
+                            text = "PDF 解析、备份与日历导出均在本地完成，不上传数据。",
                             color = colors.cobalt,
                             style = LinenCobaltTypography.rowSub,
                         )
@@ -361,7 +361,7 @@ fun ImportExportScreen(
                                         style = LinenCobaltTypography.cardTitle,
                                     )
                                     Text(
-                                        text = "支持多页续表、单双周、离散周次及导入前人工核对",
+                                        text = "支持多页续表、单双周、离散周次与导入前核对。",
                                         color = colors.secondary,
                                         style = LinenCobaltTypography.rowSub,
                                     )

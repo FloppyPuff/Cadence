@@ -30,6 +30,50 @@ class CourseCardFormatterTest {
     }
 
     @Test
+    fun formatTeachers_unifiesSeparatorsToChineseDunhao() {
+        assertEquals("易安宁、胡美君", CourseCardFormatter.formatTeachers("易安宁,胡美君"))
+        assertEquals("易安宁、胡美君、张三", CourseCardFormatter.formatTeachers(" 易安宁 , 胡美君;张三 "))
+        assertEquals("彭春、王健庆", CourseCardFormatter.formatTeachers("彭春/王健庆"))
+        assertEquals("蒋巍巍", CourseCardFormatter.formatTeachers("蒋巍巍"))
+        assertEquals("", CourseCardFormatter.formatTeachers("   "))
+    }
+
+    @Test
+    fun computeAccentBarVerticalInsetDp_scalesWithCornerRadiusAndClampsForShortCards() {
+        // 小圆角保底 8dp
+        assertEquals(8f, CourseCardFormatter.computeAccentBarVerticalInsetDp(cardHeightDp = 100f, cornerRadiusDp = 6f), 0.01f)
+        // 大圆角 16dp 动态内缩至 11.52dp，避开圆角弧线
+        assertEquals(11.52f, CourseCardFormatter.computeAccentBarVerticalInsetDp(cardHeightDp = 100f, cornerRadiusDp = 16f), 0.01f)
+        // 极矮单节卡片不把竖条压没（保留至少 8dp 竖条长度）
+        assertEquals(6f, CourseCardFormatter.computeAccentBarVerticalInsetDp(cardHeightDp = 20f, cornerRadiusDp = 16f), 0.01f)
+    }
+
+    @Test
+    fun formatNextReminderLines_formatsTwoReadableLinesWithCompactRoom() {
+        val (line1, line2) = CourseCardFormatter.formatNextReminderLines(
+            triggerDateLabel = "12月8日",
+            dayOfWeekFullLabel = "周二",
+            triggerTimeLabel = "08:15",
+            leadMinutes = 15,
+            classStartTimeLabel = "08:30",
+            rawRoom = "@北 2A217",
+        )
+        assertEquals("12月8日（周二）08:15 提前弹出", line1)
+        assertEquals("08:30 上课 · 北2A217", line2)
+
+        val (zeroLine1, zeroLine2) = CourseCardFormatter.formatNextReminderLines(
+            triggerDateLabel = "12月8日",
+            dayOfWeekFullLabel = "周二",
+            triggerTimeLabel = "08:30",
+            leadMinutes = 0,
+            classStartTimeLabel = "08:30",
+            rawRoom = "   ",
+        )
+        assertEquals("12月8日（周二）08:30 准时弹出", zeroLine1)
+        assertEquals("08:30 上课", zeroLine2)
+    }
+
+    @Test
     fun computeCardLayoutPolicy_hidesTeacherWhenCompactAndShowsWhenSpacious() {
         val compact = CourseCardFormatter.computeCardLayoutPolicy(
             contentHeightDp = 42f,

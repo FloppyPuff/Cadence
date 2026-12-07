@@ -775,6 +775,8 @@ fun LinenListRow(
     leadingIcon: (@Composable () -> Unit)? = null,
     trailingText: String? = null,
     trailingMono: Boolean = false,
+    trailingStatusColor: Color? = null,
+    trailingDotColor: Color? = null,
     showChevron: Boolean = true,
     isExternalLink: Boolean = false,
     onClick: (() -> Unit)? = null,
@@ -827,16 +829,29 @@ fun LinenListRow(
         )
         if (trailingText != null) {
             Spacer(Modifier.width(10.dp))
-            Text(
-                text = trailingText,
-                color = colors.tertiary,
-                style = if (trailingMono) {
-                    LinenCobaltTypography.mono.copy(fontSize = 13.sp)
-                } else {
-                    LinenCobaltTypography.rowSub.copy(fontSize = 13.sp)
-                },
-                maxLines = 1,
-            )
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                if (trailingDotColor != null) {
+                    Box(
+                        modifier = Modifier
+                            .size(6.dp)
+                            .background(trailingDotColor, CircleShape),
+                    )
+                    Spacer(Modifier.width(5.dp))
+                }
+                Text(
+                    text = trailingText,
+                    color = trailingStatusColor ?: colors.tertiary,
+                    style = if (trailingMono) {
+                        LinenCobaltTypography.mono.copy(fontSize = 13.sp)
+                    } else {
+                        LinenCobaltTypography.rowSub.copy(
+                            fontSize = 13.sp,
+                            fontWeight = if (trailingStatusColor != null) FontWeight.Medium else FontWeight.Normal,
+                        )
+                    },
+                    maxLines = 1,
+                )
+            }
         }
         if (isExternalLink) {
             Spacer(Modifier.width(8.dp))

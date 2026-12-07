@@ -40,6 +40,61 @@ object CourseCardFormatter {
     private val ROOM_CODE_INNER_SPACE = Regex("([A-Za-z0-9])\\s+(\\d+[A-Za-z]?)")
     private val MULTI_WHITESPACE = Regex("\\s+")
     private val HAS_CJK = Regex("[\\u4E00-\\u9FFF]")
+    private val TEACHER_SEPARATOR = Regex("\\s*[,，;；/、]+\\s*")
+
+    /**
+     * 统一格式化多名授课教师：将英文逗号/中文逗号/分号/斜杠等分隔符规范为中文顿号 `、`
+     * （如 `易安宁,胡美君` -> `易安宁、胡美君`）。
+     */
+    fun formatTeachers(raw: String): String {
+        val trimmed = raw.trim()
+        if (trimmed.isEmpty()) return ""
+        return trimmed
+            .split(TEACHER_SEPARATOR)
+            .map { it.trim() }
+            .filter { it.isNotEmpty() }
+            .joinToString("、")
+    }
+
+    /**
+     * 计算课程卡片左侧主题色竖条的上下内缩（dp）：
+     * 随卡片圆角半径动态增大（`max(8.dp, cornerRadius * 0.72f)`），确保大圆角（如 16dp）下
+     * 竖条两端不紧顶圆角弧线，同时对单节矮卡片保留最小竖条长度安全上限。
+     */
+    fun computeAccentBarVerticalInsetDp(
+        cardHeightDp: Float,
+        cornerRadiusDp: Float,
+    ): Float {
+        val safeHeight = cardHeightDp.coerceAtLeast(0f)
+        val safeCorner = cornerRadiusDp.coerceAtLeast(0f)
+        val targetInset = maxOf(8f, safeCorner * 0.72f)
+        val maxAllowedInset = ((safeHeight - 8f).coerceAtLeast(0f)) / 2f
+        return targetInset.coerceAtMost(maxAllowedInset)
+    }
+
+    /**
+     * 将「流体云上课提醒 -> 下次实况」的副信息格式化为清晰两行：
+     * - 第一行：`{日期}（{周几}）{弹出时间} 提前弹出`（0 分钟时为 `准时弹出`）
+     * - 第二行：`{上课时间} 上课 · {紧凑教室名}`（无教室时省略后半段）
+     */
+    fun formatNextReminderLines(
+        triggerDateLabel: String,
+        dayOfWeekFullLabel: String,
+        triggerTimeLabel: String,
+        leadMinutes: Int,
+        classStartTimeLabel: String,
+        rawRoom: String,
+    ): Pair<String, String> {
+        val modeHint = if (leadMinutes <= 0) "准时弹出" else "提前弹出"
+        val firstLine = "$triggerDateLabel（$dayOfWeekFullLabel）$triggerTimeLabel $modeHint"
+        val compactRoom = formatRoomCompact(rawRoom)
+        val secondLine = if (compactRoom.isNotEmpty()) {
+            "$classStartTimeLabel 上课 · $compactRoom"
+        } else {
+            "$classStartTimeLabel 上课"
+        }
+        return firstLine to secondLine
+    }
 
     /**
      * 将教室名格式化为紧凑易读短名：

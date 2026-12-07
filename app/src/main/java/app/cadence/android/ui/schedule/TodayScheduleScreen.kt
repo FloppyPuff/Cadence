@@ -34,8 +34,6 @@ import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.ChevronLeft
 import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.EventAvailable
-import androidx.compose.material.icons.rounded.LocationOn
-import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.Weekend
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
@@ -742,21 +740,23 @@ private fun DayTimelineCard(
 
             Spacer(Modifier.height(6.dp))
 
+            val compactRoom = remember(item.node.room) { CourseCardFormatter.formatRoomCompact(item.node.room) }
+            val formattedTeacher = remember(item.node.teacher) { CourseCardFormatter.formatTeachers(item.node.teacher) }
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                if (item.node.room.isNotBlank()) {
+                if (compactRoom.isNotEmpty()) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Icon(
-                            imageVector = Icons.Rounded.LocationOn,
+                            imageVector = CadenceLineIcons.LocationPin,
                             contentDescription = null,
                             tint = colors.secondary,
-                            modifier = Modifier.size(14.dp),
+                            modifier = Modifier.size(14.5.dp),
                         )
-                        Spacer(Modifier.width(3.dp))
+                        Spacer(Modifier.width(3.5.dp))
                         Text(
-                            text = item.node.room,
+                            text = compactRoom,
                             color = colors.secondary,
                             style = LinenCobaltTypography.rowSub,
                             maxLines = 1,
@@ -764,17 +764,17 @@ private fun DayTimelineCard(
                         )
                     }
                 }
-                if (item.node.teacher.isNotBlank()) {
+                if (formattedTeacher.isNotEmpty()) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Icon(
-                            imageVector = Icons.Rounded.Person,
+                            imageVector = CadenceLineIcons.Person,
                             contentDescription = null,
                             tint = colors.secondary,
-                            modifier = Modifier.size(14.dp),
+                            modifier = Modifier.size(14.5.dp),
                         )
-                        Spacer(Modifier.width(3.dp))
+                        Spacer(Modifier.width(3.5.dp))
                         Text(
-                            text = item.node.teacher,
+                            text = formattedTeacher,
                             color = colors.secondary,
                             style = LinenCobaltTypography.rowSub,
                             maxLines = 1,

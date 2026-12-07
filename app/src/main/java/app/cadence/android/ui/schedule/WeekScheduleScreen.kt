@@ -43,6 +43,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
@@ -622,9 +623,10 @@ private fun WeekGridPage(
                         }
                     }
 
-                    // 今日列当前时间进度线（1.5dp 主蓝线 + 左侧 5dp 圆点，随作息时间自动定位）
+                    // 当前时间进度线：贯穿全周的极淡参考虚线 + 今日列高亮主色实线与左侧 5dp 圆点
                     if (todayColIndex in 0 until colCount && currentTimeLineRow != null) {
                         val indicatorColor = if (colors.isDark) colors.cobalt else colors.cobaltFill
+                        val guideDashColor = indicatorColor.copy(alpha = if (colors.isDark) 0.14f else 0.12f)
                         val haloColor = colors.paper.copy(alpha = if (colors.isDark) 0.78f else 0.85f)
                         Canvas(modifier = Modifier.fillMaxSize()) {
                             val colW = size.width / colCount
@@ -634,6 +636,19 @@ private fun WeekGridPage(
                             val dotRadius = 2.5.dp.toPx()
                             val dotX = startX + dotRadius + 1.dp.toPx()
 
+                            // 1. 贯穿整周的极淡横向参考虚线（避免今日单列短线被误看作卡片底边）
+                            drawLine(
+                                color = guideDashColor,
+                                start = Offset(0f, y),
+                                end = Offset(size.width, y),
+                                strokeWidth = 1.dp.toPx(),
+                                pathEffect = PathEffect.dashPathEffect(
+                                    floatArrayOf(4.dp.toPx(), 3.dp.toPx()),
+                                    0f,
+                                ),
+                            )
+
+                            // 2. 今日列高亮实线 + 柔和底衬 + 左侧 5dp 圆点
                             drawLine(
                                 color = haloColor,
                                 start = Offset(dotX, y),

@@ -35,6 +35,7 @@ import androidx.compose.ui.unit.dp
 import app.cadence.android.data.local.db.entity.TimeSlotEntity
 import app.cadence.android.domain.model.CourseConflictGroup
 import app.cadence.android.domain.model.DayCourseItem
+import app.cadence.android.domain.util.CourseCardFormatter
 import app.cadence.android.domain.util.WeekRangeFormatter
 import app.cadence.android.ui.components.LinenBottomSheet
 import app.cadence.android.ui.components.LinenGroupedCard
@@ -181,7 +182,7 @@ fun CourseDetailBottomSheet(
                 DetailInfoRow(
                     icon = Icons.Rounded.Person,
                     label = "教师",
-                    value = activeItem.node.teacher,
+                    value = CourseCardFormatter.formatTeachers(activeItem.node.teacher),
                 )
             }
             activeItem.course.credit?.let { credit ->
