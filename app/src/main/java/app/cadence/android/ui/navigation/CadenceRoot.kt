@@ -427,6 +427,7 @@ fun CadenceRoot(
                         courses = uiState.courses,
                         swaps = uiState.swaps,
                         getDayCourses = getDayCourses,
+                        onJumpToScheduleTab = { navigateToTab(TAB_SCHEDULE) },
                         onAddCourse = { day, node ->
                             editorTarget = CourseEditorTarget(
                                 prefillDayOfWeek = day,

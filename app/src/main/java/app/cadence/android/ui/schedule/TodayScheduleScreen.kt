@@ -1,11 +1,10 @@
 package app.cadence.android.ui.schedule
 
-import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.tween
-import androidx.compose.animation.expandHorizontally
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.animation.shrinkHorizontally
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -13,8 +12,10 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -47,13 +48,18 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.dropShadow
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.shadow.Shadow
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.cadence.android.data.local.db.entity.CourseWithNodes
@@ -66,8 +72,10 @@ import app.cadence.android.domain.usecase.GetDayCoursesUseCase
 import app.cadence.android.domain.util.CourseCardFormatter
 import app.cadence.android.domain.util.WeekRangeFormatter
 import app.cadence.android.ui.components.CadenceLineIcons
+import app.cadence.android.ui.components.CadenceNavIcons
+import app.cadence.android.ui.components.JellyInteractive
+import app.cadence.android.ui.components.JellyTouchSpec
 import app.cadence.android.ui.components.LinenCollapsingTopBar
-import app.cadence.android.ui.components.LinenCompactTonalButton
 import app.cadence.android.ui.components.LinenGroupedCard
 import app.cadence.android.ui.components.LinenPill
 import app.cadence.android.ui.components.LinenPillTone
@@ -102,6 +110,7 @@ fun TodayScheduleScreen(
     courses: List<CourseWithNodes>,
     swaps: List<ScheduleSwapEntity>,
     getDayCourses: GetDayCoursesUseCase,
+    onJumpToScheduleTab: () -> Unit,
     onAddCourse: (prefillDayOfWeek: Int?, prefillStartNode: Int?) -> Unit,
     onOpenCourseDetail: (CourseConflictGroup) -> Unit,
 ) {
@@ -180,59 +189,12 @@ fun TodayScheduleScreen(
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
             Column(modifier = Modifier.widthIn(max = 560.dp).fillMaxWidth()) {
-                // 顶部日期副标题 + 非今日时在「第 N 周」左侧平滑滑出的轻量冰蓝「回到今日」胶囊
-                // 固定 32.dp 行高（预留 30.dp 胶囊高度），确保「回到今日」滑入/滑出时下方周历条零抖动
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(bottom = 7.dp)
-                        .height(32.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Text(
-                        text = selectedDateLabel,
-                        color = colors.secondary,
-                        style = LinenCobaltTypography.caption,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier
-                            .padding(start = 4.dp)
-                            .weight(1f),
-                    )
-                    AnimatedVisibility(
-                        visible = !isViewingToday,
-                        enter = if (reducedMotion) {
-                            fadeIn(tween(LinenMotion.REDUCED_MOTION_FADE_MS))
-                        } else {
-                            expandHorizontally(
-                                animationSpec = tween(220, easing = LinenMotion.EmphasizedEasing),
-                                expandFrom = Alignment.End,
-                            ) + fadeIn(tween(180))
-                        },
-                        exit = if (reducedMotion) {
-                            fadeOut(tween(LinenMotion.REDUCED_MOTION_FADE_MS))
-                        } else {
-                            shrinkHorizontally(
-                                animationSpec = tween(180, easing = LinenMotion.EmphasizedEasing),
-                                shrinkTowards = Alignment.End,
-                            ) + fadeOut(tween(130))
-                        },
-                    ) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            LinenCompactTonalButton(
-                                text = "回到今日",
-                                onClick = { selectedDateIso = today.toString() },
-                            )
-                            Spacer(Modifier.width(8.dp))
-                        }
-                    }
-                    if (weekPillText != null) {
-                        LinenPill(
-                            text = weekPillText,
-                            tone = if (isViewingToday) LinenPillTone.COBALT else LinenPillTone.NEUTRAL,
-                        )
-                    }
-                }
+                // 顶部日期副标题 + 周次标签
+                LinenRuledSectionHead(
+                    title = selectedDateLabel,
+                    countText = weekPillText,
+                    urgentPill = isViewingToday,
+                )
 
                 // 横向 7 日日期切换条（含真实排课状态 4dp 圆点）
                 LinenGroupedCard {
@@ -527,7 +489,94 @@ fun TodayScheduleScreen(
                 }
             }
 
-            Spacer(Modifier.navigationBarsPadding().height(108.dp))
+            Spacer(Modifier.navigationBarsPadding().height(132.dp))
+        }
+
+        // 右下角双态微立体悬浮胶囊：在今日时跳转「课表」，选其他日期时切回「回到今日」
+        val fabIsAccent = !isViewingToday
+        val fabBgBrush = if (fabIsAccent) {
+            Brush.verticalGradient(listOf(colors.tonalAccentTop, colors.tonalAccentBottom))
+        } else {
+            Brush.verticalGradient(listOf(colors.floatingSurfaceTop, colors.floatingSurfaceBottom))
+        }
+        val fabRimBrush = if (fabIsAccent) {
+            Brush.verticalGradient(
+                listOf(
+                    colors.tonalAccentBorder,
+                    colors.tonalAccentBorder.copy(alpha = colors.tonalAccentBorder.alpha * 0.55f),
+                ),
+            )
+        } else {
+            Brush.verticalGradient(listOf(colors.floatingRimTop, colors.floatingRimBottom))
+        }
+        val fabFg = if (fabIsAccent) colors.cobalt else colors.ink
+        val fabSurfaceModifier = Modifier
+            .dropShadow(
+                shape = CircleShape,
+                shadow = Shadow(
+                    radius = 16.dp,
+                    color = if (fabIsAccent) colors.primaryGlowColor else colors.floatingShadowColor,
+                    offset = DpOffset(0.dp, 5.dp),
+                    alpha = if (fabIsAccent) {
+                        if (colors.isDark) 0.22f else 0.16f
+                    } else {
+                        colors.floatingShadowAlpha
+                    },
+                ),
+            )
+            .clip(CircleShape)
+            .background(fabBgBrush)
+            .border(0.8.dp, fabRimBrush, CircleShape)
+
+        Box(
+            modifier = Modifier
+                .align(Alignment.BottomEnd)
+                .navigationBarsPadding()
+                .padding(end = LinenCobaltSpacing.margin, bottom = 84.dp),
+        ) {
+            JellyInteractive(
+                spec = JellyTouchSpec.TopBarCapsule,
+                shape = CircleShape,
+                luminousOverlayColor = colors.surfaceLuminousOverlay,
+                luminousRimColor = colors.surfaceLuminousRim,
+                onClick = {
+                    if (isViewingToday) {
+                        onJumpToScheduleTab()
+                    } else {
+                        selectedDateIso = today.toString()
+                    }
+                },
+                modifier = Modifier.defaultMinSize(minHeight = 40.dp),
+                surfaceModifier = fabSurfaceModifier,
+                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 9.dp),
+                hapticOnPress = true,
+                hapticOnClick = true,
+            ) {
+                AnimatedContent(
+                    targetState = isViewingToday,
+                    transitionSpec = {
+                        val dur = if (reducedMotion) LinenMotion.REDUCED_MOTION_FADE_MS else 180
+                        fadeIn(tween(dur)) togetherWith fadeOut(tween(dur / 2))
+                    },
+                    label = "todayCornerFab",
+                ) { atToday ->
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(
+                            imageVector = if (atToday) CadenceNavIcons.ScheduleOutline else CadenceLineIcons.CalendarToday,
+                            contentDescription = null,
+                            tint = fabFg,
+                            modifier = Modifier.size(17.dp),
+                        )
+                        Spacer(Modifier.width(6.dp))
+                        Text(
+                            text = if (atToday) "查看课表" else "回到今日",
+                            color = fabFg,
+                            style = LinenCobaltTypography.action,
+                            maxLines = 1,
+                        )
+                    }
+                }
+            }
         }
 
         LinenCollapsingTopBar(
