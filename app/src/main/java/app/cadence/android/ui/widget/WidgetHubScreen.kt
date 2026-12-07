@@ -142,7 +142,7 @@ fun WidgetHubScreen(
             WidgetCatalogEntry(
                 title = "今日日程列表",
                 sizeTag = "4 × 2",
-                description = "纸感时间轴，顶栏支持原地一键切换「今日 / 明日」不跳出桌面。",
+                description = "纸感时间轴，今日无课或全部上完后自动切换展示明日课程。",
                 previewKind = WidgetPreviewKind.TODAY_LIST_4X2,
                 receiverClass = TodayListWidgetReceiver::class.java,
             ),

@@ -154,18 +154,18 @@ private fun DrawScope.drawTodayList4x2(colors: LinenCobaltColors) {
 
     drawMiniWidgetFrame(colors, 0f, top, w, h, radius = 9.dp.toPx())
 
-    // 顶部日期 + 今/明切换微胶囊
+    // 顶部日期 + 右侧轻量节数微条
     drawRoundRect(
         color = barInk,
         topLeft = Offset(pad, top + pad),
-        size = Size(20.dp.toPx(), 3.6.dp.toPx()),
+        size = Size(24.dp.toPx(), 3.6.dp.toPx()),
         cornerRadius = CornerRadius(1.8.dp.toPx(), 1.8.dp.toPx()),
     )
     drawRoundRect(
-        color = colors.cobaltSoft,
-        topLeft = Offset(w - pad - 18.dp.toPx(), top + pad - 0.8.dp.toPx()),
-        size = Size(18.dp.toPx(), 5.2.dp.toPx()),
-        cornerRadius = CornerRadius(2.6.dp.toPx(), 2.6.dp.toPx()),
+        color = barSub,
+        topLeft = Offset(w - pad - 10.dp.toPx(), top + pad + 0.4.dp.toPx()),
+        size = Size(10.dp.toPx(), 2.8.dp.toPx()),
+        cornerRadius = CornerRadius(1.4.dp.toPx(), 1.4.dp.toPx()),
     )
 
     // 左侧时间轴竖线 + 三条课程

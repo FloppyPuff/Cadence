@@ -1032,6 +1032,7 @@ private fun AppearanceLivePreviewCard(
                                         centerText = centerCardText,
                                         nonCurrentWeekAlpha = nonCurrentAlpha,
                                         conflictBadgeCount = if (showConflictBadge) group.conflictCount else 0,
+                                        compactPadding = true,
                                         modifier = Modifier
                                             .offset {
                                                 IntOffset(
@@ -1040,7 +1041,7 @@ private fun AppearanceLivePreviewCard(
                                                 )
                                             }
                                             .size(width = colWidthDp, height = blockHeight)
-                                            .padding(horizontal = 1.5.dp, vertical = 1.5.dp),
+                                            .padding(horizontal = 2.dp, vertical = 2.dp),
                                     )
                                 }
                             }
@@ -1077,7 +1078,7 @@ private fun AppearanceLivePreviewCard(
                                 }
                             }
                             .padding(horizontal = 6.dp, vertical = 4.dp),
-                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
                     ) {
                         val fallbackTileH = (scaledRowHeight * 2 - 4.dp).coerceAtLeast(40.dp)
                         Column(modifier = Modifier.weight(1f).fillMaxHeight()) {

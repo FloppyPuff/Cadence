@@ -392,18 +392,12 @@ private fun WidgetConfigScreen(
                             fontSize = (11 + fontDelta).sp,
                         )
                         Spacer(Modifier.weight(1f))
-                        Box(
-                            modifier = Modifier
-                                .background(previewPalette.accentSoft, CircleShape)
-                                .padding(horizontal = 8.dp, vertical = 2.dp),
-                        ) {
-                            Text(
-                                text = "⇄明日",
-                                color = previewPalette.accent,
-                                fontSize = 10.sp,
-                                fontWeight = FontWeight.Bold,
-                            )
-                        }
+                        Text(
+                            text = "3节",
+                            color = previewPalette.textSecondary,
+                            fontSize = 10.5.sp,
+                            fontWeight = FontWeight.Medium,
+                        )
                     }
                     Spacer(Modifier.height(8.dp))
                     Row(

@@ -6,20 +6,15 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.glance.GlanceId
 import androidx.glance.GlanceModifier
-import androidx.glance.action.ActionParameters
-import androidx.glance.action.actionParametersOf
 import androidx.glance.action.clickable
 import androidx.glance.appwidget.GlanceAppWidget
 import androidx.glance.appwidget.GlanceAppWidgetReceiver
 import androidx.glance.appwidget.SizeMode
-import androidx.glance.appwidget.action.ActionCallback
-import androidx.glance.appwidget.action.actionRunCallback
 import androidx.glance.appwidget.cornerRadius
 import androidx.glance.appwidget.lazy.LazyColumn
 import androidx.glance.appwidget.lazy.items
 import androidx.glance.appwidget.provideContent
 import androidx.glance.appwidget.state.getAppWidgetState
-import androidx.glance.appwidget.state.updateAppWidgetState
 import androidx.glance.background
 import androidx.glance.layout.Alignment
 import androidx.glance.layout.Box
@@ -39,10 +34,9 @@ import androidx.glance.text.TextStyle
 import androidx.glance.unit.ColorProvider
 import app.cadence.android.domain.model.TermPhase
 import app.cadence.android.domain.util.WeekRangeFormatter
-import java.time.LocalDate
 
 /**
- * 4×2 / 4×3 主力今日日程列表小组件：支持顶栏 `⇄` 原地切换今日/明日（不跳出桌面）。
+ * 4×2 / 4×3 主力今日日程列表小组件：今日无课或全部上完后自动切换展示明日课程。
  */
 class TodayListWidget : GlanceAppWidget() {
 
@@ -51,7 +45,11 @@ class TodayListWidget : GlanceAppWidget() {
 
     override suspend fun provideGlance(context: Context, id: GlanceId) {
         val prefs = getAppWidgetState(context, PreferencesGlanceStateDefinition, id)
-        val config = WidgetInstanceConfig.fromPreferences(prefs)
+        // 移除手动切换按钮后，忽略旧版残留的 viewDayOffset / suppressAutoTomorrowDate，统一由自动逻辑驱动
+        val config = WidgetInstanceConfig.fromPreferences(prefs).copy(
+            viewDayOffset = 0,
+            suppressAutoTomorrowDate = null,
+        )
         val palette = WidgetThemeResolver.resolve(context, config)
         val source = WidgetDataLoader.loadForConfig(context, config)
         val mapper = WidgetDataLoader.entryPoint(context).widgetDataMapper()
@@ -78,34 +76,6 @@ class TodayListWidget : GlanceAppWidget() {
 
 class TodayListWidgetReceiver : GlanceAppWidgetReceiver() {
     override val glanceAppWidget: GlanceAppWidget = TodayListWidget()
-}
-
-private val PARAM_SHOWING_TOMORROW = ActionParameters.Key<Boolean>("showing_tomorrow")
-
-/**
- * 顶栏 `⇄` 原地切换今日/明日 ActionCallback（写入当前 glanceId 的 Preferences 并就地刷新）。
- */
-class ToggleDayOffsetAction : ActionCallback {
-    override suspend fun onAction(
-        context: Context,
-        glanceId: GlanceId,
-        parameters: ActionParameters,
-    ) {
-        updateAppWidgetState(context, PreferencesGlanceStateDefinition, glanceId) { prefs ->
-            val currentOffset = prefs[WidgetPrefsKeys.VIEW_DAY_OFFSET] ?: 0
-            val showingTomorrow = parameters[PARAM_SHOWING_TOMORROW] ?: (currentOffset == 1)
-            prefs.toMutablePreferences().apply {
-                if (showingTomorrow) {
-                    this[WidgetPrefsKeys.VIEW_DAY_OFFSET] = 0
-                    this[WidgetPrefsKeys.SUPPRESS_AUTO_TOMORROW_DATE] = LocalDate.now().toString()
-                } else {
-                    this[WidgetPrefsKeys.VIEW_DAY_OFFSET] = 1
-                    this.remove(WidgetPrefsKeys.SUPPRESS_AUTO_TOMORROW_DATE)
-                }
-            }
-        }
-        TodayListWidget().update(context, glanceId)
-    }
 }
 
 @Composable
@@ -220,42 +190,17 @@ private fun TodayListContent(
                     }
                 }
 
-                // 课程数文本（明日自动预览且有课时高亮课数，直观传达「共有 N 节」）
+                // 右侧课程数文本（干净清爽，无切换胶囊）
                 val highlightCount = projection.autoSwitchedToTomorrow && projection.totalCount > 0
                 Text(
                     text = if (highlightCount) "共${projection.totalCount}节" else "${projection.totalCount}节",
                     style = TextStyle(
                         color = ColorProvider(if (highlightCount) palette.accent else palette.textSecondary),
-                        fontSize = (10 + fontDelta).coerceAtLeast(9).sp,
+                        fontSize = (10.5f + fontDelta).coerceAtLeast(9f).sp,
                         fontWeight = if (highlightCount) FontWeight.Bold else FontWeight.Medium,
                     ),
                     maxLines = 1,
                 )
-
-                Spacer(GlanceModifier.width(6.dp))
-
-                // 原地切换今日/明日按钮（以实际投影态 projection.isTomorrow 为准）
-                Box(
-                    modifier = GlanceModifier
-                        .cornerRadius(99.dp)
-                        .background(ColorProvider(palette.accentSoft))
-                        .clickable(
-                            actionRunCallback<ToggleDayOffsetAction>(
-                                actionParametersOf(PARAM_SHOWING_TOMORROW to projection.isTomorrow),
-                            ),
-                        )
-                        .padding(horizontal = 8.dp, vertical = 2.dp),
-                ) {
-                    Text(
-                        text = if (projection.isTomorrow) "⇄ 今日" else "⇄ 明日",
-                        style = TextStyle(
-                            color = ColorProvider(palette.accent),
-                            fontSize = (10 + fontDelta).coerceAtLeast(9).sp,
-                            fontWeight = FontWeight.Bold,
-                        ),
-                        maxLines = 1,
-                    )
-                }
             }
 
             // 分割线

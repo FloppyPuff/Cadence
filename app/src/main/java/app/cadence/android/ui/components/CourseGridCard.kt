@@ -144,6 +144,7 @@ fun CourseGridCard(
     centerText: Boolean = false,
     nonCurrentWeekAlpha: Float = 0.50f,
     conflictBadgeCount: Int = 0,
+    compactPadding: Boolean = false,
     onClick: (() -> Unit)? = null,
 ) {
     val colors = LocalLinenColors.current
@@ -291,10 +292,15 @@ fun CourseGridCard(
                 }
             }
             .padding(
-                start = if (isCurrentWeek) 7.5.dp else 5.5.dp,
-                end = 4.5.dp,
-                top = 4.5.dp,
-                bottom = 4.5.dp,
+                start = when {
+                    compactPadding && isCurrentWeek -> 6.dp
+                    compactPadding -> 4.dp
+                    isCurrentWeek -> 7.5.dp
+                    else -> 5.5.dp
+                },
+                end = if (compactPadding) 3.dp else 4.5.dp,
+                top = if (compactPadding) 3.5.dp else 4.5.dp,
+                bottom = if (compactPadding) 3.5.dp else 4.5.dp,
             ),
     ) {
         Column(

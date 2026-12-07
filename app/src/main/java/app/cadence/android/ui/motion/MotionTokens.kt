@@ -150,7 +150,7 @@ object ContainerMotionTokens {
 
     /** 浅色 / 深色模式底层轻度压暗遮罩上限 */
     const val DEPTH_SCRIM_ALPHA_LIGHT = 0.11f
-    const val DEPTH_SCRIM_ALPHA_DARK = 0.28f
+    const val DEPTH_SCRIM_ALPHA_DARK = 0.32f
 
     /** 容器飞行中段饱满悬浮大圆角（dp） */
     const val MID_FLIGHT_CORNER_DP = 34f

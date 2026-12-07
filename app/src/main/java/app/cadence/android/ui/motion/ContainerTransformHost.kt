@@ -26,9 +26,11 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.RoundRect
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.graphics.graphicsLayer
@@ -588,8 +590,15 @@ fun <T : Any> ContainerTransformHost(
                         }
 
                         // 飞行/浮窗期间外轮廓轻柔实体边界投影，提升悬浮层次
-                        if (!simpleFadeMode && (pBack > 0.01f || p < 0.98f)) {
-                            val elevFactor = if (pBack > 0.01f) pBack else kotlin.math.sin(p * Math.PI).toFloat()
+                        val showFlightElevation = !simpleFadeMode && (pBack > 0.01f || p < 0.98f)
+                        val elevFactor = if (!showFlightElevation) {
+                            0f
+                        } else if (pBack > 0.01f) {
+                            pBack
+                        } else {
+                            kotlin.math.sin(p * Math.PI).toFloat()
+                        }
+                        if (showFlightElevation) {
                             val pad = (2.dp.toPx() * elevFactor).coerceAtLeast(0.5f)
                             drawRoundRect(
                                 color = shadowColor.copy(alpha = shadowColor.alpha * elevFactor * containerSurfaceAlpha),
@@ -690,6 +699,37 @@ fun <T : Any> ContainerTransformHost(
                                         size = curRect.size,
                                     )
                                 }
+                            }
+                        }
+
+                        // 深色模式浮窗/飞行期顶光受光边缘（0.65dp 极淡冰白微光渐隐，拉开前景浮窗与模糊背景的 Z 轴通透层次）
+                        if (colors.isDark && showFlightElevation) {
+                            val rimAlpha = (elevFactor * containerSurfaceAlpha).coerceIn(0f, 1f)
+                            if (rimAlpha > 0.01f) {
+                                val strokePx = 0.65.dp.toPx()
+                                val halfStroke = strokePx / 2f
+                                val rimBrush = Brush.verticalGradient(
+                                    colorStops = arrayOf(
+                                        0.0f to Color(0xFFDCE8FF).copy(alpha = 0.22f * rimAlpha),
+                                        0.35f to Color(0xFFFFFFFF).copy(alpha = 0.09f * rimAlpha),
+                                        1.0f to Color(0xFFFFFFFF).copy(alpha = 0.04f * rimAlpha),
+                                    ),
+                                    startY = curRect.top,
+                                    endY = curRect.bottom,
+                                )
+                                drawRoundRect(
+                                    brush = rimBrush,
+                                    topLeft = Offset(curRect.left + halfStroke, curRect.top + halfStroke),
+                                    size = Size(
+                                        (curRect.width - strokePx).coerceAtLeast(0f),
+                                        (curRect.height - strokePx).coerceAtLeast(0f),
+                                    ),
+                                    cornerRadius = CornerRadius(
+                                        (cornerPx - halfStroke).coerceAtLeast(0f),
+                                        (cornerPx - halfStroke).coerceAtLeast(0f),
+                                    ),
+                                    style = Stroke(width = strokePx),
+                                )
                             }
                         }
                     },
