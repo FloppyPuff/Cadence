@@ -15,6 +15,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.SideEffect
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
@@ -82,6 +83,12 @@ fun LinenCobaltTheme(
             cobaltSoft = accentText.copy(alpha = if (dark) 0.16f else 0.09f),
             cobaltRest = accentFill.copy(alpha = if (dark) 0.34f else 0.24f),
             onCobalt = onAccentFill,
+            primaryGradientTop = lerp(accentFill, Color.White, if (dark) 0.14f else 0.16f),
+            primaryGradientBottom = lerp(accentFill, Color.Black, if (dark) 0.12f else 0.08f),
+            primaryGlowColor = accentFill,
+            tonalAccentTop = lerp(if (dark) baseColors.card else Color.White, accentText, if (dark) 0.16f else 0.06f),
+            tonalAccentBottom = lerp(if (dark) baseColors.card else Color.White, accentText, if (dark) 0.24f else 0.13f),
+            tonalAccentBorder = accentText.copy(alpha = if (dark) 0.30f else 0.24f),
         )
     } else {
         baseColors

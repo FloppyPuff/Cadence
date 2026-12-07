@@ -25,9 +25,11 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.ContentCopy
+import androidx.compose.material.icons.outlined.ContentCopy
+import androidx.compose.material.icons.outlined.Delete
+import androidx.compose.material.icons.outlined.Edit
+import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.DeleteOutline
-import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -55,6 +57,8 @@ import app.cadence.android.data.local.db.entity.TimeTableTemplateEntity
 import app.cadence.android.data.local.db.entity.TimeTableTemplateWithSlots
 import app.cadence.android.domain.util.TimeSlotHelper
 import app.cadence.android.ui.components.LinenBackButton
+import app.cadence.android.ui.components.LinenCardActionButton
+import app.cadence.android.ui.components.LinenCardActionTone
 import app.cadence.android.ui.components.LinenFormCaption
 import app.cadence.android.ui.components.LinenGroupedCard
 import app.cadence.android.ui.components.LinenInsetDivider
@@ -64,6 +68,7 @@ import app.cadence.android.ui.components.LinenPillTone
 import app.cadence.android.ui.components.LinenRuledSectionHead
 import app.cadence.android.ui.components.LinenSecondaryButton
 import app.cadence.android.ui.components.LinenStatusBadge
+import app.cadence.android.ui.components.LinenTopBarTonalButton
 import app.cadence.android.ui.components.LinenWheelTimePickerDialog
 import app.cadence.android.ui.components.linenEdgeArrivalHaptics
 import app.cadence.android.ui.components.linenPressScale
@@ -155,32 +160,17 @@ fun TimeTemplateScreen(
                     style = LinenCobaltTypography.sectionHead,
                     modifier = Modifier.weight(1f),
                 )
-                val addInteraction = remember { MutableInteractionSource() }
-                Box(
-                    modifier = Modifier
-                        .linenPressScale(addInteraction, pressedScale = 0.94f)
-                        .background(colors.cobaltFill, CircleShape)
-                        .clickable(
-                            interactionSource = addInteraction,
-                            indication = null,
-                            role = Role.Button,
-                        ) {
-                            haptics.click()
-                            editorSeed = TemplateEditorSeed(
-                                templateId = 0L,
-                                initialName = "夏令时作息",
-                                initialSlots = DefaultScheduleSeeder.buildDefaultTimeSlots(0L),
-                            )
-                        }
-                        .padding(horizontal = 14.dp, vertical = 8.dp),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Text(
-                        text = "+ 新建",
-                        color = colors.onCobalt,
-                        style = LinenCobaltTypography.action,
-                    )
-                }
+                LinenTopBarTonalButton(
+                    text = "新建",
+                    leadingIcon = Icons.Rounded.Add,
+                    onClick = {
+                        editorSeed = TemplateEditorSeed(
+                            templateId = 0L,
+                            initialName = "夏令时作息",
+                            initialSlots = DefaultScheduleSeeder.buildDefaultTimeSlots(0L),
+                        )
+                    },
+                )
             }
 
             Column(
@@ -234,27 +224,31 @@ fun TimeTemplateScreen(
                                     style = LinenCobaltTypography.rowSub,
                                 )
                                 Spacer(Modifier.height(12.dp))
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(0.5.dp)
+                                        .background(colors.hairline.copy(alpha = 0.65f)),
+                                )
+                                Spacer(Modifier.height(11.dp))
                                 Row(
                                     modifier = Modifier.fillMaxWidth(),
                                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                                     verticalAlignment = Alignment.CenterVertically,
                                 ) {
                                     if (!isBoundActive && activeSchedule != null) {
-                                        LinenPill(
-                                            text = "应用到当前课表",
-                                            tone = LinenPillTone.COBALT,
-                                            onClick = {
-                                                haptics.click()
-                                                onBindTemplateToActiveSchedule(item.template.id)
-                                            },
+                                        LinenCardActionButton(
+                                            label = "应用到当前课表",
+                                            tone = LinenCardActionTone.ACCENT,
+                                            onClick = { onBindTemplateToActiveSchedule(item.template.id) },
                                         )
                                     }
                                     Spacer(Modifier.weight(1f))
-                                    TemplateMiniAction(
-                                        icon = Icons.Rounded.ContentCopy,
+                                    LinenCardActionButton(
+                                        icon = Icons.Outlined.ContentCopy,
                                         label = "复制",
+                                        tone = LinenCardActionTone.NEUTRAL,
                                         onClick = {
-                                            haptics.click()
                                             editorSeed = TemplateEditorSeed(
                                                 templateId = 0L,
                                                 initialName = "${item.template.name} (副本)",
@@ -262,11 +256,11 @@ fun TimeTemplateScreen(
                                             )
                                         },
                                     )
-                                    TemplateMiniAction(
-                                        icon = Icons.Rounded.Edit,
+                                    LinenCardActionButton(
+                                        icon = Icons.Outlined.Edit,
                                         label = "编辑",
+                                        tone = LinenCardActionTone.NEUTRAL,
                                         onClick = {
-                                            haptics.click()
                                             editorSeed = TemplateEditorSeed(
                                                 templateId = item.template.id,
                                                 initialName = item.template.name,
@@ -274,10 +268,11 @@ fun TimeTemplateScreen(
                                             )
                                         },
                                     )
-                                    TemplateMiniAction(
-                                        icon = Icons.Rounded.DeleteOutline,
+                                    LinenCardActionButton(
+                                        icon = Icons.Outlined.Delete,
                                         label = "删除",
-                                        isDanger = true,
+                                        tone = LinenCardActionTone.DANGER,
+                                        hapticOnClick = false,
                                         onClick = {
                                             when {
                                                 templates.size <= 1 -> {
@@ -312,16 +307,14 @@ fun TimeTemplateScreen(
             dismissButton = {
                 LinenSecondaryButton(
                     text = "取消",
-                    onClick = {
-                        haptics.click()
-                        pendingDelete = null
-                    },
+                    onClick = { pendingDelete = null },
                 )
             },
             confirmButton = {
                 LinenSecondaryButton(
                     text = "确认删除",
                     isDanger = true,
+                    hapticOnClick = false,
                     onClick = {
                         val tpl = toDelete ?: return@LinenSecondaryButton
                         haptics.confirm()
@@ -719,42 +712,3 @@ private fun TimeSlotPickerPill(
     }
 }
 
-@Composable
-private fun TemplateMiniAction(
-    icon: androidx.compose.ui.graphics.vector.ImageVector,
-    label: String,
-    onClick: () -> Unit,
-    isDanger: Boolean = false,
-) {
-    val colors = LocalLinenColors.current
-    val interaction = remember { MutableInteractionSource() }
-    val bg = if (isDanger) colors.dangerSoft else colors.well
-    val fg = if (isDanger) colors.danger else colors.text
-
-    Row(
-        modifier = Modifier
-            .linenPressScale(interaction, pressedScale = 0.94f)
-            .background(bg, CircleShape)
-            .clickable(
-                interactionSource = interaction,
-                indication = null,
-                role = Role.Button,
-                onClick = onClick,
-            )
-            .padding(horizontal = 10.dp, vertical = 6.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Icon(
-            imageVector = icon,
-            contentDescription = null,
-            tint = fg,
-            modifier = Modifier.size(14.dp),
-        )
-        Spacer(Modifier.width(4.dp))
-        Text(
-            text = label,
-            color = fg,
-            style = LinenCobaltTypography.caption.copy(fontWeight = FontWeight.SemiBold),
-        )
-    }
-}

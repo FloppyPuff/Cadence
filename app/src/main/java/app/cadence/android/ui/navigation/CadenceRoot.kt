@@ -1027,7 +1027,7 @@ private fun SettingsTab(
                     contentAlignment = Alignment.Center,
                 ) {
                     Text(
-                        text = "Build with ❤ by FloppyPuff",
+                        text = "Built with ❤ by FloppyPuff",
                         color = colors.tertiary,
                         style = LinenCobaltTypography.caption,
                         textAlign = TextAlign.Center,

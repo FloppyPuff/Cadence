@@ -25,6 +25,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.UploadFile
 import androidx.compose.material.icons.rounded.CalendarToday
 import androidx.compose.material.icons.rounded.CloudOff
 import androidx.compose.material.icons.rounded.Download
@@ -367,11 +368,9 @@ fun ImportExportScreen(
                             Spacer(Modifier.height(14.dp))
                             LinenPrimaryButton(
                                 text = "选择 PDF 文件",
+                                leadingIcon = Icons.Outlined.UploadFile,
                                 enabled = !isBusy,
-                                onClick = {
-                                    haptics.click()
-                                    pdfPicker.launch(arrayOf("application/pdf"))
-                                },
+                                onClick = { pdfPicker.launch(arrayOf("application/pdf")) },
                                 modifier = Modifier.fillMaxWidth(),
                             )
                         }

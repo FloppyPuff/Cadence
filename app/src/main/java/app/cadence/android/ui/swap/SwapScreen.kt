@@ -26,6 +26,8 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.EditCalendar
+import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.DateRange
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.EventRepeat
@@ -69,6 +71,7 @@ import app.cadence.android.ui.components.LinenPrimaryButton
 import app.cadence.android.ui.components.LinenRuledSectionHead
 import app.cadence.android.ui.components.LinenSecondaryButton
 import app.cadence.android.ui.components.LinenSegmentedPillRow
+import app.cadence.android.ui.components.LinenTopBarTonalButton
 import app.cadence.android.ui.components.linenEdgeArrivalHaptics
 import app.cadence.android.ui.components.linenPressScale
 import app.cadence.android.ui.haptics.LocalLinenHaptics
@@ -143,26 +146,12 @@ fun SwapScreen(
                         overflow = TextOverflow.Ellipsis,
                     )
                 }
-                val addInteraction = remember { MutableInteractionSource() }
-                Box(
-                    modifier = Modifier
-                        .linenPressScale(addInteraction, pressedScale = 0.94f)
-                        .background(colors.cobaltFill, CircleShape)
-                        .clickable(
-                            interactionSource = addInteraction,
-                            indication = null,
-                            role = Role.Button,
-                        ) {
-                            haptics.click()
-                            showCreateSheet = true
-                        }
-                        .padding(horizontal = 14.dp, vertical = 8.dp),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Text(
-                        text = "+ 添加",
-                        color = colors.onCobalt,
-                        style = LinenCobaltTypography.action,
+                // 空态时中央已展示「添加第一条调休」大号主按钮，隐藏右上角添加钮避免双主视觉打架
+                if (swaps.isNotEmpty()) {
+                    LinenTopBarTonalButton(
+                        text = "添加",
+                        leadingIcon = Icons.Rounded.Add,
+                        onClick = { showCreateSheet = true },
                     )
                 }
             }
@@ -234,10 +223,8 @@ fun SwapScreen(
                                 Spacer(Modifier.height(16.dp))
                                 LinenPrimaryButton(
                                     text = "添加第一条调休",
-                                    onClick = {
-                                        haptics.click()
-                                        showCreateSheet = true
-                                    },
+                                    leadingIcon = Icons.Outlined.EditCalendar,
+                                    onClick = { showCreateSheet = true },
                                 )
                             }
                         }

@@ -25,12 +25,12 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Delete
+import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.CalendarMonth
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.DateRange
-import androidx.compose.material.icons.rounded.DeleteOutline
-import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Remove
 import androidx.compose.material.icons.rounded.Visibility
 import androidx.compose.material.icons.rounded.Weekend
@@ -65,6 +65,8 @@ import app.cadence.android.data.local.db.entity.TimeTableTemplateWithSlots
 import app.cadence.android.domain.util.WeekRangeFormatter
 import app.cadence.android.ui.components.LinenBackButton
 import app.cadence.android.ui.components.LinenBottomSheet
+import app.cadence.android.ui.components.LinenCardActionButton
+import app.cadence.android.ui.components.LinenCardActionTone
 import app.cadence.android.ui.components.LinenFormCaption
 import app.cadence.android.ui.components.LinenGroupedCard
 import app.cadence.android.ui.components.LinenInsetDivider
@@ -77,6 +79,7 @@ import app.cadence.android.ui.components.LinenSecondaryButton
 import app.cadence.android.ui.components.LinenSegmentedPillRow
 import app.cadence.android.ui.components.LinenStatusBadge
 import app.cadence.android.ui.components.LinenSwitchRow
+import app.cadence.android.ui.components.LinenTopBarTonalButton
 import app.cadence.android.ui.components.linenEdgeArrivalHaptics
 import app.cadence.android.ui.components.linenPressScale
 import app.cadence.android.ui.haptics.LocalLinenHaptics
@@ -187,7 +190,6 @@ fun QuickScheduleSwitchSheet(
         LinenPrimaryButton(
             text = "管理与新建课表",
             onClick = {
-                haptics.click()
                 onDismiss()
                 onOpenFullManager()
             },
@@ -251,29 +253,14 @@ fun ScheduleManagerScreen(
                     style = LinenCobaltTypography.sectionHead,
                     modifier = Modifier.weight(1f),
                 )
-                val addInteraction = remember { MutableInteractionSource() }
-                Box(
-                    modifier = Modifier
-                        .linenPressScale(addInteraction, pressedScale = 0.94f)
-                        .background(colors.cobaltFill, CircleShape)
-                        .clickable(
-                            interactionSource = addInteraction,
-                            indication = null,
-                            role = Role.Button,
-                        ) {
-                            haptics.click()
-                            editingSchedule = null
-                            isCreatingNew = true
-                        }
-                        .padding(horizontal = 14.dp, vertical = 8.dp),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Text(
-                        text = "+ 新建",
-                        color = colors.onCobalt,
-                        style = LinenCobaltTypography.action,
-                    )
-                }
+                LinenTopBarTonalButton(
+                    text = "新建",
+                    leadingIcon = Icons.Rounded.Add,
+                    onClick = {
+                        editingSchedule = null
+                        isCreatingNew = true
+                    },
+                )
             }
 
             Column(
@@ -329,35 +316,40 @@ fun ScheduleManagerScreen(
                                     style = LinenCobaltTypography.rowSub,
                                 )
                                 Spacer(Modifier.height(12.dp))
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(0.5.dp)
+                                        .background(colors.hairline.copy(alpha = 0.65f)),
+                                )
+                                Spacer(Modifier.height(11.dp))
                                 Row(
                                     modifier = Modifier.fillMaxWidth(),
                                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                                     verticalAlignment = Alignment.CenterVertically,
                                 ) {
                                     if (!isActive) {
-                                        LinenPill(
-                                            text = "设为当前",
-                                            tone = LinenPillTone.COBALT,
-                                            onClick = {
-                                                haptics.click()
-                                                onSelectSchedule(schedule.id)
-                                            },
+                                        LinenCardActionButton(
+                                            label = "设为当前",
+                                            tone = LinenCardActionTone.ACCENT,
+                                            onClick = { onSelectSchedule(schedule.id) },
                                         )
                                     }
                                     Spacer(Modifier.weight(1f))
-                                    ActionChipButton(
-                                        icon = Icons.Rounded.Edit,
+                                    LinenCardActionButton(
+                                        icon = Icons.Outlined.Edit,
                                         label = "编辑",
+                                        tone = LinenCardActionTone.NEUTRAL,
                                         onClick = {
-                                            haptics.click()
                                             isCreatingNew = false
                                             editingSchedule = schedule
                                         },
                                     )
-                                    ActionChipButton(
-                                        icon = Icons.Rounded.DeleteOutline,
+                                    LinenCardActionButton(
+                                        icon = Icons.Outlined.Delete,
                                         label = "删除",
-                                        isDanger = true,
+                                        tone = LinenCardActionTone.DANGER,
+                                        hapticOnClick = false,
                                         onClick = {
                                             if (schedules.size <= 1) {
                                                 haptics.reject()
@@ -402,16 +394,14 @@ fun ScheduleManagerScreen(
             dismissButton = {
                 LinenSecondaryButton(
                     text = "取消",
-                    onClick = {
-                        haptics.click()
-                        pendingDelete = null
-                    },
+                    onClick = { pendingDelete = null },
                 )
             },
             confirmButton = {
                 LinenSecondaryButton(
                     text = "确认删除",
                     isDanger = true,
+                    hapticOnClick = false,
                     onClick = {
                         val item = toDelete ?: return@LinenSecondaryButton
                         haptics.confirm()
@@ -805,42 +795,3 @@ private fun CompactNumberStepper(
     }
 }
 
-@Composable
-private fun ActionChipButton(
-    icon: androidx.compose.ui.graphics.vector.ImageVector,
-    label: String,
-    onClick: () -> Unit,
-    isDanger: Boolean = false,
-) {
-    val colors = LocalLinenColors.current
-    val interaction = remember { MutableInteractionSource() }
-    val bg = if (isDanger) colors.dangerSoft else colors.well
-    val fg = if (isDanger) colors.danger else colors.text
-
-    Row(
-        modifier = Modifier
-            .linenPressScale(interaction, pressedScale = 0.94f)
-            .background(bg, CircleShape)
-            .clickable(
-                interactionSource = interaction,
-                indication = null,
-                role = Role.Button,
-                onClick = onClick,
-            )
-            .padding(horizontal = 10.dp, vertical = 6.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Icon(
-            imageVector = icon,
-            contentDescription = null,
-            tint = fg,
-            modifier = Modifier.size(14.dp),
-        )
-        Spacer(Modifier.width(4.dp))
-        Text(
-            text = label,
-            color = fg,
-            style = LinenCobaltTypography.caption.copy(fontWeight = FontWeight.SemiBold),
-        )
-    }
-}

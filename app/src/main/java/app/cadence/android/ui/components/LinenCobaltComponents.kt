@@ -71,19 +71,19 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.dropShadow
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.FilterQuality
-import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.TransformOrigin
-import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.graphics.lerp as lerpColor
+import androidx.compose.ui.graphics.shadow.Shadow
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
@@ -1159,15 +1159,10 @@ private fun LinenCompactSwitch(
         animationSpec = LinenMotion.PressSpring,
         label = "switchThumbStretch",
     )
-    val trackColorState = animateColorAsState(
-        targetValue = if (checked) colors.cobaltFill else colors.well,
+    val checkedProgressState = animateFloatAsState(
+        targetValue = if (checked) 1f else 0f,
         animationSpec = tween(durationMillis = animMs, easing = LinenMotion.EmphasizedEasing),
-        label = "switchTrackColor",
-    )
-    val borderColorState = animateColorAsState(
-        targetValue = if (checked) colors.cobaltFill else colors.hairline,
-        animationSpec = tween(durationMillis = animMs, easing = LinenMotion.EmphasizedEasing),
-        label = "switchBorderColor",
+        label = "switchCheckedProgress",
     )
     val thumbColorState = animateColorAsState(
         targetValue = when {
@@ -1185,15 +1180,21 @@ private fun LinenCompactSwitch(
             .size(width = 44.dp, height = 26.dp)
             .drawBehind {
                 val trackRadius = size.height / 2f
+                val progress = checkedProgressState.value.coerceIn(0f, 1f)
+                // 开启轨道采用与主按钮一致的纵向微渐变，关闭态平滑过渡回 well
+                val trackTop = lerpColor(colors.well, colors.primaryGradientTop, progress)
+                val trackBottom = lerpColor(colors.well, colors.primaryGradientBottom, progress)
                 drawRoundRect(
-                    color = trackColorState.value,
+                    brush = Brush.verticalGradient(listOf(trackTop, trackBottom)),
                     cornerRadius = CornerRadius(trackRadius, trackRadius),
                 )
-                val borderStroke = 1.dp.toPx()
+                val borderStroke = 0.85.dp.toPx()
                 val halfBorder = borderStroke / 2f
                 val innerRadius = (trackRadius - halfBorder).coerceAtLeast(0f)
+                val rimTop = lerpColor(colors.hairline, colors.primaryRimTop, progress)
+                val rimBottom = lerpColor(colors.hairline, colors.primaryRimBottom, progress)
                 drawRoundRect(
-                    color = borderColorState.value,
+                    brush = Brush.verticalGradient(listOf(rimTop, rimBottom)),
                     topLeft = Offset(halfBorder, halfBorder),
                     size = Size(size.width - borderStroke, size.height - borderStroke),
                     cornerRadius = CornerRadius(innerRadius, innerRadius),
@@ -1213,6 +1214,23 @@ private fun LinenCompactSwitch(
                 val thumbWidth = thumbDiameter + stretchPx
                 val thumbTop = (size.height - thumbDiameter) / 2f
 
+                // 白色圆形滑块轻微立体投影（双层偏移柔影，零离屏模糊开销）
+                val outerShadowOffset = 1.6.dp.toPx()
+                val outerExpand = 0.8.dp.toPx()
+                drawRoundRect(
+                    color = colors.switchThumbShadowColor.copy(alpha = colors.switchThumbShadowAlpha * 0.42f),
+                    topLeft = Offset(thumbLeft - outerExpand / 2f, thumbTop + outerShadowOffset),
+                    size = Size(thumbWidth + outerExpand, thumbDiameter),
+                    cornerRadius = CornerRadius(thumbRadius, thumbRadius),
+                )
+                val innerShadowOffset = 0.8.dp.toPx()
+                drawRoundRect(
+                    color = colors.switchThumbShadowColor.copy(alpha = colors.switchThumbShadowAlpha * 0.65f),
+                    topLeft = Offset(thumbLeft, thumbTop + innerShadowOffset),
+                    size = Size(thumbWidth, thumbDiameter),
+                    cornerRadius = CornerRadius(thumbRadius, thumbRadius),
+                )
+
                 drawRoundRect(
                     color = thumbColorState.value,
                     topLeft = Offset(thumbLeft, thumbTop),
@@ -1223,7 +1241,7 @@ private fun LinenCompactSwitch(
                     val rimStroke = 0.5.dp.toPx()
                     val halfRim = rimStroke / 2f
                     drawRoundRect(
-                        color = Color(0x180F1115),
+                        color = colors.neutralBtnBorder.copy(alpha = 0.85f),
                         topLeft = Offset(thumbLeft + halfRim, thumbTop + halfRim),
                         size = Size(thumbWidth - rimStroke, thumbDiameter - rimStroke),
                         cornerRadius = CornerRadius(
@@ -1536,66 +1554,24 @@ fun LinenFloatingTabBar(
     )
     val pillColor = colors.cobaltSoft
 
-    val pillShadowModifier = if (!colors.isDark) {
-        val shadowArgb = colors.ink.copy(alpha = 0.12f).toArgb()
-        val cachedShadow = remember(density, shadowArgb, effectiveBarWidth) {
-            val scale = 0.22f
-            val pillW = with(density) { effectiveBarWidth.toPx() }
-            val pillH = with(density) { 52.dp.toPx() }
-            val blurRadius = with(density) { 8.dp.toPx() }
-            val yOffset = with(density) { 2.0.dp.toPx() }
-            val pad = ceil(blurRadius * 1.75f)
-            val fullW = pillW + pad * 2f
-            val fullH = pillH + pad * 2f
-            val bmpW = ceil(fullW * scale).toInt().coerceAtLeast(1)
-            val bmpH = ceil(fullH * scale).toInt().coerceAtLeast(1)
-            val bmp = android.graphics.Bitmap.createBitmap(bmpW, bmpH, android.graphics.Bitmap.Config.ARGB_8888)
-            val canvas = android.graphics.Canvas(bmp)
-            val paint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
-                color = shadowArgb
-                maskFilter = android.graphics.BlurMaskFilter(
-                    (blurRadius * scale).coerceAtLeast(1f),
-                    android.graphics.BlurMaskFilter.Blur.NORMAL,
-                )
-            }
-            val sPad = pad * scale
-            val sR = (pillH * scale) / 2f
-            canvas.drawRoundRect(
-                android.graphics.RectF(sPad, sPad, sPad + pillW * scale, sPad + pillH * scale),
-                sR,
-                sR,
-                paint,
-            )
-            Pair(
-                bmp.asImageBitmap(),
-                floatArrayOf(-pad, -pad + yOffset, fullW, fullH),
-            )
-        }
-        Modifier.drawBehind {
-            val (shadowImage, metrics) = cachedShadow
-            drawImage(
-                image = shadowImage,
-                dstOffset = IntOffset(metrics[0].roundToInt(), metrics[1].roundToInt()),
-                dstSize = IntSize(metrics[2].roundToInt(), metrics[3].roundToInt()),
-                filterQuality = FilterQuality.Low,
-            )
-        }
-    } else {
-        Modifier
-    }
-    val pillBgColor = colors.floatingBar.copy(
-        alpha = if (colors.isDark) 0.96f else 0.97f,
+    val pillShadowModifier = Modifier.dropShadow(
+        shape = CircleShape,
+        shadow = Shadow(
+            radius = 22.dp,
+            color = colors.floatingShadowColor,
+            offset = DpOffset(0.dp, 8.dp),
+            alpha = colors.floatingShadowAlpha,
+        ),
     )
-    val pillRimBrush = if (colors.isDark) {
-        Brush.verticalGradient(
-            colors = listOf(
-                Color.White.copy(alpha = 0.20f),
-                Color.White.copy(alpha = 0.07f),
-            ),
-        )
-    } else {
-        SolidColor(colors.hairline.copy(alpha = 0.85f))
-    }
+    val pillSurfaceBrush = Brush.verticalGradient(
+        colors = listOf(
+            colors.floatingSurfaceTop.copy(alpha = if (colors.isDark) 0.96f else 0.98f),
+            colors.floatingSurfaceBottom.copy(alpha = if (colors.isDark) 0.96f else 0.97f),
+        ),
+    )
+    val pillRimBrush = Brush.verticalGradient(
+        colors = listOf(colors.floatingRimTop, colors.floatingRimBottom),
+    )
     val bottomPaper = colors.paper
     val bottomScrimFadeEndPx = with(density) { 27.dp.toPx() }
     val bottomScrimBrush = remember(bottomPaper, bottomScrimFadeEndPx) {
@@ -1641,8 +1617,8 @@ fun LinenFloatingTabBar(
                     .width(effectiveBarWidth)
                     .height(52.dp)
                     .then(pillShadowModifier)
-                    .background(pillBgColor, CircleShape)
-                    .border(1.dp, pillRimBrush, CircleShape)
+                    .background(pillSurfaceBrush, CircleShape)
+                    .border(0.8.dp, pillRimBrush, CircleShape)
                     .pointerInput(density, haptics, tabCount) {
                         if (tabCount <= 1) return@pointerInput
                         val touchSlop = viewConfiguration.touchSlop
@@ -1855,9 +1831,8 @@ fun LinenFloatingTabBar(
 }
 
 /**
- * 顶栏统一圆形图标按钮：
- * - 浅色模式采用纯白纸面 [LinenCobaltColors.card] + 细描边，在 [LinenCobaltColors.paper] 顶栏上清晰可辨；
- * - 暗色模式采用 [LinenCobaltColors.well] + 微弱描边，保持统一边界质感。
+ * 顶栏统一圆形图标按钮（柔和微渐变 + 0.8dp 顶部受光高光描边 + 弥散柔影 + 按压弹性压暗）：
+ * 所有颜色与投影透明度均来自主题令牌，深浅色模式无硬编码白边。
  */
 @Composable
 fun LinenTopBarIconButton(
@@ -1870,24 +1845,39 @@ fun LinenTopBarIconButton(
     val colors = LocalLinenColors.current
     val haptics = LocalLinenHaptics.current
     val interaction = remember { MutableInteractionSource() }
-    val bg = when {
-        isAccent -> colors.cobaltSoft
-        colors.isDark -> colors.well
-        else -> colors.card
+    val bgBrush = if (isAccent) {
+        Brush.verticalGradient(listOf(colors.tonalAccentTop, colors.tonalAccentBottom))
+    } else {
+        Brush.verticalGradient(listOf(colors.floatingSurfaceTop, colors.floatingSurfaceBottom))
     }
-    val borderColor = when {
-        isAccent -> colors.cobalt.copy(alpha = if (colors.isDark) 0.28f else 0.18f)
-        colors.isDark -> colors.hairline.copy(alpha = 0.85f)
-        else -> colors.ink.copy(alpha = 0.10f)
+    val rimBrush = if (isAccent) {
+        Brush.verticalGradient(listOf(colors.tonalAccentBorder, colors.tonalAccentBorder.copy(alpha = colors.tonalAccentBorder.alpha * 0.55f)))
+    } else {
+        Brush.verticalGradient(listOf(colors.floatingRimTop, colors.floatingRimBottom))
     }
     val fg = if (isAccent) colors.cobalt else colors.ink
 
     Box(
         modifier = modifier
             .size(36.dp)
-            .linenPressScale(interaction, pressedScale = 0.92f)
-            .background(bg, CircleShape)
-            .border(0.75.dp, borderColor, CircleShape)
+            .linenPressScale(interaction, pressedScale = 0.96f)
+            .dropShadow(
+                shape = CircleShape,
+                shadow = Shadow(
+                    radius = 12.dp,
+                    color = if (isAccent) colors.primaryGlowColor else colors.floatingShadowColor,
+                    offset = DpOffset(0.dp, 3.dp),
+                    alpha = if (isAccent) {
+                        if (colors.isDark) 0.18f else 0.12f
+                    } else {
+                        colors.floatingShadowAlpha * 0.72f
+                    },
+                ),
+            )
+            .clip(CircleShape)
+            .background(bgBrush)
+            .border(0.8.dp, rimBrush, CircleShape)
+            .linenPressDim(interaction)
             .clickable(
                 interactionSource = interaction,
                 indication = null,
