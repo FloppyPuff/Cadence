@@ -373,10 +373,9 @@ fun CadenceRoot(
         onDeepLinkConsumed()
     }
     val hasFullOverlay = editorTarget != null || activeSubScreen != SubScreen.NONE
-    // 仅在「今日」与「设置」页允许横向滑入「课表」；在「课表」页禁用外层滑动以彻底避免与翻周手势冲突
-    // 基于 settledPage 判定，保证滑入课表的收尾惯性动画完整落位不被中途截断
+    // 「今日」页内置跟手翻日 HorizontalPager，因此仅在「设置」页允许外层向右滑入「课表」，彻底避免手势抢夺
     val canSwipeToSchedule by remember(hasFullOverlay) {
-        derivedStateOf { !hasFullOverlay && tabPagerState.settledPage != TAB_SCHEDULE }
+        derivedStateOf { !hasFullOverlay && tabPagerState.settledPage == TAB_SETTINGS }
     }
 
     val overlayEnter = if (reducedMotion) {
