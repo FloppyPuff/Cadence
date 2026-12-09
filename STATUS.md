@@ -30,6 +30,15 @@
 6. **主包真实课前闹钟后台定点拉起 FGS：通过**（用户主包实测）——后台闹钟触发后 FGS 以 `isForeground=true foregroundId=61900` 正常启动，实况通知为同一个 61900。
 7. **主包划掉后台 700ms 静默恢复：通过**（用户主包实测）——划掉多任务后通知在 700ms 内静默补回，进程与 FGS 存活。
 
+## 路线 1（零常驻）真机实验：NO-GO（2026-12-09，分支 `exp/zero-resident-route1`）
+- 实验内容：旁路 FGS（`Route1Experiment.DISABLE_FGS`）+ 纯 `notify(61900)` + `setExcludeFromRecents(true)` + 5min 脉冲；SEED 临时课表为「上课中」。
+- 阶段一通过：SEED 后通知 61900 正常投递，`dumpsys activity services` 无 `LiveReminderTaskGuardService`，任务 `isExcluded=true`（多任务卡片隐藏）。
+- 阶段二**一键清理失败**（PMW110 ColorOS 17）：
+  - `23:28:16.082 am_kill: [0,693,app.cadence.android,430,430,o-kill(40) K|null with swipe up]`
+  - `23:28:16.083 am_kill: [0,693,app.cadence.android,430,remove task,0]`
+  - 清理后 `pidof` 为空、活动 61900 消失；闹钟**未被清零**，23:29:35 由 `ClassReminderReceiver` 脉冲冷启动（pid 6522）并补回通知 —— 但实况通知出现 **79 秒空窗**（23:28:16 → 23:29:35）。
+- 结论：隐藏多任务卡片不能阻止 ColorOS 一键清理杀进程；仅靠闹钟冷启动存在可见空窗，不满足流体云连续可见要求。**维持最小 FGS 方案**，实验代码已全部还原，临时课表已 CLEANUP。
+
 ## 未完成 / 可选复验
 - 课中 5 分钟脉冲推进、Chronometer 倒计时、背靠背交棒、下课准时收回尚未逐项单独复验（不阻塞本次存档）。
 - 代码已提交 `e6d6359`；本 STATUS.md 随存档提交。
