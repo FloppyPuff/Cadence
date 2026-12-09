@@ -44,6 +44,7 @@ import androidx.compose.material.icons.rounded.Weekend
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
@@ -53,6 +54,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -62,6 +64,7 @@ import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.graphics.Brush
@@ -100,7 +103,11 @@ import app.cadence.android.ui.components.LinenStatusBadge
 import app.cadence.android.ui.components.linenEdgeArrivalHaptics
 import app.cadence.android.ui.components.linenPressScale
 import app.cadence.android.ui.haptics.LocalLinenHaptics
+import app.cadence.android.ui.motion.BindMotionPagerDismiss
+import app.cadence.android.ui.motion.BindMotionScrollDismiss
 import app.cadence.android.ui.motion.LocalMotionAnchorRegistry
+import app.cadence.android.ui.motion.LocalMotionSilentScroll
+import app.cadence.android.ui.motion.LocalMotionTabIndex
 import app.cadence.android.ui.motion.SharedMotionKeys
 import app.cadence.android.ui.motion.motionAnchor
 import app.cadence.android.ui.theme.DisplayFontFamily
@@ -181,6 +188,27 @@ fun TodayScheduleScreen(
         initialPage = DAY_PAGER_CENTER,
         pageCount = { DAY_PAGER_COUNT },
     )
+    // 日 Pager 弹簧尾段点击：先对齐到 currentPage 再起飞，保证起飞跟手且收起返回精准落位
+    BindMotionPagerDismiss(dayPagerState)
+    val openDetailWithSettledDay: (CourseConflictGroup, String) -> Unit = remember(
+        onOpenCourseDetail,
+        dayPagerState,
+        scope,
+    ) {
+        { group, sourceTag ->
+            val needsSnap = dayPagerState.currentPage == dayPagerState.targetPage &&
+                dayPagerState.currentPageOffsetFraction.absoluteValue > 0.001f
+            if (needsSnap) {
+                scope.launch {
+                    dayPagerState.scrollToPage(dayPagerState.currentPage)
+                    withFrameNanos { }
+                    onOpenCourseDetail(group, sourceTag)
+                }
+            } else {
+                onOpenCourseDetail(group, sourceTag)
+            }
+        }
+    }
     var lastProgrammaticPage by remember { mutableIntStateOf(-1) }
 
 
@@ -299,8 +327,10 @@ fun TodayScheduleScreen(
                         dayResult = pageResult,
                         slotMap = slotMap,
                         nowTime = nowTime,
+                        dayPagerState = dayPagerState,
+                        page = page,
                         onAddCourse = onAddCourse,
-                        onOpenCourseDetail = onOpenCourseDetail,
+                        onOpenCourseDetail = openDetailWithSettledDay,
                         modifier = Modifier.fillMaxSize(),
                     )
                 }
@@ -651,6 +681,8 @@ private fun DaySchedulePageContent(
     dayResult: DayScheduleResult?,
     slotMap: Map<Int, TimeSlotEntity>,
     nowTime: LocalTime,
+    dayPagerState: PagerState,
+    page: Int,
     onAddCourse: (prefillDayOfWeek: Int?, prefillStartNode: Int?) -> Unit,
     onOpenCourseDetail: (CourseConflictGroup, sourceTag: String) -> Unit,
     modifier: Modifier = Modifier,
@@ -658,15 +690,36 @@ private fun DaySchedulePageContent(
     val colors = LocalLinenColors.current
     val haptics = LocalLinenHaptics.current
     val scrollState = rememberScrollState()
+    // 收起期开始纵向滚动：立即清场，交还真实滚动列表，杜绝原位空洞与跨行快照
+    BindMotionScrollDismiss(scrollState)
+    // 幕后静默滚动通道：仅当前可见日页响应，预加载的相邻日即使注册也绝不误滚
+    val silentScrollTargets = LocalMotionSilentScroll.current
+    val motionTab = LocalMotionTabIndex.current
+    DisposableEffect(silentScrollTargets, scrollState, dayPagerState, page) {
+        silentScrollTargets.register(motionTab, scrollState, scrollState) {
+            page == dayPagerState.currentPage
+        }
+        onDispose { silentScrollTargets.unregister(motionTab, scrollState) }
+    }
     val anchorRegistry = LocalMotionAnchorRegistry.current
     val listViewportHolder = remember { arrayOfNulls<Rect>(1) }
-    val listViewportProvider = remember(listViewportHolder) { { listViewportHolder[0] } }
+    val listViewportCoordsHolder = remember { arrayOfNulls<LayoutCoordinates>(1) }
+    // 实时视口：优先读取最新 LayoutCoordinates（仅在无景深缩放态被调用），回退到静止缓存
+    val listViewportProvider = remember {
+        {
+            listViewportCoordsHolder[0]?.takeIf { it.isAttached }?.boundsInRoot()
+                ?: listViewportHolder[0]
+        }
+    }
 
     Column(
         modifier = modifier
             .onGloballyPositioned { coords ->
-                if (coords.isAttached && anchorRegistry?.isUpdatesFrozen != true) {
-                    listViewportHolder[0] = coords.boundsInRoot()
+                if (coords.isAttached) {
+                    listViewportCoordsHolder[0] = coords
+                    if (anchorRegistry?.isUpdatesFrozen != true) {
+                        listViewportHolder[0] = coords.boundsInRoot()
+                    }
                 }
             }
             .linenEdgeArrivalHaptics(scrollState)

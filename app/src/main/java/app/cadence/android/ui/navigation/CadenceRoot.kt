@@ -47,14 +47,20 @@ import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextAlign
@@ -108,10 +114,19 @@ import app.cadence.android.ui.editor.ScheduleManagerScreen
 import app.cadence.android.ui.editor.TimeTemplateScreen
 import app.cadence.android.ui.haptics.LocalLinenHaptics
 import app.cadence.android.ui.importexport.ImportExportScreen
+import app.cadence.android.ui.motion.BindMotionScrollDismiss
 import app.cadence.android.ui.motion.ContainerMotionTokens
 import app.cadence.android.ui.motion.ContainerTransformHost
+import app.cadence.android.ui.motion.LocalMotionActiveSources
 import app.cadence.android.ui.motion.LocalMotionAnchorRegistry
+import app.cadence.android.ui.motion.LocalMotionDismissOwnedBy
+import app.cadence.android.ui.motion.LocalMotionEntryOwner
+import app.cadence.android.ui.motion.LocalMotionSilentScroll
+import app.cadence.android.ui.motion.LocalMotionTabIndex
+import app.cadence.android.ui.motion.MotionActiveSources
 import app.cadence.android.ui.motion.MotionAnchorRegistry
+import app.cadence.android.ui.motion.MotionConcurrencyPolicy
+import app.cadence.android.ui.motion.MotionSilentScrollTargets
 import app.cadence.android.ui.motion.MotionSpeedPreset
 import app.cadence.android.ui.motion.SharedMotionKeys
 import app.cadence.android.ui.motion.blockUnderlyingTouches
@@ -258,25 +273,116 @@ fun CadenceRoot(
     }
 
     val anchorRegistry = remember { MotionAnchorRegistry() }
+    val tabActiveSources = remember { MotionActiveSources() }
+    val silentScrollTargets = remember { MotionSilentScrollTargets() }
     val primaryController = rememberContainerTransformController<PrimaryOverlayRoute>(
         anchorRegistry = anchorRegistry,
+        silentScrollTargets = silentScrollTargets,
         bindToRegistry = false,
     )
     val editorController = rememberContainerTransformController<CourseEditorTarget>(
         anchorRegistry = anchorRegistry,
+        silentScrollTargets = silentScrollTargets,
         bindToRegistry = false,
     )
-    // 双层栈统一单源锚点绑定：顶层编辑页优先，否则由课程详情/设置二级页派生；任一浮层活跃期间冻结母页坐标刷新
+    // 顶层浮层归属：Z=2 编辑页优先，否则 Z=1 详情/设置二级页；DeepLink 为 null
+    val topEntryOwner: () -> Int? = remember(primaryController, editorController) {
+        {
+            val editorEntry = editorController.currentEntry
+            if (editorEntry != null) editorEntry.ownerTab else primaryController.currentEntry?.ownerTab
+        }
+    }
+    // 滚动/翻页清场：仅当顶层 entry 归属该 Tab 时，两层一起立即清场
+    val dismissOwnedBy: (Int) -> Unit = remember(primaryController, editorController) {
+        { tab ->
+            val editorOwned = editorController.currentEntry?.ownerTab == tab
+            val primaryOwned = primaryController.currentEntry?.ownerTab == tab
+            if (editorOwned || primaryOwned) {
+                editorController.dismissImmediate()
+                primaryController.dismissImmediate()
+            }
+        }
+    }
+    // 双层栈统一单源锚点绑定：顶层编辑页优先，否则由课程详情/设置二级页派生；
+    // 浮层存在、外层 Pager 运动、或任一 Tab 有活跃滚动/内层翻页源时冻结母页坐标刷新。
     DisposableEffect(anchorRegistry, primaryController, editorController) {
         anchorRegistry.bindHiddenKeyProvider {
             editorController.hiddenAnchorKey ?: primaryController.hiddenAnchorKey
         }
         anchorRegistry.bindFreezeUpdatesProvider {
-            primaryController.isVisible || editorController.isVisible
+            MotionConcurrencyPolicy.shouldFreezeAnchorUpdates(
+                entryVisible = primaryController.isVisible || editorController.isVisible,
+                pagerMoving = MotionConcurrencyPolicy.shouldTreatPagerAsMoving(
+                    currentPage = tabPagerState.currentPage,
+                    targetPage = tabPagerState.targetPage,
+                    offsetFraction = tabPagerState.currentPageOffsetFraction,
+                ),
+                tabContentActive = tabActiveSources.isAnyActive(),
+            )
         }
         onDispose {
             anchorRegistry.bindHiddenKeyProvider { null }
             anchorRegistry.bindFreezeUpdatesProvider { false }
+        }
+    }
+    // 切 Tab 安全网：程序化/手势使 Pager 离开 entry 归属页时，立即清场，杜绝旧 Tab 快照跨页闪现
+    LaunchedEffect(tabPagerState, primaryController, editorController) {
+        snapshotFlow {
+            Triple(
+                tabPagerState.currentPage,
+                tabPagerState.targetPage,
+                tabPagerState.currentPageOffsetFraction,
+            )
+        }.collect { (currentPage, targetPage, offsetFraction) ->
+            if (MotionConcurrencyPolicy.shouldDismissForTabChange(
+                    ownerTab = topEntryOwner(),
+                    currentPage = currentPage,
+                    targetPage = targetPage,
+                    offsetFraction = offsetFraction,
+                )
+            ) {
+                editorController.dismissImmediate()
+                primaryController.dismissImmediate()
+            }
+        }
+    }
+    // 解冻瞬间主动刷新：切页/滚动停稳后 onGloballyPositioned 不再回调，必须从最新 LayoutCoordinates 补采；
+    // 先等一帧让 0.95f 景深缩放矩阵真正回到 1.0f，避免复采读到残缩放坐标
+    LaunchedEffect(anchorRegistry) {
+        snapshotFlow { anchorRegistry.isUpdatesFrozen }
+            .distinctUntilChanged()
+            .collect { frozen ->
+                if (!frozen) {
+                    withFrameNanos { }
+                    anchorRegistry.refreshAllFromCoordinates()
+                }
+            }
+    }
+    // 页面运动期间拒绝起飞：Pager 滚动/偏移未归零/当前 Tab 有活跃滚动或内层翻页源时忽略 open
+    fun canStartMotionForTab(tab: Int): Boolean {
+        return !MotionConcurrencyPolicy.shouldRejectOpen(
+            currentPage = tabPagerState.currentPage,
+            targetPage = tabPagerState.targetPage,
+            pageOffsetFraction = tabPagerState.currentPageOffsetFraction,
+            tabContentActive = tabActiveSources.isActive(tab),
+        )
+    }
+    /**
+     * 弹簧尾段（current == target 且 offset < 0.06f）点击时先把 Pager 对齐到 currentPage，
+     * 等一帧布局落定后再起飞：起飞跟手且收起返回精准落位，不做强制横向补偿。
+     */
+    fun openWithSettledTabPager(block: () -> Unit) {
+        val pager = tabPagerState
+        val needsSnap = pager.currentPage == pager.targetPage &&
+            pager.currentPageOffsetFraction.absoluteValue > 0.001f
+        if (needsSnap) {
+            coroutineScope.launch {
+                pager.scrollToPage(pager.currentPage)
+                withFrameNanos { }
+                block()
+            }
+        } else {
+            block()
         }
     }
     var showQuickScheduleSheet by remember { mutableStateOf(false) }
@@ -451,56 +557,88 @@ fun CadenceRoot(
             slideOutVertically(tween(220, easing = LinenMotion.EmphasizedEasing)) { it / 16 }
     }
 
-    val stableJumpToScheduleTab = remember { { navigateToTab(TAB_SCHEDULE) } }
-    val stableJumpToTodayTab = remember { { navigateToTab(TAB_TODAY) } }
+    val stableJumpToScheduleTab = remember(primaryController, editorController) {
+        {
+            editorController.dismissImmediate()
+            primaryController.dismissImmediate()
+            navigateToTab(TAB_SCHEDULE)
+        }
+    }
+    val stableJumpToTodayTab = remember(primaryController, editorController) {
+        {
+            editorController.dismissImmediate()
+            primaryController.dismissImmediate()
+            navigateToTab(TAB_TODAY)
+        }
+    }
     val stableAddCourseFromToday = remember(editorController) {
         { day: Int?, node: Int? ->
-            editorController.open(
-                payload = CourseEditorTarget(
-                    prefillDayOfWeek = day,
-                    prefillStartNode = node,
-                ),
-                anchorKey = if (node == 1) SharedMotionKeys.createAction("today_empty_add") else null,
-                fallbackCornerDp = 22f,
-            )
+            if (canStartMotionForTab(TAB_TODAY)) {
+                openWithSettledTabPager {
+                    editorController.open(
+                        payload = CourseEditorTarget(
+                            prefillDayOfWeek = day,
+                            prefillStartNode = node,
+                        ),
+                        anchorKey = if (node == 1) SharedMotionKeys.createAction("today_empty_add") else null,
+                        fallbackCornerDp = 22f,
+                        ownerTab = TAB_TODAY,
+                    )
+                }
+            }
         }
     }
     val stableAddCourseFromWeek = remember(editorController) {
         { day: Int?, node: Int?, step: Int? ->
-            val anchor = if (day == null && node == null) {
-                SharedMotionKeys.createAction("week_topbar_add")
-            } else {
-                null
+            if (canStartMotionForTab(TAB_SCHEDULE)) {
+                openWithSettledTabPager {
+                    val anchor = if (day == null && node == null) {
+                        SharedMotionKeys.createAction("week_topbar_add")
+                    } else {
+                        null
+                    }
+                    editorController.open(
+                        payload = CourseEditorTarget(
+                            prefillDayOfWeek = day,
+                            prefillStartNode = node,
+                            prefillStep = step,
+                        ),
+                        anchorKey = anchor,
+                        fallbackCornerDp = 20f,
+                        ownerTab = TAB_SCHEDULE,
+                    )
+                }
             }
-            editorController.open(
-                payload = CourseEditorTarget(
-                    prefillDayOfWeek = day,
-                    prefillStartNode = node,
-                    prefillStep = step,
-                ),
-                anchorKey = anchor,
-                fallbackCornerDp = 20f,
-            )
         }
     }
     val stableOpenCourseDetailFromToday = remember(primaryController) {
         { group: CourseConflictGroup, sourceTag: String ->
-            val p = group.primary
-            primaryController.open(
-                payload = PrimaryOverlayRoute.CourseDetail(group, sourceTag = sourceTag),
-                anchorKey = SharedMotionKeys.courseCard(sourceTag, p.course.id, p.node.dayOfWeek, p.startNode),
-                fallbackCornerDp = 16f,
-            )
+            if (canStartMotionForTab(TAB_TODAY)) {
+                openWithSettledTabPager {
+                    val p = group.primary
+                    primaryController.open(
+                        payload = PrimaryOverlayRoute.CourseDetail(group, sourceTag = sourceTag),
+                        anchorKey = SharedMotionKeys.courseCard(sourceTag, p.course.id, p.node.dayOfWeek, p.startNode),
+                        fallbackCornerDp = 16f,
+                        ownerTab = TAB_TODAY,
+                    )
+                }
+            }
         }
     }
     val stableOpenCourseDetailFromWeek = remember(primaryController) {
         { group: CourseConflictGroup, sourceTag: String ->
-            val p = group.primary
-            primaryController.open(
-                payload = PrimaryOverlayRoute.CourseDetail(group, sourceTag = sourceTag),
-                anchorKey = SharedMotionKeys.courseCard(sourceTag, p.course.id, p.node.dayOfWeek, p.startNode),
-                fallbackCornerDp = 12f,
-            )
+            if (canStartMotionForTab(TAB_SCHEDULE)) {
+                openWithSettledTabPager {
+                    val p = group.primary
+                    primaryController.open(
+                        payload = PrimaryOverlayRoute.CourseDetail(group, sourceTag = sourceTag),
+                        anchorKey = SharedMotionKeys.courseCard(sourceTag, p.course.id, p.node.dayOfWeek, p.startNode),
+                        fallbackCornerDp = 12f,
+                        ownerTab = TAB_SCHEDULE,
+                    )
+                }
+            }
         }
     }
     val stableOpenScheduleSheet = remember { { showQuickScheduleSheet = true } }
@@ -509,11 +647,16 @@ fun CadenceRoot(
     }
     val openSubScreenFromSettings = remember(primaryController) {
         { target: SubScreen, routeKey: String ->
-            primaryController.open(
-                payload = PrimaryOverlayRoute.SettingsSub(target),
-                anchorKey = SharedMotionKeys.settingItem(routeKey),
-                fallbackCornerDp = 16f,
-            )
+            if (canStartMotionForTab(TAB_SETTINGS)) {
+                openWithSettledTabPager {
+                    primaryController.open(
+                        payload = PrimaryOverlayRoute.SettingsSub(target),
+                        anchorKey = SharedMotionKeys.settingItem(routeKey),
+                        fallbackCornerDp = 16f,
+                        ownerTab = TAB_SETTINGS,
+                    )
+                }
+            }
         }
     }
     val stableOpenScheduleManager = remember(openSubScreenFromSettings) {
@@ -538,7 +681,13 @@ fun CadenceRoot(
         { openSubScreenFromSettings(SubScreen.WIDGET_HUB, "widget_hub") }
     }
 
-    CompositionLocalProvider(LocalMotionAnchorRegistry provides anchorRegistry) {
+    CompositionLocalProvider(
+        LocalMotionAnchorRegistry provides anchorRegistry,
+        LocalMotionEntryOwner provides topEntryOwner,
+        LocalMotionDismissOwnedBy provides dismissOwnedBy,
+        LocalMotionActiveSources provides tabActiveSources,
+        LocalMotionSilentScroll provides silentScrollTargets,
+    ) {
         Box(
             modifier = Modifier
                 .fillMaxSize()
@@ -572,8 +721,9 @@ fun CadenceRoot(
                     key = { it },
                     modifier = Modifier.fillMaxSize(),
                 ) { page ->
-                    Box(modifier = Modifier.fillMaxSize()) {
-                        when (page) {
+                    CompositionLocalProvider(LocalMotionTabIndex provides page) {
+                        Box(modifier = Modifier.fillMaxSize()) {
+                            when (page) {
                             TAB_TODAY -> TodayScheduleScreen(
                                 schedule = uiState.activeSchedule,
                                 timeSlots = sortedTimeSlots,
@@ -611,6 +761,7 @@ fun CadenceRoot(
                                 onHapticsEnabledChange = onHapticsEnabledChange,
                                 onMotionSpeedChange = onMotionSpeedChange,
                             )
+                            }
                         }
                     }
                 }
@@ -620,7 +771,12 @@ fun CadenceRoot(
                 CadenceFloatingTabOverlay(
                     tabPagerState = tabPagerState,
                     items = tabItems,
-                    onSelect = { navigateToTab(it) },
+                    onSelect = { tab ->
+                        // 底栏切页前先原子清场，杜绝旧 Tab 的源快照跨页滞留
+                        editorController.dismissImmediate()
+                        primaryController.dismissImmediate()
+                        navigateToTab(tab)
+                    },
                     onBarTopPositioned = { barTopPx ->
                         anchorRegistry.updateBottomOccludingTopPx(barTopPx)
                     },
@@ -657,6 +813,7 @@ fun CadenceRoot(
                                     payload = CourseEditorTarget(editingCourse = found),
                                     anchorKey = null,
                                     fallbackCornerDp = 20f,
+                                    ownerTab = primaryController.currentEntry?.ownerTab,
                                 )
                             }
                         },
@@ -769,6 +926,8 @@ fun CadenceRoot(
                             onBuildIcsContent = onBuildIcsContent,
                             onCelebrateSuccess = { msg ->
                                 confettiTrigger++
+                                // 导入成功需要立即切回课表：先原子清场，避免设置二级页快照跨 Tab 滞留
+                                primaryController.dismissImmediate()
                                 navigateToTab(TAB_SCHEDULE, animate = false)
                                 showToast(msg, false)
                             },
@@ -831,6 +990,7 @@ fun CadenceRoot(
                             payload = PrimaryOverlayRoute.SettingsSub(SubScreen.SCHEDULE_MANAGER),
                             anchorKey = null,
                             fallbackCornerDp = 16f,
+                            ownerTab = tabPagerState.settledPage,
                         )
                     },
                     onDismiss = { showQuickScheduleSheet = false },
@@ -1055,6 +1215,37 @@ private fun SettingsTab(
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
     val scrollState = rememberScrollState()
+    val anchorRegistry = LocalMotionAnchorRegistry.current
+    val settingsPageBoundsHolder = remember { arrayOfNulls<Rect>(1) }
+    val settingsPageCoordsHolder = remember { arrayOfNulls<LayoutCoordinates>(1) }
+    val settingsTopBarCoordsHolder = remember { arrayOfNulls<LayoutCoordinates>(1) }
+    var topBarBottomPx by remember { mutableFloatStateOf(0f) }
+    // 实时视口：优先读取 LayoutCoordinates（仅在无景深缩放态被调用），回退到静止缓存；
+    // 转场飞行期间由快照里起飞前缓存的 viewportClipRect 生效，绝不读 0.95f 缩放坐标。
+    val settingsViewportProvider = remember {
+        {
+            val page = settingsPageCoordsHolder[0]?.takeIf { it.isAttached }?.boundsInRoot()
+                ?: settingsPageBoundsHolder[0]
+            val top = settingsTopBarCoordsHolder[0]?.takeIf { it.isAttached }?.boundsInRoot()?.bottom
+                ?: topBarBottomPx
+            if (page != null && top > 0f) {
+                Rect(left = page.left, top = top, right = page.right, bottom = page.bottom)
+            } else {
+                null
+            }
+        }
+    }
+
+    // 设置页纵向滚动为真实运动时：登记活跃源并立即清场本 Tab 的浮层
+    BindMotionScrollDismiss(scrollState)
+
+    // 幕后静默滚动通道：设置页单列滚动，供被顶栏 / 悬浮底栏遮挡的设置项在全屏遮蔽期推入安全区
+    val silentScrollTargets = LocalMotionSilentScroll.current
+    val motionTab = LocalMotionTabIndex.current
+    DisposableEffect(silentScrollTargets, scrollState, motionTab) {
+        silentScrollTargets.register(motionTab, scrollState, scrollState) { true }
+        onDispose { silentScrollTargets.unregister(motionTab, scrollState) }
+    }
 
     var resumeTick by remember { mutableIntStateOf(0) }
     DisposableEffect(lifecycleOwner) {
@@ -1104,14 +1295,25 @@ private fun SettingsTab(
         themeShortLabel
     }
 
-    Box(modifier = Modifier.fillMaxSize()) {
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .onGloballyPositioned { coords ->
+                if (coords.isAttached) {
+                    settingsPageCoordsHolder[0] = coords
+                    if (anchorRegistry?.isUpdatesFrozen != true) {
+                        settingsPageBoundsHolder[0] = coords.boundsInRoot()
+                    }
+                }
+            },
+    ) {
         Column(
             modifier = Modifier
                 .fillMaxSize()
                 .linenEdgeArrivalHaptics(scrollState)
                 .verticalScroll(scrollState)
                 .statusBarsPadding()
-                .padding(top = 68.dp, start = LinenCobaltSpacing.margin, end = LinenCobaltSpacing.margin),
+                .padding(top = 52.dp, start = LinenCobaltSpacing.margin, end = LinenCobaltSpacing.margin),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
             Column(modifier = Modifier.widthIn(max = 560.dp).fillMaxWidth()) {
@@ -1127,6 +1329,8 @@ private fun SettingsTab(
                             key = SharedMotionKeys.settingItem("schedule_manager"),
                             cornerRadiusDp = 16f,
                             surfaceColor = colors.card,
+                            viewportClipProvider = settingsViewportProvider,
+                            respectBottomOccludingBar = true,
                         ),
                     )
                     LinenInsetDivider()
@@ -1139,6 +1343,8 @@ private fun SettingsTab(
                             key = SharedMotionKeys.settingItem("time_templates"),
                             cornerRadiusDp = 16f,
                             surfaceColor = colors.card,
+                            viewportClipProvider = settingsViewportProvider,
+                            respectBottomOccludingBar = true,
                         ),
                     )
                     LinenInsetDivider()
@@ -1151,6 +1357,8 @@ private fun SettingsTab(
                             key = SharedMotionKeys.settingItem("swap_manager"),
                             cornerRadiusDp = 16f,
                             surfaceColor = colors.card,
+                            viewportClipProvider = settingsViewportProvider,
+                            respectBottomOccludingBar = true,
                         ),
                     )
                     LinenInsetDivider()
@@ -1163,11 +1371,13 @@ private fun SettingsTab(
                             key = SharedMotionKeys.settingItem("import_export"),
                             cornerRadiusDp = 16f,
                             surfaceColor = colors.card,
+                            viewportClipProvider = settingsViewportProvider,
+                            respectBottomOccludingBar = true,
                         ),
                     )
                 }
 
-                Spacer(Modifier.height(LinenCobaltSpacing.sectionGap))
+                Spacer(Modifier.height(16.dp))
 
                 // 分组 2：显示与组件
                 LinenRuledSectionHead(title = "显示与组件")
@@ -1181,6 +1391,8 @@ private fun SettingsTab(
                             key = SharedMotionKeys.settingItem("appearance"),
                             cornerRadiusDp = 16f,
                             surfaceColor = colors.card,
+                            viewportClipProvider = settingsViewportProvider,
+                            respectBottomOccludingBar = true,
                         ),
                     )
                     LinenInsetDivider()
@@ -1193,11 +1405,13 @@ private fun SettingsTab(
                             key = SharedMotionKeys.settingItem("widget_hub"),
                             cornerRadiusDp = 16f,
                             surfaceColor = colors.card,
+                            viewportClipProvider = settingsViewportProvider,
+                            respectBottomOccludingBar = true,
                         ),
                     )
                 }
 
-                Spacer(Modifier.height(LinenCobaltSpacing.sectionGap))
+                Spacer(Modifier.height(16.dp))
 
                 // 分组 3：提醒与交互
                 LinenRuledSectionHead(title = "提醒与交互")
@@ -1216,6 +1430,8 @@ private fun SettingsTab(
                             key = SharedMotionKeys.settingItem("reminder"),
                             cornerRadiusDp = 16f,
                             surfaceColor = colors.card,
+                            viewportClipProvider = settingsViewportProvider,
+                            respectBottomOccludingBar = true,
                         ),
                     )
                     LinenInsetDivider()
@@ -1232,7 +1448,7 @@ private fun SettingsTab(
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = 16.dp, vertical = 14.dp),
+                            .padding(horizontal = 16.dp, vertical = 10.dp),
                     ) {
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
@@ -1289,12 +1505,20 @@ private fun SettingsTab(
                     )
                 }
             }
-            Spacer(Modifier.navigationBarsPadding().height(108.dp))
+            Spacer(Modifier.navigationBarsPadding().height(112.dp))
         }
 
         LinenCollapsingTopBar(
             title = "设置",
             scrollState = scrollState,
+            onCoordinatesChanged = { coords ->
+                settingsTopBarCoordsHolder[0] = coords
+            },
+            onBoundsChanged = { bounds ->
+                if (anchorRegistry?.isUpdatesFrozen != true) {
+                    topBarBottomPx = bounds.bottom
+                }
+            },
         )
     }
 }

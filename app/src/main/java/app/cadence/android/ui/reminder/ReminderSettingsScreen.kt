@@ -134,13 +134,26 @@ fun ReminderSettingsScreen(
         mutableIntStateOf(schedule.reminderMinutesBefore.coerceIn(0, 30))
     }
 
-    // 返回前台时自动刷新系统权限状态
+    // 返回前台时自动刷新系统权限状态；权限从「未授权」恢复为「已授权」时立即重建排程，
+    // 否则此前降级/未排上的闹钟会一直持续到用户再次改动设置。
     DisposableEffect(lifecycleOwner) {
+        var lastNotifGranted = ReminderScheduler.hasNotificationPermission(context)
+        var lastExactGranted = ReminderScheduler.canScheduleExactAlarms(context)
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_RESUME) {
-                notifGranted = ReminderScheduler.hasNotificationPermission(context)
-                exactGranted = ReminderScheduler.canScheduleExactAlarms(context)
+                val newNotifGranted = ReminderScheduler.hasNotificationPermission(context)
+                val newExactGranted = ReminderScheduler.canScheduleExactAlarms(context)
+                notifGranted = newNotifGranted
+                exactGranted = newExactGranted
                 promotedGranted = ReminderScheduler.canPostPromotedNotifications(context)
+                if ((newNotifGranted && !lastNotifGranted) || (newExactGranted && !lastExactGranted)) {
+                    scope.launch {
+                        ReminderScheduler.scheduleNext(context)
+                        nextReminder = ReminderScheduler.previewNextReminder(context)
+                    }
+                }
+                lastNotifGranted = newNotifGranted
+                lastExactGranted = newExactGranted
             }
         }
         lifecycleOwner.lifecycle.addObserver(observer)

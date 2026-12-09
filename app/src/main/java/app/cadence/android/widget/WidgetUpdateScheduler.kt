@@ -92,6 +92,8 @@ object WidgetUpdateScheduler {
         WidgetRefreshHelper.refreshAll(context)
         scheduleNextTick(context)
         ReminderScheduler.scheduleNext(context)
+        // 课程/作息/调休变更后立刻幂等对齐流体云内容与脉冲链
+        ReminderScheduler.syncInProgressLiveUpdateIfNeeded(context, allowCatchUp = true)
     }
 }
 
@@ -102,7 +104,9 @@ class WidgetTickReceiver : BroadcastReceiver() {
             try {
                 WidgetRefreshHelper.refreshAll(context)
                 WidgetUpdateScheduler.scheduleNextTick(context)
-                ReminderScheduler.syncInProgressLiveUpdateIfNeeded(context)
+                // 边界 tick 可能被厂商省电策略延迟；allowCatchUp 让错过开课瞬间的
+                // 「上课中」相位仍能补上（同一相位只会投递一次）。
+                ReminderScheduler.syncInProgressLiveUpdateIfNeeded(context, allowCatchUp = true)
             } finally {
                 pendingResult.finish()
             }

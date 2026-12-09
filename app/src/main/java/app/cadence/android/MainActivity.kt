@@ -9,11 +9,14 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.lifecycleScope
+import app.cadence.android.reminder.ReminderScheduler
 import app.cadence.android.ui.navigation.DeepLinkRequest
 import app.cadence.android.ui.navigation.CadenceRoot
 import app.cadence.android.ui.theme.LinenCobaltTheme
 import app.cadence.android.widget.WidgetDeepLinks
 import dagger.hilt.android.AndroidEntryPoint
+import kotlinx.coroutines.launch
 
 @AndroidEntryPoint
 class MainActivity : ComponentActivity() {
@@ -64,6 +67,31 @@ class MainActivity : ComponentActivity() {
                     onHapticsEnabledChange = viewModel::setHapticsEnabled,
                     onMotionSpeedChange = viewModel::setMotionSpeed,
                     onNotificationGuideCompleted = viewModel::markNotificationGuideCompleted,
+                )
+            }
+        }
+    }
+
+    override fun onStart() {
+        super.onStart()
+        // 前台标志：仅前台期间允许启动任务划掉兜底哨兵（含「先开 App -> 闹钟弹出流体云」场景）
+        ReminderScheduler.setAppInForeground(this, true)
+    }
+
+    override fun onStop() {
+        ReminderScheduler.setAppInForeground(this, false)
+        super.onStop()
+    }
+
+    override fun onResume() {
+        super.onResume()
+        // 回到前台时的轻量自愈：课前/上课中的实况胶囊若因系统冻结、闹钟丢失而不在，
+        // 补发一次（同一节课同一相位只补一次，用户手动划掉后不会再弹）。
+        lifecycleScope.launch {
+            runCatching {
+                ReminderScheduler.syncInProgressLiveUpdateIfNeeded(
+                    context = this@MainActivity,
+                    allowCatchUp = true,
                 )
             }
         }

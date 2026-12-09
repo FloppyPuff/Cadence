@@ -31,49 +31,68 @@ class ClassReminderReceiver : BroadcastReceiver() {
         val subSlots = LiveUpdateFormatter.decodeSubSlots(
             intent.getStringExtra(ReminderScheduler.EXTRA_SUB_SLOTS),
         )
+        val isLivePulse = intent.getBooleanExtra(ReminderScheduler.EXTRA_LIVE_PULSE, false)
 
         val pendingResult = goAsync()
         CoroutineScope(Dispatchers.IO).launch {
             try {
-                val handledByStateMachine = runCatching {
-                    ReminderScheduler.syncInProgressLiveUpdateIfNeeded(
-                        context = context,
-                        forceFromAlarm = true,
-                    )
-                }.getOrDefault(false)
-
-                if (!handledByStateMachine && courseName.isNotBlank()) {
-                    val nowMs = System.currentTimeMillis()
-                    val fallbackPhase = if (classStartMillis > 0L && nowMs >= classStartMillis - 30_000L) {
-                        LiveUpdatePhase.IN_CLASS
-                    } else {
-                        LiveUpdatePhase.PRE_CLASS
+                when {
+                    isLivePulse -> {
+                        // 5 分钟离散脉冲：只更新仍在状态栏的通知；已被手动划掉则停链
+                        runCatching {
+                            ReminderScheduler.syncInProgressLiveUpdateIfNeeded(
+                                context = context,
+                                pulseOnly = true,
+                            )
+                        }
                     }
-                    ReminderScheduler.showClassNotification(
-                        context = context,
-                        payload = ClassNotificationPayload(
-                            scheduleId = scheduleId,
-                            courseId = courseId,
-                            nodeId = nodeId,
-                            courseName = courseName,
-                            room = room,
-                            teacher = teacher,
-                            startTimeText = startTime,
-                            endTimeText = endTime,
-                            classStartMillis = classStartMillis,
-                            classEndMillis = classEndMillis,
-                            startNode = startNode,
-                            endNode = endNode,
-                            colorHex = colorHex,
-                            subSlots = subSlots,
-                            phase = fallbackPhase,
-                        ),
-                    )
-                }
 
-                ReminderScheduler.scheduleNext(context)
-                WidgetRefreshHelper.refreshAll(context)
-                WidgetUpdateScheduler.scheduleNextTick(context)
+                    else -> {
+                        val handledByStateMachine = runCatching {
+                            ReminderScheduler.syncInProgressLiveUpdateIfNeeded(
+                                context = context,
+                                forceFromAlarm = true,
+                            )
+                        }.getOrDefault(false)
+
+                        if (!handledByStateMachine && courseName.isNotBlank()) {
+                            val nowMs = System.currentTimeMillis()
+                            val fallbackPhase = if (classStartMillis > 0L && nowMs >= classStartMillis - 30_000L) {
+                                LiveUpdatePhase.IN_CLASS
+                            } else {
+                                LiveUpdatePhase.PRE_CLASS
+                            }
+                            ReminderScheduler.showClassNotification(
+                                context = context,
+                                payload = ClassNotificationPayload(
+                                    scheduleId = scheduleId,
+                                    courseId = courseId,
+                                    nodeId = nodeId,
+                                    courseName = courseName,
+                                    room = room,
+                                    teacher = teacher,
+                                    startTimeText = startTime,
+                                    endTimeText = endTime,
+                                    classStartMillis = classStartMillis,
+                                    classEndMillis = classEndMillis,
+                                    startNode = startNode,
+                                    endNode = endNode,
+                                    colorHex = colorHex,
+                                    subSlots = subSlots,
+                                    phase = fallbackPhase,
+                                ),
+                            )
+                            // 兜底路径未经过状态机：补排一次脉冲链（刚投递成功，无需再查 activeNotifications）
+                            runCatching {
+                                ReminderScheduler.scheduleLivePulseNext(context, requireVisible = false)
+                            }
+                        }
+
+                        ReminderScheduler.scheduleNext(context)
+                        WidgetRefreshHelper.refreshAll(context)
+                        WidgetUpdateScheduler.scheduleNextTick(context)
+                    }
+                }
             } finally {
                 pendingResult.finish()
             }
@@ -82,7 +101,33 @@ class ClassReminderReceiver : BroadcastReceiver() {
 }
 
 /**
- * 开机自启、系统时间/时区变更恢复接收器：重新排程流体云上课提醒与小组件定时刷新。
+ * 覆盖安装（APK 更新）后系统会清空应用全部 AlarmManager 闹钟：
+ * 收到 MY_PACKAGE_REPLACED 后立即重建提醒与小组件排程，避免次日课前提醒静默失效。
+ */
+class AppUpdateReceiver : BroadcastReceiver() {
+
+    override fun onReceive(context: Context, intent: Intent) {
+        if (intent.action != Intent.ACTION_MY_PACKAGE_REPLACED) return
+
+        val pendingResult = goAsync()
+        CoroutineScope(Dispatchers.IO).launch {
+            try {
+                // 小组件刷新失败不能阻断提醒排程，逐步隔离异常。
+                runCatching { WidgetRefreshHelper.refreshAll(context) }
+                runCatching { WidgetUpdateScheduler.scheduleNextTick(context) }
+                runCatching { WidgetUpdateScheduler.ensureDailyFallbackWorker(context) }
+                runCatching { ReminderScheduler.scheduleNext(context) }
+                runCatching { ReminderScheduler.syncInProgressLiveUpdateIfNeeded(context, allowCatchUp = true) }
+            } finally {
+                pendingResult.finish()
+            }
+        }
+    }
+}
+
+/**
+ * 开机自启、系统时间/时区变更、精确闹钟权限变更恢复接收器：
+ * 重新排程流体云上课提醒、脉冲链与小组件定时刷新。
  */
 class BootCompletedReceiver : BroadcastReceiver() {
 
@@ -90,7 +135,8 @@ class BootCompletedReceiver : BroadcastReceiver() {
         val action = intent.action ?: return
         if (action != Intent.ACTION_BOOT_COMPLETED &&
             action != Intent.ACTION_TIME_CHANGED &&
-            action != Intent.ACTION_TIMEZONE_CHANGED
+            action != Intent.ACTION_TIMEZONE_CHANGED &&
+            action != ACTION_EXACT_ALARM_PERMISSION_CHANGED
         ) {
             return
         }
@@ -98,13 +144,20 @@ class BootCompletedReceiver : BroadcastReceiver() {
         val pendingResult = goAsync()
         CoroutineScope(Dispatchers.IO).launch {
             try {
-                WidgetRefreshHelper.refreshAll(context)
-                WidgetUpdateScheduler.scheduleNextTick(context)
-                WidgetUpdateScheduler.ensureDailyFallbackWorker(context)
-                ReminderScheduler.scheduleNext(context)
+                runCatching { WidgetRefreshHelper.refreshAll(context) }
+                runCatching { WidgetUpdateScheduler.scheduleNextTick(context) }
+                runCatching { WidgetUpdateScheduler.ensureDailyFallbackWorker(context) }
+                runCatching { ReminderScheduler.scheduleNext(context) }
+                runCatching { ReminderScheduler.syncInProgressLiveUpdateIfNeeded(context, allowCatchUp = true) }
             } finally {
                 pendingResult.finish()
             }
         }
+    }
+
+    private companion object {
+        /** Android 12+ 精确闹钟授权状态变化（授予/撤销）后立即重建排程 */
+        const val ACTION_EXACT_ALARM_PERMISSION_CHANGED =
+            "android.app.action.SCHEDULE_EXACT_ALARM_PERMISSION_STATE_CHANGED"
     }
 }

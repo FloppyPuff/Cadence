@@ -40,6 +40,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -64,6 +65,8 @@ import app.cadence.android.ui.components.LinenPrimaryButtonStyle
 import app.cadence.android.ui.components.LinenSegmentedPillRow
 import app.cadence.android.ui.components.linenEdgeArrivalHaptics
 import app.cadence.android.ui.haptics.LocalLinenHaptics
+import app.cadence.android.ui.motion.ContainerMotionTokens
+import app.cadence.android.ui.motion.LocalContainerFlightProgress
 import app.cadence.android.ui.motion.LocalContainerHandlesBack
 import app.cadence.android.ui.theme.LinenCobaltSpacing
 import app.cadence.android.ui.theme.LinenCobaltTypography
@@ -93,6 +96,8 @@ fun CourseDetailScreen(
     val colors = LocalLinenColors.current
     val haptics = LocalLinenHaptics.current
     val scrollState = rememberScrollState()
+    // 容器变形进度读取器：底部操作栏独立进退（迟到入场 / 抢跑离场），绘制期读取零重组
+    val containerFlight = LocalContainerFlightProgress.current
 
     // 实时同步最新课程与时段数据（从编辑页保存返回详情页时零延迟更新）
     val liveItems = remember(initialGroup, allCourses) {
@@ -325,7 +330,22 @@ fun CourseDetailScreen(
 
                     // 极简无脏阴影全圆角胶囊操作区（删除 + 编辑课程，零繁琐动线）
                     Row(
-                        modifier = Modifier.fillMaxWidth(),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .graphicsLayer {
+                                val footerProgress = if (containerFlight == null) {
+                                    // 无容器转场 / OFF 档直达：恒定完整显示
+                                    1f
+                                } else {
+                                    ContainerMotionTokens.computeFooterProgress(
+                                        progress = containerFlight.progress(),
+                                        predictiveProgress = containerFlight.predictiveProgress(),
+                                        isPredictiveCommitClosing = containerFlight.isPredictiveCommitClosing(),
+                                    )
+                                }
+                                alpha = footerProgress
+                                translationY = (1f - footerProgress) * 12.dp.toPx()
+                            },
                         horizontalArrangement = Arrangement.spacedBy(12.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {

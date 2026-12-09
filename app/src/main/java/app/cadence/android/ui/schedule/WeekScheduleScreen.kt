@@ -45,6 +45,7 @@ import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
@@ -54,22 +55,23 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.draw.dropShadow
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.shadow.Shadow
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.ParentDataModifier
 import androidx.compose.ui.layout.boundsInRoot
@@ -89,6 +91,7 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
+import kotlin.math.absoluteValue
 import kotlin.math.roundToInt
 import app.cadence.android.data.local.db.entity.CourseWithNodes
 import app.cadence.android.data.local.db.entity.ScheduleSwapEntity
@@ -110,7 +113,11 @@ import app.cadence.android.ui.components.LinenTopBarIconButton
 import app.cadence.android.ui.components.linenEdgeArrivalHaptics
 import app.cadence.android.ui.components.linenPressScale
 import app.cadence.android.ui.haptics.LocalLinenHaptics
+import app.cadence.android.ui.motion.BindMotionPagerDismiss
+import app.cadence.android.ui.motion.BindMotionScrollDismiss
 import app.cadence.android.ui.motion.LocalMotionAnchorRegistry
+import app.cadence.android.ui.motion.LocalMotionSilentScroll
+import app.cadence.android.ui.motion.LocalMotionTabIndex
 import app.cadence.android.ui.motion.SharedMotionKeys
 import app.cadence.android.ui.motion.motionAnchor
 import app.cadence.android.ui.theme.DisplayFontFamily
@@ -250,6 +257,8 @@ fun WeekScheduleScreen(
         initialPage = initialPage,
         pageCount = { totalWeeks },
     )
+    // 跟手翻周与容器收起并发时：立即清场本 Tab 浮层，杜绝周页快照跨周滞留
+    BindMotionPagerDismiss(pagerState)
 
     // 切换不同课表时自动对齐到该课表当前周
     LaunchedEffect(schedule.id, totalWeeks) {
@@ -334,10 +343,22 @@ fun WeekScheduleScreen(
             onAddCourse(dayOfWeek, nodeIndex, span)
         }
     }
-    val stableOnCourseGroupTap = remember(haptics, onOpenCourseDetail) {
+    val stableOnCourseGroupTap = remember(haptics, onOpenCourseDetail, pagerState, scope) {
         { group: CourseConflictGroup, sourceTag: String ->
             haptics.click()
-            onOpenCourseDetail(group, sourceTag)
+            // 周 Pager 弹簧尾段点击：先对齐到 currentPage 再起飞，保证起飞跟手且收起返回精准落位
+            val needsSnap = pagerState.currentPage == pagerState.targetPage &&
+                pagerState.currentPageOffsetFraction.absoluteValue > 0.001f
+            if (needsSnap) {
+                scope.launch {
+                    pagerState.scrollToPage(pagerState.currentPage)
+                    withFrameNanos { }
+                    onOpenCourseDetail(group, sourceTag)
+                }
+                Unit
+            } else {
+                onOpenCourseDetail(group, sourceTag)
+            }
         }
     }
 
@@ -387,6 +408,8 @@ fun WeekScheduleScreen(
                 WeekGridPage(
                     schedule = schedule,
                     weekGrid = weekGrid,
+                    pagerState = pagerState,
+                    page = page,
                     timeAxisDrawCache = timeAxisDrawCache,
                     sharedCardShape = sharedCardShape,
                     reducedMotion = reducedMotion,
@@ -636,6 +659,8 @@ private fun BackToCurrentWeekFab(
 private fun WeekGridPage(
     schedule: ScheduleTableEntity,
     weekGrid: WeekGridData,
+    pagerState: PagerState,
+    page: Int,
     timeAxisDrawCache: TimeAxisDrawCache,
     sharedCardShape: Shape,
     reducedMotion: Boolean,
@@ -647,6 +672,17 @@ private fun WeekGridPage(
     val colors = LocalLinenColors.current
     val haptics = LocalLinenHaptics.current
     val scrollState = rememberScrollState()
+    // 收起期开始纵向滚动：立即清场，交还真实滚动网格，杜绝原位空洞与跨行快照
+    BindMotionScrollDismiss(scrollState)
+    // 幕后静默滚动通道：仅当前可见周页响应，预加载的相邻周即使注册也绝不误滚
+    val silentScrollTargets = LocalMotionSilentScroll.current
+    val motionTab = LocalMotionTabIndex.current
+    DisposableEffect(silentScrollTargets, scrollState, pagerState, page) {
+        silentScrollTargets.register(motionTab, scrollState, scrollState) {
+            page == pagerState.currentPage
+        }
+        onDispose { silentScrollTargets.unregister(motionTab, scrollState) }
+    }
     var pendingSlot by remember(schedule.id, weekGrid.weekNumber, weekGrid.columns.size) {
         mutableStateOf<PendingAddSlot?>(null)
     }
@@ -752,14 +788,24 @@ private fun WeekGridPage(
         // 可滚动节次网格：静止态（!isUpdatesFrozen）记录可视滚动窗口边界，防底部卡片收起时戳穿悬浮底栏
         val anchorRegistry = LocalMotionAnchorRegistry.current
         val gridViewportHolder = remember { arrayOfNulls<Rect>(1) }
-        val gridViewportProvider = remember(gridViewportHolder) { { gridViewportHolder[0] } }
+        val gridViewportCoordsHolder = remember { arrayOfNulls<LayoutCoordinates>(1) }
+        // 实时视口：优先读取最新 LayoutCoordinates（仅在无景深缩放态被调用），回退到静止缓存
+        val gridViewportProvider = remember {
+            {
+                gridViewportCoordsHolder[0]?.takeIf { it.isAttached }?.boundsInRoot()
+                    ?: gridViewportHolder[0]
+            }
+        }
         Column(
             modifier = Modifier
                 .fillMaxWidth()
                 .weight(1f)
                 .onGloballyPositioned { coords ->
-                    if (coords.isAttached && anchorRegistry?.isUpdatesFrozen != true) {
-                        gridViewportHolder[0] = coords.boundsInRoot()
+                    if (coords.isAttached) {
+                        gridViewportCoordsHolder[0] = coords
+                        if (anchorRegistry?.isUpdatesFrozen != true) {
+                            gridViewportHolder[0] = coords.boundsInRoot()
+                        }
                     }
                 }
                 .linenEdgeArrivalHaptics(scrollState)
@@ -866,6 +912,57 @@ private fun WeekGridPage(
                                     )
                                 }
                             }
+
+                            // 当前时间指示层（节次网格线之上、课程卡片之下）：
+                            // 左侧时间轴右边界蓝点 + 横跨 7 列的浅色贯通细线，今日列微提亮。
+                            // 物理层级保证课程卡片（含 jellyTouch 微缩与 Z=1 容器变形）全程盖住指示层，零穿帮。
+                            if (todayColIndex in 0 until colCount && currentTimeLineRow != null) {
+                                // 上下各留出「圆点 + 隔离环」半径（4dp），从物理上避免首末行时圆点被滚动视口裁切
+                                val y = (currentTimeLineRow * nodeHeightPx)
+                                    .coerceIn(4.dp.toPx(), size.height - 4.dp.toPx())
+                                val indicatorColor = if (colors.isDark) colors.cobalt else colors.cobaltFill
+                                val baseAlpha = if (colors.isDark) 0.24f else 0.18f
+                                val todayAlpha = if (colors.isDark) 0.52f else 0.42f
+                                val lineStroke = 1.dp.toPx()
+                                val todayStart = todayColIndex * colW
+                                val todayEnd = todayStart + colW
+                                val baseColor = indicatorColor.copy(alpha = baseAlpha)
+                                drawLine(
+                                    color = baseColor,
+                                    start = Offset(0f, y),
+                                    end = Offset(todayStart, y),
+                                    strokeWidth = lineStroke,
+                                    cap = StrokeCap.Round,
+                                )
+                                drawLine(
+                                    color = indicatorColor.copy(alpha = todayAlpha),
+                                    start = Offset(todayStart, y),
+                                    end = Offset(todayEnd, y),
+                                    strokeWidth = lineStroke,
+                                    cap = StrokeCap.Round,
+                                )
+                                drawLine(
+                                    color = baseColor,
+                                    start = Offset(todayEnd, y),
+                                    end = Offset(size.width, y),
+                                    strokeWidth = lineStroke,
+                                    cap = StrokeCap.Round,
+                                )
+                                // 蓝点圆心严格落在时间轴与周一列交界 x=0：paper 隔离环保证不粘连网格线/时间文字
+                                val dotCenter = Offset(0f, y)
+                                val dotRadius = 2.75.dp.toPx()
+                                val ringWidth = 1.25.dp.toPx()
+                                drawCircle(
+                                    color = colors.paper,
+                                    radius = dotRadius + ringWidth,
+                                    center = dotCenter,
+                                )
+                                drawCircle(
+                                    color = indicatorColor,
+                                    radius = dotRadius,
+                                    center = dotCenter,
+                                )
+                            }
                         }
                         .pointerInput(weekGrid.columns, nodeHeightPx, maxNodes) {
                             detectTapGestures { offset ->
@@ -923,6 +1020,12 @@ private fun WeekGridPage(
                                         )
                                     }
                                 }
+                                // 飞行底板必须使用「卡片真实底色合成到纸面后」的不透明色：
+                                // 直接沿用 container 自带 alpha 会让飞行期透出底层母页，落地末帧再硬切。
+                                val flightSurfaceColor = remember(anchorStyle.container, colors.paper) {
+                                    val base = anchorStyle.container
+                                    lerp(colors.paper, base.copy(alpha = 1f), base.alpha.coerceIn(0f, 1f))
+                                }
 
                                 CourseGridCard(
                                     title = primary.course.name,
@@ -955,75 +1058,14 @@ private fun WeekGridPage(
                                         .motionAnchor(
                                             key = anchorKey,
                                             cornerRadiusDp = cornerDp.value,
-                                            surfaceColor = anchorStyle.container,
+                                            surfaceColor = flightSurfaceColor,
                                             accentColor = anchorStyle.accentBar,
+                                            isDashedCard = !primary.isCurrentWeek,
                                             viewportClipProvider = gridViewportProvider,
                                             respectBottomOccludingBar = true,
                                         ),
                                 )
                             }
-                        }
-
-                        // 当前时间进度线：drawWithCache 缓存虚线 PathEffect，零逐帧对象分配
-                        if (todayColIndex in 0 until colCount && currentTimeLineRow != null) {
-                            val indicatorColor = if (colors.isDark) colors.cobalt else colors.cobaltFill
-                            val guideDashColor = indicatorColor.copy(alpha = if (colors.isDark) 0.14f else 0.12f)
-                            val haloColor = colors.paper.copy(alpha = if (colors.isDark) 0.78f else 0.85f)
-                            Spacer(
-                                modifier = Modifier
-                                    .fillMaxSize()
-                                    .drawWithCache {
-                                        val colW = size.width / colCount
-                                        val startX = todayColIndex * colW
-                                        val endX = startX + colW
-                                        val y = (currentTimeLineRow * nodeHeightPx)
-                                            .coerceIn(2.dp.toPx(), size.height - 2.dp.toPx())
-                                        val dotRadius = 2.5.dp.toPx()
-                                        val dotX = startX + dotRadius + 1.dp.toPx()
-                                        val lineEndX = endX - 1.dp.toPx()
-                                        val guideStroke = 1.dp.toPx()
-                                        val haloStroke = 3.dp.toPx()
-                                        val indicatorStroke = 1.5.dp.toPx()
-                                        val haloDotRadius = dotRadius + 1.dp.toPx()
-                                        val dashEffect = PathEffect.dashPathEffect(
-                                            floatArrayOf(4.dp.toPx(), 3.dp.toPx()),
-                                            0f,
-                                        )
-                                        onDrawBehind {
-                                            drawLine(
-                                                color = guideDashColor,
-                                                start = Offset(0f, y),
-                                                end = Offset(size.width, y),
-                                                strokeWidth = guideStroke,
-                                                pathEffect = dashEffect,
-                                            )
-                                            drawLine(
-                                                color = haloColor,
-                                                start = Offset(dotX, y),
-                                                end = Offset(lineEndX, y),
-                                                strokeWidth = haloStroke,
-                                                cap = StrokeCap.Round,
-                                            )
-                                            drawCircle(
-                                                color = haloColor,
-                                                radius = haloDotRadius,
-                                                center = Offset(dotX, y),
-                                            )
-                                            drawLine(
-                                                color = indicatorColor,
-                                                start = Offset(dotX, y),
-                                                end = Offset(lineEndX, y),
-                                                strokeWidth = indicatorStroke,
-                                                cap = StrokeCap.Round,
-                                            )
-                                            drawCircle(
-                                                color = indicatorColor,
-                                                radius = dotRadius,
-                                                center = Offset(dotX, y),
-                                            )
-                                        }
-                                    },
-                            )
                         }
 
                         // 空白格预选加号格（仅点击空白格后按需组合，平时翻周零开销）

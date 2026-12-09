@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <!-- 仅 harness 变体：通过 adb 广播注入「正在上课」的测试数据 -->
+    <application>
+        <receiver
+            android:name="app.cadence.android.harness.HarnessSeedReceiver"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="app.cadence.harness.SEED" />
+            </intent-filter>
+        </receiver>
+    </application>
+</manifest>

@@ -31,6 +31,17 @@ android {
                 "proguard-rules.pro",
             )
         }
+        /**
+         * 独立包名的测试变体（不进入 release/debug 产物）：
+         * - 独立 applicationId = app.cadence.android.harness，独立数据库，不触碰真实课表；
+         * - 仅该变体编译 src/harness 下的 HarnessSeedReceiver，用于现场构造「正在上课」数据。
+         */
+        create("harness") {
+            initWith(getByName("debug"))
+            applicationIdSuffix = ".harness"
+            versionNameSuffix = "-harness"
+            signingConfig = signingConfigs.getByName("debug")
+        }
     }
 
     compileOptions {

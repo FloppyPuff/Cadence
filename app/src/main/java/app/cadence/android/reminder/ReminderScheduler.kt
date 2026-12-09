@@ -22,6 +22,7 @@ import android.graphics.Shader
 import android.graphics.Typeface
 import android.graphics.drawable.Icon
 import android.os.Build
+import android.util.Log
 import androidx.annotation.RequiresApi
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
@@ -93,8 +94,48 @@ object ReminderScheduler {
     const val CHANNEL_ID_LIVE_UPDATE = "linen_class_live_updates"
 
     private const val REQUEST_CODE_NEXT_ALARM = 61001
-    private const val NOTIFICATION_ID_LIVE_UPDATE = 61900
+    private const val REQUEST_CODE_LIVE_PULSE = 61002
+    const val NOTIFICATION_ID_LIVE_UPDATE = 61900
     private const val NOTIFICATION_ID_TEST_LIVE_UPDATE = 61998
+    private const val TAG = "CadenceReminder"
+
+    /** 最近一次构建的实况通知：供前台哨兵 startForeground 复用同一个通知槽位 */
+    @Volatile
+    private var lastLiveUpdateNotification: Notification? = null
+
+    internal fun currentLiveUpdateNotification(): Notification? = lastLiveUpdateNotification
+
+    /** 课中离散进度脉冲步长（分钟），网格锚定 classStart */
+    const val LIVE_PULSE_STEP_MINUTES = 5L
+
+    private const val PREFS_LIVE_GUARD = "cadence_live_guard"
+    private const val KEY_GUARD_ACTIVE = "guard_active"
+    private const val KEY_GUARD_UNTIL = "guard_until"
+
+    /** 静默恢复/脉冲专用通知分组：借用 GROUP_ALERT_SUMMARY 抑制横幅与声音（平台 Builder 无 setSilent） */
+    private const val SILENT_LIVE_UPDATE_GROUP = "cadence_silent_live_update"
+
+    const val EXTRA_LIVE_PULSE = "extra_live_pulse"
+
+    /** App 前台标志：仅前台期间允许启动任务划掉哨兵（后台静默弹出绝不启动） */
+    @Volatile
+    var isAppInForeground: Boolean = false
+        private set
+
+    fun setAppInForeground(context: Context, foreground: Boolean) {
+        isAppInForeground = foreground
+        if (foreground) {
+            LiveReminderTaskGuardService.startIfNeeded(context.applicationContext)
+        }
+    }
+
+    /**
+     * 进程内相位去重：同一节课的同一相位只自动投递一次。
+     * 刻意不落盘——ColorOS 等系统把「从最近任务划掉」当成 force-stop，
+     * 会连带清空通知；进程重建后该键自然失效，重新打开 App 才能补回实况胶囊。
+     */
+    @Volatile
+    private var lastPostedPhaseKey: String? = null
 
     const val EXTRA_SCHEDULE_ID = "extra_schedule_id"
     const val EXTRA_COURSE_ID = "extra_course_id"
@@ -225,12 +266,36 @@ object ReminderScheduler {
 
         val alarmManager = appContext.getSystemService(Context.ALARM_SERVICE) as AlarmManager
         if (canScheduleExactAlarms(appContext)) {
-            runCatching {
-                alarmManager.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerMillis, pending)
-            }.onFailure {
-                alarmManager.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerMillis, pending)
+            // 优先用 AlarmClock 语义排程：ColorOS 等厂商会把 setExactAndAllowWhileIdle
+            // 批处理成 1 小时窗口，而闹钟类闹钟不会被省电策略放宽，能保证课前准点触发。
+            val showIntent = PendingIntent.getActivity(
+                appContext,
+                REQUEST_CODE_NEXT_ALARM,
+                WidgetDeepLinks.buildCourseIntent(
+                    context = appContext,
+                    scheduleId = next.scheduleId,
+                    courseId = next.courseId,
+                    nodeId = next.nodeId,
+                ),
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+            )
+            val scheduledAsAlarmClock = runCatching {
+                alarmManager.setAlarmClock(
+                    AlarmManager.AlarmClockInfo(triggerMillis, showIntent),
+                    pending,
+                )
+                true
+            }.getOrDefault(false)
+            if (!scheduledAsAlarmClock) {
+                runCatching {
+                    alarmManager.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerMillis, pending)
+                }.onFailure { error ->
+                    Log.w(TAG, "Exact alarm rejected, downgrading to inexact", error)
+                    alarmManager.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerMillis, pending)
+                }
             }
         } else {
+            Log.w(TAG, "Exact alarm permission missing, scheduling inexact reminder")
             alarmManager.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerMillis, pending)
         }
     }
@@ -253,6 +318,153 @@ object ReminderScheduler {
     fun cancelLiveUpdate(context: Context) {
         val manager = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
         manager.cancel(NOTIFICATION_ID_LIVE_UPDATE)
+        lastLiveUpdateNotification = null
+        clearGuardSnapshot(context)
+        cancelLivePulse(context)
+        LiveReminderTaskGuardService.stopIfIdle(context)
+    }
+
+    // ===== 任务划掉哨兵 / 离散脉冲状态 =====
+
+    /** 当前是否存在活跃流体云（供哨兵在 onTaskRemoved 毫秒级判断） */
+    fun hasActiveLiveWindow(context: Context): Boolean {
+        if (!hasNotificationPermission(context)) return false
+        val prefs = context.getSharedPreferences(PREFS_LIVE_GUARD, Context.MODE_PRIVATE)
+        return LiveUpdatePulsePlanner.isLiveWindowActive(
+            active = prefs.getBoolean(KEY_GUARD_ACTIVE, false),
+            activeUntilMillis = prefs.getLong(KEY_GUARD_UNTIL, 0L),
+            nowMillis = System.currentTimeMillis(),
+        )
+    }
+
+    private fun writeGuardSnapshot(context: Context, activeUntilMillis: Long) {
+        context.getSharedPreferences(PREFS_LIVE_GUARD, Context.MODE_PRIVATE)
+            .edit()
+            .putBoolean(KEY_GUARD_ACTIVE, true)
+            .putLong(KEY_GUARD_UNTIL, activeUntilMillis)
+            .apply()
+    }
+
+    private fun clearGuardSnapshot(context: Context) {
+        context.getSharedPreferences(PREFS_LIVE_GUARD, Context.MODE_PRIVATE)
+            .edit()
+            .putBoolean(KEY_GUARD_ACTIVE, false)
+            .putLong(KEY_GUARD_UNTIL, 0L)
+            .apply()
+    }
+
+    internal fun isLiveUpdateShowing(context: Context): Boolean = runCatching {
+        val manager = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+        manager.activeNotifications.any { it.id == NOTIFICATION_ID_LIVE_UPDATE }
+    }.getOrDefault(false)
+
+    /**
+     * 课中离散脉冲链（requestCode 61002）：
+     * - 仅当流体云仍在状态栏时才继续排程；用户已手动划掉则停止补发，绝不周期性复活打扰；
+     * - 使用 [AlarmManager.setExactAndAllowWhileIdle]，**不使用 setAlarmClock**，避免状态栏闹钟图标闪烁。
+     */
+    suspend fun scheduleLivePulseNext(context: Context, requireVisible: Boolean = true) {
+        val appContext = context.applicationContext
+        if (requireVisible && !isLiveUpdateShowing(appContext)) {
+            cancelLivePulse(appContext)
+            return
+        }
+        val ep = EntryPointAccessors.fromApplication(appContext, ReminderEntryPoint::class.java)
+        val db = ep.database()
+        val prefs = ep.prefsDataStore().preferencesFlow.first()
+        val schedule = prefs.activeScheduleId?.let { db.scheduleTableDao().getById(it) }
+            ?: db.scheduleTableDao().getFirst()
+        if (schedule == null || !schedule.reminderEnabled) {
+            cancelLivePulse(appContext)
+            return
+        }
+        val courses = db.courseDao().getCoursesWithNodes(schedule.id)
+        val swaps = db.scheduleSwapDao().getBySchedule(schedule.id)
+        val slots = db.timeTableTemplateDao().getByIdWithSlots(schedule.timeTableTemplateId)?.sortedSlots.orEmpty()
+        val now = LocalDateTime.now()
+        val todayReminders = ep.reminderFinder().getDayClassReminders(
+            schedule = schedule,
+            courses = courses,
+            swaps = swaps,
+            timeSlots = slots,
+            targetDate = now.toLocalDate(),
+            zoneId = ZoneId.systemDefault(),
+        )
+        val plan = LiveUpdatePulsePlanner.plan(
+            todayCourses = todayReminders,
+            now = now,
+            pulseStepMinutes = LIVE_PULSE_STEP_MINUTES,
+        )
+        val nextPulse = plan.nextPulseAt
+        if (nextPulse == null) {
+            cancelLivePulse(appContext)
+            return
+        }
+        val triggerMillis = nextPulse.atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()
+        val intent = Intent(appContext, ClassReminderReceiver::class.java).apply {
+            putExtra(EXTRA_LIVE_PULSE, true)
+        }
+        val pending = PendingIntent.getBroadcast(
+            appContext,
+            REQUEST_CODE_LIVE_PULSE,
+            intent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
+        scheduleExactNoAlarmClock(appContext, triggerMillis, pending)
+    }
+
+    fun cancelLivePulse(context: Context) {
+        cancelPendingIntent(context, REQUEST_CODE_LIVE_PULSE, ClassReminderReceiver::class.java)
+    }
+
+    private fun cancelPendingIntent(context: Context, requestCode: Int, receiver: Class<*>) {
+        val appContext = context.applicationContext
+        val alarmManager = appContext.getSystemService(Context.ALARM_SERVICE) as AlarmManager
+        val intent = Intent(appContext, receiver)
+        val pending = PendingIntent.getBroadcast(
+            appContext,
+            requestCode,
+            intent,
+            PendingIntent.FLAG_NO_CREATE or PendingIntent.FLAG_IMMUTABLE,
+        ) ?: return
+        alarmManager.cancel(pending)
+        pending.cancel()
+    }
+
+    /** 5 分钟离散进度脉冲：RTC_WAKEUP 精确闹钟；绝不使用 setAlarmClock（避免状态栏闹钟图标） */
+    private fun scheduleExactNoAlarmClock(context: Context, triggerMillis: Long, pending: PendingIntent) {
+        val alarmManager = context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
+        // ColorOS 会把 setExactAndAllowWhileIdle 批成带窗口的闹钟（实测 window 数分钟）；
+        // 划掉恢复必须亚秒级，这里直接尝试不带 AllowWhileIdle 的 setExact（仍不触发闹钟图标），
+        // 无权限/被拒时再安全降级，绝不抛 SecurityException。
+        val exactScheduled = runCatching {
+            alarmManager.setExact(AlarmManager.RTC_WAKEUP, triggerMillis, pending)
+            true
+        }.getOrDefault(false)
+        if (!exactScheduled) {
+            Log.w(TAG, "Exact pulse/restore rejected, downgrading to inexact")
+            runCatching {
+                alarmManager.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerMillis, pending)
+            }
+        }
+    }
+
+    /**
+     * 自愈补发的去重键：同一节课的同一相位（即将上课 / 上课中）只认一个键。
+     * 任何一次投递（闹钟、边界 tick、补发）都会记录该键；键随进程销毁而失效。
+     */
+    private fun catchUpKey(reminder: UpcomingClassReminder, phase: LiveUpdatePhase): String {
+        val startMillis = reminder.classStartDateTime
+            .atZone(ZoneId.systemDefault())
+            .toInstant()
+            .toEpochMilli()
+        return "${reminder.courseId}:${reminder.nodeId}:$startMillis:${phase.name}"
+    }
+
+    private fun hasPostedPhase(key: String): Boolean = lastPostedPhaseKey == key
+
+    private fun markPhasePosted(key: String) {
+        lastPostedPhaseKey = key
     }
 
     /**
@@ -263,9 +475,17 @@ object ReminderScheduler {
     suspend fun syncInProgressLiveUpdateIfNeeded(
         context: Context,
         forceFromAlarm: Boolean = false,
+        allowCatchUp: Boolean = false,
+        forceRestore: Boolean = false,
+        pulseOnly: Boolean = false,
     ): Boolean {
         val appContext = context.applicationContext
         if (!hasNotificationPermission(appContext)) return false
+        if (forceRestore) {
+            // 任务划掉恢复：必须显式清空进程内相位去重，确保即使进程存活也能 100% 补发
+            lastPostedPhaseKey = null
+            Log.i(TAG, "sync live update forced restore")
+        }
 
         val ep = EntryPointAccessors.fromApplication(appContext, ReminderEntryPoint::class.java)
         val prefs = ep.prefsDataStore().preferencesFlow.first()
@@ -307,12 +527,23 @@ object ReminderScheduler {
 
             is LiveUpdateDecision.Show -> {
                 val reminder = decision.reminder
+                val phaseKey = catchUpKey(reminder, decision.phase)
                 val manager = appContext.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
                 val alreadyShowing = runCatching {
                     manager.activeNotifications.any { it.id == NOTIFICATION_ID_LIVE_UPDATE }
                 }.getOrDefault(false)
 
-                if (!forceFromAlarm && !alreadyShowing) {
+                // 5 分钟脉冲：仅更新仍在状态栏的通知；用户已手动划掉则静默放弃并停链，绝不复活打扰
+                if (pulseOnly && !alreadyShowing) {
+                    cancelLivePulse(appContext)
+                    return false
+                }
+
+                if (!forceFromAlarm && !forceRestore && !pulseOnly && !alreadyShowing) {
+                    // 该相位已经投递过、只是被用户划掉：边界 tick / 打开 App 都不再重弹，
+                    // 直到进入下一节课或下一相位（键会变化）。
+                    if (hasPostedPhase(phaseKey)) return true
+
                     val allowFreshPost = when (decision.phase) {
                         LiveUpdatePhase.IN_CLASS -> {
                             Duration.between(reminder.classStartDateTime, now).toMinutes() in 0L..5L
@@ -326,12 +557,21 @@ object ReminderScheduler {
                             nearTrigger || nearHandoff
                         }
                     }
-                    if (!allowFreshPost) return true
+                    if (!allowFreshPost) {
+                        // 进程启动 / 回到前台的自愈补发（allowCatchUp）：
+                        // 课前窗口内或正在上课中都允许补一次，兜住闹钟被覆盖安装、强制停止或
+                        // 厂商冻结导致的静默漏提醒。
+                        val allowCatchUpPost = allowCatchUp &&
+                            (decision.phase == LiveUpdatePhase.IN_CLASS ||
+                                now.isBefore(reminder.classStartDateTime))
+                        if (!allowCatchUpPost) return true
+                    }
                 }
 
                 val classStartMillis = reminder.classStartDateTime.atZone(zoneId).toInstant().toEpochMilli()
                 val classEndMillis = decision.effectiveTimeoutEnd.atZone(zoneId).toInstant().toEpochMilli()
 
+                markPhasePosted(phaseKey)
                 showClassNotification(
                     context = appContext,
                     payload = ClassNotificationPayload(
@@ -351,7 +591,10 @@ object ReminderScheduler {
                         subSlots = reminder.subSlots,
                         phase = decision.phase,
                     ),
+                    silent = forceRestore || pulseOnly,
                 )
+                // 投递成功后统一重排下一跳脉冲（课前 -> 开课；课中 -> 下一个 5 分钟网格）
+                scheduleLivePulseNext(appContext, requireVisible = false)
                 return true
             }
         }
@@ -360,6 +603,7 @@ object ReminderScheduler {
     fun showClassNotification(
         context: Context,
         payload: ClassNotificationPayload,
+        silent: Boolean = false,
     ) {
         if (!hasNotificationPermission(context)) return
         ensureNotificationChannel(context)
@@ -385,6 +629,11 @@ object ReminderScheduler {
             else -> nowMs + 45 * 60_000L
         }
         val timeoutMs = (effectiveEndMs - nowMs).coerceAtLeast(60_000L)
+        // 原生倒计时：仅当目标时刻确实在未来时启用，避免临界点出现负倒计时
+        val countdownTargetMs = when (payload.phase) {
+            LiveUpdatePhase.PRE_CLASS -> payload.classStartMillis
+            LiveUpdatePhase.IN_CLASS -> effectiveEndMs
+        }.takeIf { it > nowMs }
         val progressSpec = LiveUpdateFormatter.buildProgressBarSpec(
             phase = payload.phase,
             nowMs = nowMs,
@@ -400,11 +649,14 @@ object ReminderScheduler {
                 progressSpec = progressSpec,
                 timeoutMs = timeoutMs,
                 contentPending = contentPending,
+                silent = silent,
+                countdownTargetMs = countdownTargetMs,
             )
-            runCatching {
+            val posted = runCatching {
                 val manager = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
                 manager.notify(notificationId, notification)
-            }
+            }.isSuccess
+            if (posted) onLiveUpdatePosted(context, effectiveEndMs, notification)
             return
         }
 
@@ -430,13 +682,33 @@ object ReminderScheduler {
             .setAutoCancel(false)
             .setTimeoutAfter(timeoutMs)
             .setContentIntent(contentPending)
+            .setSilent(silent)
+        if (countdownTargetMs != null) {
+            fallbackBuilder
+                .setWhen(countdownTargetMs)
+                .setShowWhen(true)
+                .setUsesChronometer(true)
+                .setChronometerCountDown(true)
+        } else {
+            fallbackBuilder.setShowWhen(false)
+        }
         if (copy.thirdLine.isNotBlank()) {
             fallbackBuilder.setSubText(copy.thirdLine)
         }
 
-        runCatching {
-            NotificationManagerCompat.from(context).notify(notificationId, fallbackBuilder.build())
-        }
+        val notification = fallbackBuilder.build()
+        val posted = runCatching {
+            NotificationManagerCompat.from(context).notify(notificationId, notification)
+        }.isSuccess
+        if (posted) onLiveUpdatePosted(context, effectiveEndMs, notification)
+    }
+
+    /** 投递成功后的统一收尾：缓存通知实体 + 写快照 + 启动前台哨兵 */
+    private fun onLiveUpdatePosted(context: Context, activeUntilMillis: Long, notification: Notification) {
+        lastLiveUpdateNotification = notification
+        writeGuardSnapshot(context, activeUntilMillis)
+        Log.i(TAG, "live update posted until=$activeUntilMillis foreground=$isAppInForeground")
+        LiveReminderTaskGuardService.startIfNeeded(context, requireShowing = false)
     }
 
     @RequiresApi(Build.VERSION_CODES.BAKLAVA)
@@ -447,6 +719,8 @@ object ReminderScheduler {
         progressSpec: ProgressBarSpec,
         timeoutMs: Long,
         contentPending: PendingIntent,
+        silent: Boolean,
+        countdownTargetMs: Long?,
     ): Notification {
         val phase = payload.phase
         val accentColor = LiveUpdateFormatter.parseHexColorOrNull(payload.colorHex)
@@ -504,6 +778,30 @@ object ReminderScheduler {
             .setAutoCancel(false)
             .setTimeoutAfter(timeoutMs)
             .setContentIntent(contentPending)
+
+        // 平台 Builder 无 setSilent：按 NotificationCompat 的等价做法静音（无声/无振动/无横幅）。
+        // 恢复与 5 分钟脉冲必须绝对静默，只有首次课前提醒允许正常提示。
+        if (silent) {
+            builder
+                .setSound(null)
+                .setVibrate(null)
+                .setDefaults(0)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                builder.setGroup(SILENT_LIVE_UPDATE_GROUP)
+                builder.setGroupAlertBehavior(Notification.GROUP_ALERT_SUMMARY)
+            }
+        }
+
+        // 原生倒计时（system_server/SystemUI 渲染，零进程内定时器）；仅未来时刻启用，杜绝负倒计时
+        if (countdownTargetMs != null) {
+            builder
+                .setWhen(countdownTargetMs)
+                .setShowWhen(true)
+                .setUsesChronometer(true)
+                .setChronometerCountDown(true)
+        } else {
+            builder.setShowWhen(false)
+        }
 
         if (copy.thirdLine.isNotBlank()) {
             builder.setSubText(copy.thirdLine)
@@ -764,6 +1062,9 @@ object ReminderScheduler {
                 progressSpec = progressSpec,
                 timeoutMs = 5 * 60_000L,
                 contentPending = pending,
+                silent = false,
+                countdownTargetMs = (if (phase == LiveUpdatePhase.PRE_CLASS) demoStartMs else demoEndMs)
+                    .takeIf { it > System.currentTimeMillis() },
             )
             val promotable = runCatching { notification.hasPromotableCharacteristics() }.getOrDefault(false)
             val posted = runCatching {

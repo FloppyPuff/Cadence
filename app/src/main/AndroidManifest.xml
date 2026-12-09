@@ -5,7 +5,16 @@
     <uses-permission android:name="android.permission.VIBRATE" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.POST_PROMOTED_NOTIFICATIONS" />
-    <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" />
+    <!-- 流体云活跃期最小前台服务：仅用于保住实况通知进程，非活跃时零常驻 -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
+    <!-- 课程提醒属于日历/闹钟类核心功能：USE_EXACT_ALARM 安装即授予且不可撤销，
+         避免 Android 14+ 上 SCHEDULE_EXACT_ALARM 默认拒绝、提醒被迫降级为不精确闹钟。
+         SCHEDULE_EXACT_ALARM 仅保留给 Android 12L 及以下（官方推荐的兼容写法）。 -->
+    <uses-permission android:name="android.permission.USE_EXACT_ALARM" />
+    <uses-permission
+        android:name="android.permission.SCHEDULE_EXACT_ALARM"
+        android:maxSdkVersion="32" />
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
 
     <application
@@ -100,6 +109,14 @@
             android:exported="false" />
 
         <receiver
+            android:name=".reminder.AppUpdateReceiver"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+            </intent-filter>
+        </receiver>
+
+        <receiver
             android:name=".widget.WidgetTickReceiver"
             android:exported="false" />
 
@@ -110,7 +127,20 @@
                 <action android:name="android.intent.action.BOOT_COMPLETED" />
                 <action android:name="android.intent.action.TIME_SET" />
                 <action android:name="android.intent.action.TIMEZONE_CHANGED" />
+                <action android:name="android.app.action.SCHEDULE_EXACT_ALARM_PERMISSION_STATE_CHANGED" />
             </intent-filter>
         </receiver>
+
+        <!-- 流体云活跃期最小前台服务：复用同一个实况通知 startForeground，
+             仅在提醒活跃期间存活；撤回/关闭立即 stopSelf，绝不常驻。 -->
+        <service
+            android:name=".reminder.LiveReminderTaskGuardService"
+            android:exported="false"
+            android:foregroundServiceType="specialUse"
+            android:stopWithTask="false">
+            <property
+                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="class-live-update-reminder" />
+        </service>
     </application>
 </manifest>

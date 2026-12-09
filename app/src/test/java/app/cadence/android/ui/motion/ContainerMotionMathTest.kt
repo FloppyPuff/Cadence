@@ -1,8 +1,13 @@
 package app.cadence.android.ui.motion
 
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.AlignmentLine
+import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.unit.IntSize
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNotNull
@@ -33,12 +38,37 @@ class ContainerMotionMathTest {
         val snappy = ContainerMotionTokens.profileFor(MotionSpeedPreset.SNAPPY)
         val off = ContainerMotionTokens.profileFor(MotionSpeedPreset.OFF)
 
-        assertEquals(175f, elegant.boundsSpring.stiffness, 0.01f)
-        assertEquals(0.85f, elegant.boundsSpring.dampingRatio, 0.001f)
-        assertEquals(260f, smooth.boundsSpring.stiffness, 0.01f)
-        assertEquals(0.86f, smooth.boundsSpring.dampingRatio, 0.001f)
-        assertEquals(400f, snappy.boundsSpring.stiffness, 0.01f)
-        assertEquals(0.88f, snappy.boundsSpring.dampingRatio, 0.001f)
+        assertEquals(230f, elegant.boundsSpring.stiffness, 0.01f)
+        assertEquals(0.94f, elegant.boundsSpring.dampingRatio, 0.001f)
+        assertEquals(340f, smooth.boundsSpring.stiffness, 0.01f)
+        assertEquals(0.95f, smooth.boundsSpring.dampingRatio, 0.001f)
+        assertEquals(480f, snappy.boundsSpring.stiffness, 0.01f)
+        assertEquals(0.96f, snappy.boundsSpring.dampingRatio, 0.001f)
+
+        // 收起弹簧：近临界阻尼、柔和起步
+        assertEquals(200f, elegant.closeSpring.stiffness, 0.01f)
+        assertEquals(0.96f, elegant.closeSpring.dampingRatio, 0.001f)
+        assertEquals(300f, smooth.closeSpring.stiffness, 0.01f)
+        assertEquals(0.97f, smooth.closeSpring.dampingRatio, 0.001f)
+        assertEquals(420f, snappy.closeSpring.stiffness, 0.01f)
+        assertEquals(0.98f, snappy.closeSpring.dampingRatio, 0.001f)
+
+        // 展开正向爆发初速：v0² < stiffness（零过冲必要条件）+ 解析轨迹峰值 <= 1.005f
+        listOf(elegant, smooth, snappy).forEach { profile ->
+            val v0 = profile.openInitialVelocity
+            assertTrue("v0 must be positive", v0 > 0f)
+            assertTrue("v0² < stiffness must hold", v0 * v0 < profile.boundsSpring.stiffness)
+            assertTrue("v0 < sqrt(stiffness) must hold", v0 < kotlin.math.sqrt(profile.boundsSpring.stiffness))
+            assertTrue(
+                "spring must not overshoot",
+                analyticSpringPeak(
+                    stiffness = profile.boundsSpring.stiffness,
+                    dampingRatio = profile.boundsSpring.dampingRatio,
+                    initialVelocity = v0,
+                ) <= 1.005f,
+            )
+        }
+        assertEquals(0f, off.openInitialVelocity, 0.0001f)
 
         // Stiffness strictly increases from ELEGANT -> SMOOTH -> SNAPPY (including tab bar spring)
         assertTrue(elegant.boundsSpring.stiffness < smooth.boundsSpring.stiffness)
@@ -56,6 +86,12 @@ class ContainerMotionMathTest {
         assertTrue(!off.isContainerTransformEnabled)
         assertTrue(!off.isDepthBlurEnabled)
         assertEquals(120, off.fadeDurationMs)
+
+        // 起飞即并发的静默滚动时长：随档位收紧，OFF 归零
+        assertEquals(360, elegant.silentScrollMs)
+        assertEquals(300, smooth.silentScrollMs)
+        assertEquals(240, snappy.silentScrollMs)
+        assertEquals(0, off.silentScrollMs)
     }
 
     @Test
@@ -219,6 +255,149 @@ class ContainerMotionMathTest {
     }
 
     @Test
+    fun `elegant bounds progress keeps early flight intact and settles to full screen by 0_96f`() {
+        assertEquals(0f, ContainerMotionTokens.computeContainerBoundsProgress(0f), 0.0001f)
+        assertEquals(0.5f, ContainerMotionTokens.computeContainerBoundsProgress(0.5f), 0.0001f)
+        assertEquals(0.82f, ContainerMotionTokens.computeContainerBoundsProgress(0.82f), 0.0001f)
+        assertEquals(1f, ContainerMotionTokens.computeContainerBoundsProgress(0.96f), 0.0001f)
+        assertEquals(1f, ContainerMotionTokens.computeContainerBoundsProgress(1f), 0.0001f)
+
+        var previous = 0f
+        for (step in 0..100) {
+            val mapped = ContainerMotionTokens.computeContainerBoundsProgress(step / 100f)
+            assertTrue("mapping must stay monotonic at p=$step", mapped >= previous - 0.0001f)
+            assertTrue("mapping must never exceed 1f at p=$step", mapped <= 1f + 0.0001f)
+            previous = mapped
+        }
+
+        // Tail compression: by p=0.90 the frame is already closer to full than the raw progress
+        val tail = ContainerMotionTokens.computeContainerBoundsProgress(0.90f)
+        assertTrue(tail > 0.90f && tail < 1f)
+
+        // C1 continuity at the 0.82f join
+        val justBefore = ContainerMotionTokens.computeContainerBoundsProgress(0.8199f)
+        val justAfter = ContainerMotionTokens.computeContainerBoundsProgress(0.8201f)
+        assertTrue(kotlin.math.abs(justAfter - justBefore) < 0.002f)
+    }
+
+    @Test
+    fun `container surface deadlocks fully opaque while any content or source snapshot is visible`() {
+        assertEquals(
+            1f,
+            ContainerMotionTokens.computeContainerSurfaceAlpha(0f, hasValidAnchor = true, contentVisible = true),
+            0.0001f,
+        )
+        assertEquals(
+            1f,
+            ContainerMotionTokens.computeContainerSurfaceAlpha(0.03f, hasValidAnchor = true, contentVisible = true),
+            0.0001f,
+        )
+        assertEquals(
+            0.5f,
+            ContainerMotionTokens.computeContainerSurfaceAlpha(0.03f, hasValidAnchor = true, contentVisible = false),
+            0.0001f,
+        )
+        assertEquals(
+            1f,
+            ContainerMotionTokens.computeContainerSurfaceAlpha(0.06f, hasValidAnchor = true, contentVisible = false),
+            0.0001f,
+        )
+        assertEquals(
+            0f,
+            ContainerMotionTokens.computeContainerSurfaceAlpha(0f, hasValidAnchor = true, contentVisible = false),
+            0.0001f,
+        )
+        // Anchor-less fallback keeps fading with raw progress even when content is visible
+        assertEquals(
+            0.5f,
+            ContainerMotionTokens.computeContainerSurfaceAlpha(0.5f, hasValidAnchor = false, contentVisible = true),
+            0.0001f,
+        )
+    }
+
+    @Test
+    fun `surface color keeps source tint until landing and dashed backing fades only in final 0_14f`() {
+        assertEquals(0f, ContainerMotionTokens.computeSurfaceColorBlendProgress(0f, isClosing = false), 0.0001f)
+        assertEquals(0.5f, ContainerMotionTokens.computeSurfaceColorBlendProgress(0.11f, isClosing = false), 0.001f)
+        assertEquals(1f, ContainerMotionTokens.computeSurfaceColorBlendProgress(0.22f, isClosing = false), 0.0001f)
+
+        // Closing: source color retained until 0.10f, fully blended to page color by 0.35f
+        assertEquals(0f, ContainerMotionTokens.computeSurfaceColorBlendProgress(0.10f, isClosing = true), 0.0001f)
+        assertEquals(0.5f, ContainerMotionTokens.computeSurfaceColorBlendProgress(0.225f, isClosing = true), 0.001f)
+        assertEquals(1f, ContainerMotionTokens.computeSurfaceColorBlendProgress(0.35f, isClosing = true), 0.0001f)
+
+        // Dashed non-current-week card: solid backing held above 0.14f, then smoothstep down to zero
+        assertEquals(1f, ContainerMotionTokens.computeDashedSurfaceFillAlpha(0.50f), 0.0001f)
+        assertEquals(1f, ContainerMotionTokens.computeDashedSurfaceFillAlpha(0.14f), 0.0001f)
+        assertEquals(0.5f, ContainerMotionTokens.computeDashedSurfaceFillAlpha(0.07f), 0.001f)
+        assertEquals(0f, ContainerMotionTokens.computeDashedSurfaceFillAlpha(0f), 0.0001f)
+    }
+
+    @Test
+    fun `bottom bar shadow inset clips anchors once without touching the sampled bar top`() {
+        val viewport = Rect(0f, 0f, 1080f, 2400f)
+        val barTop = 2120f
+        val card = Rect(100f, 1900f, 300f, 2260f)
+
+        val clipped = ContainerMotionTokens.clipAnchorToVisibleBounds(
+            rawBounds = card,
+            viewportClipRect = viewport,
+            bottomOccludingTopPx = barTop,
+            bottomInsetPx = 15f,
+        )
+        assertNotNull(clipped)
+        assertEquals(barTop - 15f, clipped!!.bottom, 0.01f)
+
+        // Default inset preserves legacy behavior exactly
+        val legacy = ContainerMotionTokens.clipAnchorToVisibleBounds(card, viewport, barTop)
+        assertEquals(barTop, legacy!!.bottom, 0.01f)
+
+        // Card entirely inside the shadow safety band -> safe shrink-fade fallback
+        assertNull(
+            ContainerMotionTokens.clipAnchorToVisibleBounds(
+                rawBounds = Rect(100f, 2118f, 300f, 2300f),
+                viewportClipRect = viewport,
+                bottomOccludingTopPx = barTop,
+                bottomInsetPx = 15f,
+            ),
+        )
+    }
+
+    @Test
+    fun `anchor registry applies bottom inset only for bar-respecting anchors`() {
+        val registry = MotionAnchorRegistry()
+        val viewport = Size(1080f, 2400f)
+        val key = SharedMotionKeys.courseCard("week_13", courseId = 123L, dayOfWeek = 4, startSection = 8)
+        registry.updateBottomOccludingTopPx(2120f)
+
+        registry.registerOrUpdate(
+            key = key,
+            boundsInRoot = Rect(740f, 1900f, 890f, 2260f),
+            cornerRadiusDp = 12f,
+            surfaceColor = Color.White,
+            accentColor = Color.Blue,
+            graphicsLayer = null,
+            viewportClipRect = Rect(0f, 260f, 1080f, 2320f),
+            respectBottomOccludingBar = true,
+            bottomOccludingInsetPx = 15f,
+        )
+        assertEquals(2120f - 15f, registry.resolveValidBounds(key, viewport)!!.bottom, 0.01f)
+
+        // Non-bar anchors ignore the inset entirely
+        registry.registerOrUpdate(
+            key = key,
+            boundsInRoot = Rect(740f, 1900f, 890f, 2260f),
+            cornerRadiusDp = 12f,
+            surfaceColor = Color.White,
+            accentColor = Color.Blue,
+            graphicsLayer = null,
+            respectBottomOccludingBar = false,
+            bottomOccludingInsetPx = 15f,
+        )
+        assertEquals(2260f, registry.resolveValidBounds(key, viewport)!!.bottom, 0.01f)
+    }
+
+    @Test
     fun `2D predictive back shifts opposite to swipe edge and applies damped vertical follow`() {
         val leftSwipe = ContainerMotionTokens.computePredictiveBackRect(
             progress = 0.5f,
@@ -319,5 +498,526 @@ class ContainerMotionMathTest {
         registry.unregister(courseKey)
         assertNull(registry.resolveValidBounds(courseKey, viewport))
         frozen = false
+    }
+
+    @Test
+    fun `silent reveal delta keeps fully visible cards still and honors breathing margin`() {
+        val safe = Rect(0f, 272f, 1080f, 2120f)
+        val fullyVisible = Rect(100f, 600f, 300f, 1200f)
+        assertEquals(
+            0f,
+            ContainerMotionTokens.computeSilentRevealScrollDeltaPx(fullyVisible, safe, 12f),
+            0.01f,
+        )
+        // 恰好落在安全区边界（呼吸留白外沿）也视为已完全可见
+        val touchingSafeBottom = Rect(100f, 600f, 300f, 2108f)
+        assertEquals(
+            0f,
+            ContainerMotionTokens.computeSilentRevealScrollDeltaPx(touchingSafeBottom, safe, 12f),
+            0.01f,
+        )
+        // 压进呼吸留白带 -> 仅上推恢复 12dp 呼吸的最小增量
+        val intoBreathingBand = Rect(100f, 600f, 300f, 2112f)
+        assertEquals(
+            4f,
+            ContainerMotionTokens.computeSilentRevealScrollDeltaPx(intoBreathingBand, safe, 12f),
+            0.01f,
+        )
+    }
+
+    @Test
+    fun `silent reveal delta pulls bottom occlusion up and top occlusion down`() {
+        val safe = Rect(0f, 272f, 1080f, 2120f)
+        // 底部被悬浮底栏遮挡：向上滚入最小正增量（safeBottom = 2120 - 12 = 2108）
+        val bottomOccluded = Rect(100f, 1900f, 300f, 2260f)
+        assertEquals(
+            152f,
+            ContainerMotionTokens.computeSilentRevealScrollDeltaPx(bottomOccluded, safe, 12f),
+            0.01f,
+        )
+        // 顶部被表头遮挡：向下滚回（safeTop = 272 + 12 = 284）
+        val topOccluded = Rect(100f, 100f, 300f, 500f)
+        assertEquals(
+            -184f,
+            ContainerMotionTokens.computeSilentRevealScrollDeltaPx(topOccluded, safe, 12f),
+            0.01f,
+        )
+    }
+
+    @Test
+    fun `silent reveal delta aligns tall back-to-back cards to the safe top edge`() {
+        // safeHeight = 2108 - 284 = 1824
+        val safe = Rect(0f, 272f, 1080f, 2120f)
+        // 超长连堂卡：顶边已被表头压住 -> 向下回滚对齐安全顶边
+        val tallAboveTop = Rect(100f, 100f, 300f, 2300f)
+        assertEquals(
+            -184f,
+            ContainerMotionTokens.computeSilentRevealScrollDeltaPx(tallAboveTop, safe, 12f),
+            0.01f,
+        )
+        // 超长卡顶边仍在安全区下方 -> 优先上推对齐安全顶边，保证顶部不压表头
+        val tallBelowTop = Rect(100f, 400f, 300f, 2600f)
+        assertEquals(
+            116f,
+            ContainerMotionTokens.computeSilentRevealScrollDeltaPx(tallBelowTop, safe, 12f),
+            0.01f,
+        )
+    }
+
+    @Test
+    fun `silent reveal clamp keeps actual delta and math-shifted bounds exact`() {
+        val raw = Rect(100f, 2600f, 300f, 2960f)
+        val safe = Rect(0f, 272f, 1080f, 2120f)
+        val requested = ContainerMotionTokens.computeSilentRevealScrollDeltaPx(raw, safe, 12f)
+        assertEquals(852f, requested, 0.01f)
+
+        // 触底钳制：请求 852 但最多只能再滚 300
+        val clampedTarget = MotionConcurrencyPolicy.clampSilentScrollTarget(
+            before = 1200,
+            deltaPx = requested,
+            maxValue = 1500,
+        )
+        assertEquals(1500, clampedTarget)
+        val actualDelta = (clampedTarget - 1200).toFloat()
+        assertEquals(300f, actualDelta, 0.01f)
+
+        // 归位基准按实测增量数学平移，剩余越界交给收起期安全视口裁切兜底
+        val shifted = raw.translate(0f, -actualDelta)
+        assertEquals(2300f, shifted.top, 0.01f)
+        assertEquals(2660f, shifted.bottom, 0.01f)
+        assertTrue(shifted.bottom > safe.bottom - 12f)
+
+        // 触顶钳制
+        assertEquals(
+            0,
+            MotionConcurrencyPolicy.clampSilentScrollTarget(before = 100, deltaPx = -500f, maxValue = 1000),
+        )
+    }
+
+    @Test
+    fun `resolveOpenBounds keeps the full uncropped card while resolveValidBounds still clips`() {
+        val registry = MotionAnchorRegistry()
+        val root = Size(1080f, 2400f)
+        val viewport = Rect(0f, 260f, 1080f, 2320f)
+        val key = SharedMotionKeys.courseCard("week_13", courseId = 99L, dayOfWeek = 5, startSection = 8)
+        registry.updateBottomOccludingTopPx(2120f)
+        registry.registerOrUpdate(
+            key = key,
+            boundsInRoot = Rect(740f, 1900f, 890f, 2260f),
+            cornerRadiusDp = 12f,
+            surfaceColor = Color.White,
+            accentColor = Color.Blue,
+            graphicsLayer = null,
+            viewportClipRect = viewport,
+            respectBottomOccludingBar = true,
+        )
+
+        // 起飞 / 归位：完整原始矩形（不压扁、不硬裁）
+        assertEquals(2260f, registry.resolveOpenBounds(key, root)!!.bottom, 0.01f)
+        // 旧的裁剪解析仍保持原语义（裁切兜底与既有测试不变）
+        assertEquals(2120f, registry.resolveValidBounds(key, root)!!.bottom, 0.01f)
+
+        // 完全被底栏遮住 -> 两者都失效
+        registry.registerOrUpdate(
+            key = key,
+            boundsInRoot = Rect(740f, 2125f, 890f, 2340f),
+            cornerRadiusDp = 12f,
+            surfaceColor = Color.White,
+            accentColor = Color.Blue,
+            graphicsLayer = null,
+            viewportClipRect = viewport,
+            respectBottomOccludingBar = true,
+        )
+        assertNull(registry.resolveOpenBounds(key, root))
+        assertNull(registry.resolveValidBounds(key, root))
+    }
+
+    @Test
+    fun `silent reveal shift moves sibling anchors of the same scroll container only while frozen`() {
+        val registry = MotionAnchorRegistry()
+        val viewport = Rect(0f, 260f, 1080f, 2320f)
+        val sameProvider: () -> Rect? = { viewport }
+        val otherProvider: () -> Rect? = { Rect(0f, 100f, 1080f, 1600f) }
+        val keyA = SharedMotionKeys.courseCard("week_1", courseId = 1L, dayOfWeek = 1, startSection = 8)
+        val keyB = SharedMotionKeys.courseCard("week_1", courseId = 2L, dayOfWeek = 1, startSection = 9)
+        val otherKey = SharedMotionKeys.courseCard("week_2", courseId = 3L, dayOfWeek = 2, startSection = 1)
+
+        registry.registerOrUpdate(
+            key = keyA,
+            boundsInRoot = Rect(0f, 1900f, 100f, 2100f),
+            cornerRadiusDp = 12f,
+            surfaceColor = Color.White,
+            accentColor = Color.Blue,
+            graphicsLayer = null,
+            viewportClipRect = viewport,
+            viewportProvider = sameProvider,
+        )
+        registry.registerOrUpdate(
+            key = keyB,
+            boundsInRoot = Rect(0f, 2200f, 100f, 2400f),
+            cornerRadiusDp = 12f,
+            surfaceColor = Color.White,
+            accentColor = Color.Blue,
+            graphicsLayer = null,
+            viewportClipRect = viewport,
+            viewportProvider = sameProvider,
+        )
+        registry.registerOrUpdate(
+            key = otherKey,
+            boundsInRoot = Rect(0f, 300f, 100f, 500f),
+            cornerRadiusDp = 12f,
+            surfaceColor = Color.White,
+            accentColor = Color.Blue,
+            graphicsLayer = null,
+            viewportClipRect = Rect(0f, 100f, 1080f, 1600f),
+            viewportProvider = otherProvider,
+        )
+
+        // 冻结期（母页 0.95f 景深缩放）也必须可写：静默滚动只能靠数学平移
+        registry.bindFreezeUpdatesProvider { true }
+        registry.applySilentRevealShift(keyA, 200f)
+
+        assertEquals(1700f, registry.snapshot(keyA)!!.boundsInRoot.top, 0.01f)
+        assertEquals(2000f, registry.snapshot(keyB)!!.boundsInRoot.top, 0.01f)
+        // 其他滚动容器（离屏周页 / 其他 Tab）绝不被平移
+        assertEquals(300f, registry.snapshot(otherKey)!!.boundsInRoot.top, 0.01f)
+    }
+
+    @Test
+    fun `silent reveal ledger claims each transition exactly once`() {
+        val ledger = SilentRevealLedger()
+        assertTrue(ledger.tryClaim(7L))
+        assertTrue(!ledger.tryClaim(7L))
+        assertTrue(ledger.tryClaim(8L))
+    }
+
+    @Test
+    fun `silent reveal measures the unclipped card height below the scroll viewport`() {
+        val registry = MotionAnchorRegistry()
+        val root = Size(1080f, 2400f)
+        val viewport = Rect(0f, 260f, 1080f, 2400f)
+        val key = SharedMotionKeys.courseCard("week_1", courseId = 55L, dayOfWeek = 4, startSection = 8)
+        val coordinates = ClippingLayoutCoordinates(
+            clippedBounds = Rect(120f, 900f, 260f, 2400f),
+            unclippedBounds = Rect(120f, 900f, 260f, 2650f),
+        )
+        registry.updateBottomOccludingTopPx(2120f)
+        registry.registerOrUpdate(
+            key = key,
+            boundsInRoot = coordinates.boundsInRoot(),
+            cornerRadiusDp = 12f,
+            surfaceColor = Color.White,
+            accentColor = Color.Blue,
+            graphicsLayer = null,
+            viewportClipRect = viewport,
+            respectBottomOccludingBar = true,
+            coordinates = coordinates,
+            viewportProvider = { viewport },
+        )
+
+        // boundsInRoot() 被 verticalScroll 隐式截断（clipBounds = true）——静默滚动幅度偏小的根因
+        assertEquals(2400f, coordinates.boundsInRoot().bottom, 0.01f)
+        // 起飞补采与实时读数必须拿到完整真实高度（bottom 在屏幕之外也要保留）
+        val openBounds = registry.prepareAnchorForOpen(key, root)!!
+        assertEquals(2650f, openBounds.bottom, 0.01f)
+        assertEquals(2650f, registry.liveBounds(key)!!.bottom, 0.01f)
+
+        // 安全底边 = 悬浮底栏上沿 - 阴影安全距，绝不能是滚动容器位于底栏后方的底边
+        val safeViewport = registry.deriveRevealSafeViewport(key)!!
+        assertEquals(2120f, safeViewport.bottom, 0.01f)
+
+        val delta = ContainerMotionTokens.computeSilentRevealScrollDeltaPx(
+            rawBounds = openBounds,
+            safeViewport = safeViewport,
+            breathingMarginPx = 12f,
+        )
+        // 完整增量 = 2650 - (2120 - 12) = 542，而非被截断后的 2400 - 2108 = 292
+        assertEquals(542f, delta, 0.01f)
+        val shifted = openBounds.translate(0f, -delta)
+        assertTrue(shifted.bottom <= safeViewport.bottom - 12f + 0.01f)
+    }
+
+    @Test
+    fun `overlay vertical clip protects the bar at low progress and releases smoothly`() {
+        // 展开：0..0.05 完全收束，0.135 半释放，0.22 后完全释放
+        assertEquals(0f, ContainerMotionTokens.computeOverlayVerticalClipProgress(0f, isClosing = false), 0.0001f)
+        assertEquals(0f, ContainerMotionTokens.computeOverlayVerticalClipProgress(0.05f, isClosing = false), 0.0001f)
+        assertEquals(0.5f, ContainerMotionTokens.computeOverlayVerticalClipProgress(0.135f, isClosing = false), 0.005f)
+        assertEquals(1f, ContainerMotionTokens.computeOverlayVerticalClipProgress(0.22f, isClosing = false), 0.0001f)
+        assertEquals(1f, ContainerMotionTokens.computeOverlayVerticalClipProgress(1f, isClosing = false), 0.0001f)
+
+        // 收起：1.0..0.24 完全释放，0.135 半收束，0.04 后完全收束
+        assertEquals(1f, ContainerMotionTokens.computeOverlayVerticalClipProgress(1f, isClosing = true), 0.0001f)
+        assertEquals(1f, ContainerMotionTokens.computeOverlayVerticalClipProgress(0.24f, isClosing = true), 0.0001f)
+        assertEquals(0.4625f, ContainerMotionTokens.computeOverlayVerticalClipProgress(0.135f, isClosing = true), 0.01f)
+        assertEquals(0f, ContainerMotionTokens.computeOverlayVerticalClipProgress(0.04f, isClosing = true), 0.0001f)
+        assertEquals(0f, ContainerMotionTokens.computeOverlayVerticalClipProgress(0f, isClosing = true), 0.0001f)
+
+        // 单调性：展开随 p 单调释放，收起随 p 单调释放（p 越小越收束）
+        var previousOpen = 0f
+        var previousClose = 0f
+        for (step in 0..200) {
+            val p = step / 200f
+            val open = ContainerMotionTokens.computeOverlayVerticalClipProgress(p, isClosing = false)
+            val close = ContainerMotionTokens.computeOverlayVerticalClipProgress(p, isClosing = true)
+            assertTrue("open clip must be monotonic at p=$p", open >= previousOpen - 0.0001f)
+            assertTrue("close clip must be monotonic at p=$p", close >= previousClose - 0.0001f)
+            previousOpen = open
+            previousClose = close
+        }
+    }
+
+    @Test
+    fun `silent scroll tracker flushes only pending deltas during interruption and preemption`() {
+        val tracker = SilentScrollTracker()
+        assertEquals(0f, tracker.takePendingDelta(0f), 0.001f)
+        assertEquals(120f, tracker.takePendingDelta(120f), 0.001f)
+        // 同一增量重复同步 -> 无重复平移
+        assertEquals(0f, tracker.takePendingDelta(120f), 0.001f)
+        // 滚动在打断后继续跑到 320 -> 只补差 200
+        assertEquals(200f, tracker.takePendingDelta(320f), 0.001f)
+        tracker.reset()
+        assertEquals(320f, tracker.takePendingDelta(320f), 0.001f)
+
+        // 半途打断：归位矩形按 liveDelta 纯数学平移，不读任何缩放坐标
+        val raw = Rect(100f, 1900f, 300f, 2400f)
+        val tracked = raw.translate(0f, -120f)
+        assertEquals(1780f, tracked.top, 0.01f)
+        assertEquals(2280f, tracked.bottom, 0.01f)
+    }
+
+    @Test
+    fun `incremental silent flush shifts sibling anchors by the total live delta`() {
+        val registry = MotionAnchorRegistry()
+        val viewport = Rect(0f, 260f, 1080f, 2400f)
+        val provider: () -> Rect? = { viewport }
+        val keyA = SharedMotionKeys.courseCard("week_1", courseId = 1L, dayOfWeek = 4, startSection = 8)
+        val keyB = SharedMotionKeys.courseCard("week_1", courseId = 2L, dayOfWeek = 4, startSection = 9)
+        registry.registerOrUpdate(
+            key = keyA,
+            boundsInRoot = Rect(100f, 1900f, 300f, 2200f),
+            cornerRadiusDp = 12f,
+            surfaceColor = Color.White,
+            accentColor = Color.Blue,
+            graphicsLayer = null,
+            viewportClipRect = viewport,
+            viewportProvider = provider,
+        )
+        registry.registerOrUpdate(
+            key = keyB,
+            boundsInRoot = Rect(100f, 2200f, 300f, 2500f),
+            cornerRadiusDp = 12f,
+            surfaceColor = Color.White,
+            accentColor = Color.Blue,
+            graphicsLayer = null,
+            viewportClipRect = viewport,
+            viewportProvider = provider,
+        )
+
+        // 半途打断 flush 120，随后正常完成再 flush 200（tracker 只给差值），兄弟锚点累计平移 320
+        registry.applySilentRevealShift(keyA, 120f)
+        registry.applySilentRevealShift(keyA, 200f)
+        assertEquals(1580f, registry.snapshot(keyA)!!.boundsInRoot.top, 0.01f)
+        assertEquals(1880f, registry.snapshot(keyB)!!.boundsInRoot.top, 0.01f)
+    }
+
+    @Test
+    fun `visual overlay mask uses raw bar top while scroll safe viewport subtracts shadow inset`() {
+        val registry = MotionAnchorRegistry()
+        val viewport = Rect(0f, 260f, 1080f, 2400f)
+        val key = SharedMotionKeys.courseCard("week_1", courseId = 8L, dayOfWeek = 4, startSection = 11)
+        registry.updateBottomOccludingTopPx(2120f)
+        registry.registerOrUpdate(
+            key = key,
+            boundsInRoot = Rect(100f, 1900f, 300f, 2200f),
+            cornerRadiusDp = 12f,
+            surfaceColor = Color.White,
+            accentColor = Color.Blue,
+            graphicsLayer = null,
+            viewportClipRect = viewport,
+            respectBottomOccludingBar = true,
+            bottomOccludingInsetPx = 14f,
+        )
+
+        // 滚动安全区扣 5dp 阴影安全距；视觉防穿模掩膜用真实 bar top（不多减，杜绝 5dp 缝隙）
+        assertEquals(2106f, registry.deriveRevealSafeViewport(key)!!.bottom, 0.01f)
+        val mask = registry.deriveOverlayMaskBounds(key)!!
+        assertEquals(2120f, mask.bottom, 0.01f)
+        assertEquals(260f, mask.top, 0.01f)
+
+        // bar top 未上报：避让底栏的锚点宁可不裁切，也不误用滚动容器底边
+        val noBarRegistry = MotionAnchorRegistry()
+        noBarRegistry.registerOrUpdate(
+            key = key,
+            boundsInRoot = Rect(100f, 1900f, 300f, 2200f),
+            cornerRadiusDp = 12f,
+            surfaceColor = Color.White,
+            accentColor = Color.Blue,
+            graphicsLayer = null,
+            viewportClipRect = viewport,
+            respectBottomOccludingBar = true,
+        )
+        assertNull(noBarRegistry.deriveOverlayMaskBounds(key))
+        assertNull(noBarRegistry.deriveRevealSafeViewport(key))
+    }
+
+    @Test
+    fun `axis lead progress stays monotonic with exact endpoints and decoupled rect lerp`() {
+        assertEquals(0f, ContainerMotionTokens.computeAxisLeadProgress(0f, 0.09f), 0.0001f)
+        assertEquals(1f, ContainerMotionTokens.computeAxisLeadProgress(1f, 0.09f), 0.0001f)
+        // 展开 t=0.35 宽度已走约 43.2%
+        assertEquals(0.432f, ContainerMotionTokens.computeAxisLeadProgress(0.35f, 0.09f), 0.001f)
+        // 收起 t=0.5 高度已走约 61%
+        assertEquals(0.61f, ContainerMotionTokens.computeAxisLeadProgress(0.5f, 0.11f), 0.001f)
+
+        var previous = 0f
+        for (step in 0..200) {
+            val mapped = ContainerMotionTokens.computeAxisLeadProgress(step / 200f, 0.11f)
+            assertTrue("axis lead must be monotonic at step=$step", mapped >= previous - 0.0001f)
+            assertTrue("axis lead must stay <= 1", mapped <= 1f + 0.0001f)
+            previous = mapped
+        }
+
+        val start = Rect(100f, 200f, 300f, 500f)
+        val end = Rect(0f, 0f, 1080f, 2400f)
+        assertEquals(start, ContainerMotionTokens.lerpRectAxis(start, end, 0f, 0f))
+        assertEquals(end, ContainerMotionTokens.lerpRectAxis(start, end, 1f, 1f))
+        // 只走宽度：上下边缘保持不动
+        val widthHalf = ContainerMotionTokens.lerpRectAxis(start, end, 0.5f, 0f)
+        assertEquals(50f, widthHalf.left, 0.01f)
+        assertEquals(690f, widthHalf.right, 0.01f)
+        assertEquals(200f, widthHalf.top, 0.01f)
+        assertEquals(500f, widthHalf.bottom, 0.01f)
+        // 只走高度：左右边缘保持不动
+        val heightHalf = ContainerMotionTokens.lerpRectAxis(start, end, 0f, 0.5f)
+        assertEquals(100f, heightHalf.left, 0.01f)
+        assertEquals(300f, heightHalf.right, 0.01f)
+        assertEquals(100f, heightHalf.top, 0.01f)
+        assertEquals(1450f, heightHalf.bottom, 0.01f)
+    }
+
+    @Test
+    fun `depth early blur and early clear stay continuous across direction flips without NaN`() {
+        assertEquals(1f, ContainerMotionTokens.computeDepthOpenCurve(0.55f), 0.001f)
+        assertEquals(0f, ContainerMotionTokens.computeDepthCloseCurve(0.18f), 0.001f)
+        assertEquals(1f, ContainerMotionTokens.computeDepthCloseCurve(0.85f), 0.001f)
+
+        // 展开 p0=0.45 打断转收起：翻转瞬间严格承接，随后早清到 0
+        val openAtFlip = ContainerMotionTokens.computeDepthOpenCurve(0.45f)
+        assertEquals(
+            openAtFlip,
+            ContainerMotionTokens.computeAnchoredDepthProgress(0.45f, true, 0.45f, openAtFlip),
+            0.001f,
+        )
+        assertEquals(
+            0f,
+            ContainerMotionTokens.computeAnchoredDepthProgress(0.18f, true, 0.45f, openAtFlip),
+            0.001f,
+        )
+        assertEquals(
+            0f,
+            ContainerMotionTokens.computeAnchoredDepthProgress(0f, true, 0.45f, openAtFlip),
+            0.001f,
+        )
+
+        // 收起 p0=0.65 空中接住重开：旧实现 fOpen(0.65)=1 会 0/0 NaN；镜像分支必须连续且无 NaN
+        val closeAtFlip = ContainerMotionTokens.computeDepthCloseCurve(0.65f)
+        val reopenedAtFlip = ContainerMotionTokens.computeAnchoredDepthProgress(0.65f, false, 0.65f, closeAtFlip)
+        assertTrue(!reopenedAtFlip.isNaN())
+        assertEquals(closeAtFlip, reopenedAtFlip, 0.001f)
+        assertEquals(
+            1f,
+            ContainerMotionTokens.computeAnchoredDepthProgress(1f, false, 0.65f, closeAtFlip),
+            0.001f,
+        )
+        assertTrue(
+            ContainerMotionTokens.computeAnchoredDepthProgress(0.66f, false, 0.65f, closeAtFlip) >=
+                reopenedAtFlip - 0.0001f,
+        )
+
+        // 极晚打断（aP≈1）同样不得出现 NaN
+        val late = ContainerMotionTokens.computeAnchoredDepthProgress(0.95f, false, 0.95f, 1f)
+        assertTrue(!late.isNaN())
+        assertEquals(1f, late, 0.001f)
+    }
+
+    @Test
+    fun `footer entrance is late and predictive commit never flashes back`() {
+        assertEquals(0f, ContainerMotionTokens.computeFooterProgress(0.72f, 0f), 0.001f)
+        assertEquals(1f, ContainerMotionTokens.computeFooterProgress(0.96f, 0f), 0.001f)
+        assertEquals(0.5f, ContainerMotionTokens.computeFooterProgress(0.84f, 0f), 0.001f)
+        assertEquals(1f, ContainerMotionTokens.computeFooterProgress(1f, 0f), 0.001f)
+        // 侧滑 >= 0.25 抢跑淡出
+        assertEquals(0f, ContainerMotionTokens.computeFooterProgress(1f, 0.25f), 0.001f)
+        assertEquals(0f, ContainerMotionTokens.computeFooterProgress(1f, 0.4f), 0.001f)
+        // 预测性提交后的收起全程锁定 0，绝不因 pBack 复位而闪回
+        assertEquals(
+            0f,
+            ContainerMotionTokens.computeFooterProgress(0.9f, 0f, isPredictiveCommitClosing = true),
+            0.001f,
+        )
+        assertEquals(
+            0f,
+            ContainerMotionTokens.computeFooterProgress(1f, 0f, isPredictiveCommitClosing = true),
+            0.001f,
+        )
+    }
+
+    @Test
+    fun `dark flight rim peaks mid flight and survives predictive drag`() {
+        assertEquals(0f, ContainerMotionTokens.computeFlightRimAlpha(0f, 0f), 0.001f)
+        assertEquals(0.10f, ContainerMotionTokens.computeFlightRimAlpha(0.5f, 0f), 0.001f)
+        assertEquals(0f, ContainerMotionTokens.computeFlightRimAlpha(1f, 0f), 0.001f)
+        // 预测性侧滑（p 恒为 1）仍需受光轮廓
+        assertEquals(0.10f, ContainerMotionTokens.computeFlightRimAlpha(1f, 0.2f), 0.001f)
+        assertEquals(0.05f, ContainerMotionTokens.computeFlightRimAlpha(0f, 0.11f), 0.005f)
+    }
+
+    /** 近临界阻尼弹簧解析轨迹峰值（含初速度），用于零过冲校核 */
+    private fun analyticSpringPeak(stiffness: Float, dampingRatio: Float, initialVelocity: Float): Float {
+        val omega = kotlin.math.sqrt(stiffness)
+        val zeta = dampingRatio
+        val omegaD = omega * kotlin.math.sqrt(1f - zeta * zeta)
+        var peak = 0f
+        val steps = 4000
+        val dt = 2f / steps
+        for (i in 0..steps) {
+            val t = i * dt
+            val decay = kotlin.math.exp(-zeta * omega * t)
+            val x = 1f - decay * (
+                kotlin.math.cos(omegaD * t) +
+                    ((zeta * omega - initialVelocity) / omegaD) * kotlin.math.sin(omegaD * t)
+                )
+            if (x > peak) peak = x
+        }
+        return peak
+    }
+
+    private class ClippingLayoutCoordinates(
+        private val clippedBounds: Rect,
+        private val unclippedBounds: Rect,
+    ) : LayoutCoordinates {
+        override val isAttached: Boolean = true
+        override val size: IntSize
+            get() = IntSize(unclippedBounds.width.toInt(), unclippedBounds.height.toInt())
+        override val parentLayoutCoordinates: LayoutCoordinates? get() = null
+        override val parentCoordinates: LayoutCoordinates? get() = null
+        override val providedAlignmentLines: Set<AlignmentLine> get() = emptySet()
+
+        override fun get(alignmentLine: AlignmentLine): Int = 0
+        override fun windowToLocal(relativeToWindow: Offset): Offset = relativeToWindow
+        override fun localToWindow(relativeToLocal: Offset): Offset = relativeToLocal
+        override fun localToRoot(relativeToLocal: Offset): Offset =
+            relativeToLocal + Offset(unclippedBounds.left, unclippedBounds.top)
+
+        override fun localPositionOf(
+            sourceCoordinates: LayoutCoordinates,
+            relativeToSource: Offset,
+        ): Offset = relativeToSource
+
+        override fun localBoundingBoxOf(
+            sourceCoordinates: LayoutCoordinates,
+            clipBounds: Boolean,
+        ): Rect = if (clipBounds) clippedBounds else unclippedBounds
     }
 }

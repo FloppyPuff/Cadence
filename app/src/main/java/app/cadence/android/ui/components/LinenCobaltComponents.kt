@@ -14,6 +14,7 @@ import androidx.compose.ui.node.DelegatableNode
 import androidx.compose.ui.node.DrawModifierNode
 import androidx.compose.ui.node.invalidateDraw
 import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.onGloballyPositioned
 import app.cadence.android.ui.motion.ContainerMotionTokens
 import app.cadence.android.ui.motion.rememberEffectiveMotionSpeed
@@ -86,6 +87,7 @@ import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.dropShadow
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -217,12 +219,16 @@ fun LinenCollapsingTopBar(
     scrollState: ScrollState,
     modifier: Modifier = Modifier,
     suppressTitle: Boolean = false,
+    onBoundsChanged: ((Rect) -> Unit)? = null,
+    onCoordinatesChanged: ((LayoutCoordinates) -> Unit)? = null,
 ) {
     val colors = LocalLinenColors.current
     val haptics = LocalLinenHaptics.current
     val reducedMotion = rememberReducedMotion()
     val density = LocalDensity.current
     val scope = rememberCoroutineScope()
+    val currentOnBoundsChanged by rememberUpdatedState(onBoundsChanged)
+    val currentOnCoordinatesChanged by rememberUpdatedState(onCoordinatesChanged)
     val titleToastAlphaState = animateFloatAsState(
         targetValue = if (suppressTitle) 0f else 1f,
         animationSpec = if (reducedMotion) {
@@ -345,7 +351,17 @@ fun LinenCollapsingTopBar(
         }
     }
 
-    Box(modifier = modifier.fillMaxWidth()) {
+    Box(
+        modifier = modifier
+            .fillMaxWidth()
+            .onGloballyPositioned { coords ->
+                // 只读上报坐标引用与 bounds；是否写入视口由调用方按静止态冻结门控决定
+                if (coords.isAttached) {
+                    currentOnCoordinatesChanged?.invoke(coords)
+                    currentOnBoundsChanged?.invoke(coords.boundsInRoot())
+                }
+            },
+    ) {
         if (showBackdrop) {
             val topHairlineColor = if (colors.isDark) Color(0x12FFFFFF) else Color(0x0D000000)
             Spacer(
