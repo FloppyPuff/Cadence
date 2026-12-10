@@ -6,6 +6,7 @@ import app.cadence.android.ui.motion.LocalContainerHandlesBack
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
@@ -23,15 +24,7 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.UploadFile
-import androidx.compose.material.icons.rounded.CalendarToday
-import androidx.compose.material.icons.rounded.CloudOff
-import androidx.compose.material.icons.rounded.Download
-import androidx.compose.material.icons.rounded.PictureAsPdf
-import androidx.compose.material.icons.rounded.Restore
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
@@ -56,6 +49,7 @@ import app.cadence.android.data.parser.ParsedCourseItem
 import app.cadence.android.data.parser.PdfParseResult
 import app.cadence.android.data.parser.ScheduleBackupPayload
 import app.cadence.android.data.parser.ScheduleBackupSerializer
+import app.cadence.android.ui.components.CadenceLineIcons
 import app.cadence.android.ui.components.LinenBackButton
 import app.cadence.android.ui.components.LinenGroupedCard
 import app.cadence.android.ui.components.LinenInsetDivider
@@ -69,6 +63,7 @@ import app.cadence.android.ui.components.linenPressScale
 import app.cadence.android.ui.haptics.LocalLinenHaptics
 import app.cadence.android.ui.theme.LinenCobaltRadius
 import app.cadence.android.ui.theme.LinenCobaltSpacing
+import app.cadence.android.ui.theme.LinenCobaltStroke
 import app.cadence.android.ui.theme.LinenCobaltTypography
 import app.cadence.android.ui.theme.LocalLinenColors
 import kotlinx.coroutines.Dispatchers
@@ -101,7 +96,7 @@ fun ImportExportScreen(
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val scrollState = rememberScrollState()
-    val topHairline = colors.hairline.copy(alpha = 0.72f)
+    val topHairline = colors.hairline
 
     var isBusy by remember { mutableStateOf(false) }
     var busyMessage by remember { mutableStateOf("") }
@@ -284,7 +279,7 @@ fun ImportExportScreen(
                     .zIndex(4f)
                     .drawBehind {
                         drawRect(colors.paper)
-                        val lineH = 0.5.dp.toPx()
+                        val lineH = LinenCobaltStroke.hairline.toPx()
                         drawRect(
                             color = topHairline,
                             topLeft = Offset(0f, size.height - lineH),
@@ -315,48 +310,42 @@ fun ImportExportScreen(
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
                 Column(modifier = Modifier.widthIn(max = 560.dp).fillMaxWidth()) {
-                    // 离线安全说明
+                    // 顶部提示条统一为 bgSubtle + 0.65dp borderHairline + 12dp 圆角 + 16dp 线性信息图标
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .background(colors.cobaltSoft, LinenCobaltRadius.FieldShape)
-                            .padding(horizontal = 14.dp, vertical = 10.dp),
+                            .background(colors.well, LinenCobaltRadius.BannerShape)
+                            .border(LinenCobaltStroke.hairline, colors.hairline, LinenCobaltRadius.BannerShape)
+                            .padding(horizontal = 12.dp, vertical = 10.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Icon(
-                            imageVector = Icons.Rounded.CloudOff,
+                            imageVector = CadenceLineIcons.Info,
                             contentDescription = null,
-                            tint = colors.cobalt,
-                            modifier = Modifier.size(18.dp),
+                            tint = colors.secondary,
+                            modifier = Modifier.size(16.dp),
                         )
-                        Spacer(Modifier.width(10.dp))
+                        Spacer(Modifier.width(8.dp))
                         Text(
                             text = "PDF 解析、备份与日历导出均在本地完成",
-                            color = colors.cobalt,
+                            color = colors.secondary,
                             style = LinenCobaltTypography.rowSub,
                         )
                     }
 
-                    Spacer(Modifier.height(20.dp))
+                    Spacer(Modifier.height(LinenCobaltSpacing.sectionGap))
 
                     // 卡片 1：PDF 课表导入
                     LinenRuledSectionHead(title = "课表导入")
                     LinenGroupedCard(clipContent = false) {
                         Column(modifier = Modifier.padding(LinenCobaltSpacing.cardPadding)) {
                             Row(verticalAlignment = Alignment.CenterVertically) {
-                                Box(
-                                    modifier = Modifier
-                                        .size(38.dp)
-                                        .background(colors.cobaltSoft, CircleShape),
-                                    contentAlignment = Alignment.Center,
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Rounded.PictureAsPdf,
-                                        contentDescription = null,
-                                        tint = colors.cobalt,
-                                        modifier = Modifier.size(20.dp),
-                                    )
-                                }
+                                Icon(
+                                    imageVector = CadenceLineIcons.DocumentPdf,
+                                    contentDescription = null,
+                                    tint = colors.secondary,
+                                    modifier = Modifier.size(20.dp),
+                                )
                                 Spacer(Modifier.width(12.dp))
                                 Column(modifier = Modifier.weight(1f)) {
                                     Text(
@@ -374,7 +363,7 @@ fun ImportExportScreen(
                             Spacer(Modifier.height(14.dp))
                             LinenPrimaryButton(
                                 text = "选择 PDF 文件",
-                                leadingIcon = Icons.Outlined.UploadFile,
+                                leadingIcon = CadenceLineIcons.UploadFile,
                                 enabled = !isBusy,
                                 onClick = { pdfPicker.launch(arrayOf("application/pdf")) },
                                 modifier = Modifier.fillMaxWidth(),
@@ -384,11 +373,11 @@ fun ImportExportScreen(
 
                     Spacer(Modifier.height(LinenCobaltSpacing.sectionGap))
 
-                    // 卡片 2：JSON 全量备份与恢复
+                    // 卡片 2：JSON 全量备份与恢复（全页统一 1.5dp 细线性轮廓图标）
                     LinenRuledSectionHead(title = "数据备份")
                     LinenGroupedCard {
                         LinenListRow(
-                            icon = Icons.Rounded.Download,
+                            icon = CadenceLineIcons.Download,
                             label = "导出备份文件",
                             trailingText = ".json",
                             trailingMono = true,
@@ -400,7 +389,7 @@ fun ImportExportScreen(
                         )
                         LinenInsetDivider()
                         LinenListRow(
-                            icon = Icons.Rounded.Restore,
+                            icon = CadenceLineIcons.Restore,
                             label = "恢复备份文件",
                             trailingText = "覆盖 / 合并",
                             onClick = {
@@ -417,7 +406,7 @@ fun ImportExportScreen(
                     LinenRuledSectionHead(title = "导出至系统日历")
                     LinenGroupedCard {
                         LinenListRow(
-                            icon = Icons.Rounded.CalendarToday,
+                            icon = CadenceLineIcons.CalendarGrid,
                             label = "导出当前课表",
                             trailingText = "$coursesCount 门课 · .ics",
                             onClick = {

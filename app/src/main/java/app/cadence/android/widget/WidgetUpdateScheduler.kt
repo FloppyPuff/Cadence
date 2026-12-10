@@ -17,6 +17,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.LocalTime
@@ -39,6 +40,23 @@ object WidgetUpdateScheduler {
         val schedule = prefs.activeScheduleId?.let { db.scheduleTableDao().getById(it) }
             ?: db.scheduleTableDao().getFirst()
 
+        val hasWidgets = WidgetRefreshHelper.hasAnyPlacedWidgets(appContext)
+        val needsReminderBoundaries = schedule?.reminderEnabled == true
+        val intent = Intent(appContext, WidgetTickReceiver::class.java)
+        val pending = PendingIntent.getBroadcast(
+            appContext,
+            REQUEST_CODE_WIDGET_TICK,
+            intent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
+        val alarmManager = appContext.getSystemService(Context.ALARM_SERVICE) as AlarmManager
+
+        // 无桌面小组件且关闭上课提醒时直接取消边界唤醒闹钟，彻底零空转耗电
+        if (!hasWidgets && !needsReminderBoundaries) {
+            alarmManager.cancel(pending)
+            return
+        }
+
         val nextTick: LocalDateTime = if (schedule != null) {
             val courses = db.courseDao().getCoursesWithNodes(schedule.id)
             val swaps = db.scheduleSwapDao().getBySchedule(schedule.id)
@@ -48,7 +66,7 @@ object WidgetUpdateScheduler {
                 courses = courses,
                 swaps = swaps,
                 timeSlots = slots,
-                includeLiveUpdateSubBoundaries = schedule.reminderEnabled,
+                includeLiveUpdateSubBoundaries = needsReminderBoundaries,
             )
         } else {
             LocalDateTime.of(LocalDate.now().plusDays(1), LocalTime.of(0, 1))
@@ -59,15 +77,6 @@ object WidgetUpdateScheduler {
             .toInstant()
             .toEpochMilli()
 
-        val intent = Intent(appContext, WidgetTickReceiver::class.java)
-        val pending = PendingIntent.getBroadcast(
-            appContext,
-            REQUEST_CODE_WIDGET_TICK,
-            intent,
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
-        )
-
-        val alarmManager = appContext.getSystemService(Context.ALARM_SERVICE) as AlarmManager
         if (ReminderScheduler.canScheduleExactAlarms(appContext)) {
             runCatching {
                 alarmManager.setExactAndAllowWhileIdle(AlarmManager.RTC, triggerMillis, pending)
@@ -102,11 +111,13 @@ class WidgetTickReceiver : BroadcastReceiver() {
         val pendingResult = goAsync()
         CoroutineScope(Dispatchers.IO).launch {
             try {
-                WidgetRefreshHelper.refreshAll(context)
-                WidgetUpdateScheduler.scheduleNextTick(context)
-                // 边界 tick 可能被厂商省电策略延迟；allowCatchUp 让错过开课瞬间的
-                // 「上课中」相位仍能补上（同一相位只会投递一次）。
-                ReminderScheduler.syncInProgressLiveUpdateIfNeeded(context, allowCatchUp = true)
+                withTimeoutOrNull(8_500L) {
+                    WidgetRefreshHelper.refreshAll(context)
+                    WidgetUpdateScheduler.scheduleNextTick(context)
+                    // 边界 tick 可能被厂商省电策略延迟；allowCatchUp 让错过开课瞬间的
+                    // 「上课中」相位仍能补上（同一相位只会投递一次）。
+                    ReminderScheduler.syncInProgressLiveUpdateIfNeeded(context, allowCatchUp = true)
+                }
             } finally {
                 pendingResult.finish()
             }

@@ -1,10 +1,11 @@
 package app.cadence.android
 
 import android.app.Application
-import android.content.ComponentCallbacks
+import android.content.ComponentCallbacks2
 import android.content.Context
 import android.content.res.Configuration
 import app.cadence.android.reminder.ReminderScheduler
+import app.cadence.android.ui.appearance.ScheduleBackgroundStore
 import app.cadence.android.widget.WidgetRefreshHelper
 import app.cadence.android.widget.WidgetUpdateScheduler
 import dagger.hilt.android.HiltAndroidApp
@@ -16,26 +17,37 @@ import kotlinx.coroutines.launch
 @HiltAndroidApp
 class CadenceApp : Application() {
 
-    private val appScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    private val appScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
     override fun onCreate() {
         super.onCreate()
-        ReminderScheduler.ensureNotificationChannel(this)
-        WidgetUpdateScheduler.ensureDailyFallbackWorker(this)
+        // 将通知渠道、WorkManager 兜底、冷启动对账与深浅色缓存检查全部下沉到后台 IO 线程，主线程零磁盘/Binder 阻塞
+        val initialConfig = Configuration(resources.configuration)
+        appScope.launch {
+            runCatching { ReminderScheduler.ensureNotificationChannel(this@CadenceApp) }
+            runCatching { WidgetUpdateScheduler.ensureDailyFallbackWorker(this@CadenceApp) }
+            runCatching { syncWidgetsIfNightModeChanged(initialConfig) }
+            reconcileScheduledWorkInternal()
+        }
 
-        // 覆盖安装 / 强制停止会清空系统闹钟：每次进程启动对账补排一次，避免提醒静默失效。
-        reconcileScheduledWork()
-
-        // 小组件颜色在渲染时固定：系统深浅色变化后需主动重绘。
-        // 进程存活时由回调即时触发；进程被回收期间发生的切换，在下次启动时对账补刷。
-        syncWidgetsIfNightModeChanged(resources.configuration)
-        registerComponentCallbacks(object : ComponentCallbacks {
+        registerComponentCallbacks(object : ComponentCallbacks2 {
             override fun onConfigurationChanged(newConfig: Configuration) {
-                syncWidgetsIfNightModeChanged(newConfig)
+                val copy = Configuration(newConfig)
+                appScope.launch { syncWidgetsIfNightModeChanged(copy) }
+            }
+
+            override fun onTrimMemory(level: Int) {
+                if (level >= ComponentCallbacks2.TRIM_MEMORY_UI_HIDDEN ||
+                    level >= ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW
+                ) {
+                    ScheduleBackgroundStore.trimMemory()
+                }
             }
 
             @Deprecated("Deprecated in Java")
-            override fun onLowMemory() = Unit
+            override fun onLowMemory() {
+                ScheduleBackgroundStore.trimMemory()
+            }
         })
     }
 
@@ -45,27 +57,25 @@ class CadenceApp : Application() {
      * 因此每次进程启动都统一对账一次：补排小组件边界 tick 与下一节课提醒，
      * 并在课前提醒窗口内补展示实况通知。
      */
-    private fun reconcileScheduledWork() {
-        appScope.launch {
-            runCatching { WidgetUpdateScheduler.scheduleNextTick(this@CadenceApp) }
-            runCatching { ReminderScheduler.scheduleNext(this@CadenceApp) }
-            runCatching {
-                ReminderScheduler.syncInProgressLiveUpdateIfNeeded(
-                    context = this@CadenceApp,
-                    allowCatchUp = true,
-                )
-            }
+    private suspend fun reconcileScheduledWorkInternal() {
+        runCatching { WidgetUpdateScheduler.scheduleNextTick(this@CadenceApp) }
+        runCatching { ReminderScheduler.scheduleNext(this@CadenceApp) }
+        runCatching {
+            ReminderScheduler.syncInProgressLiveUpdateIfNeeded(
+                context = this@CadenceApp,
+                allowCatchUp = true,
+            )
         }
     }
 
-    private fun syncWidgetsIfNightModeChanged(config: Configuration) {
+    private suspend fun syncWidgetsIfNightModeChanged(config: Configuration) {
         val night = config.uiMode and Configuration.UI_MODE_NIGHT_MASK
         val prefs = getSharedPreferences(PREFS_WIDGET_STATE, Context.MODE_PRIVATE)
         val last = prefs.getInt(KEY_LAST_NIGHT_MODE, -1)
         if (last == night) return
         prefs.edit().putInt(KEY_LAST_NIGHT_MODE, night).apply()
         if (last == -1) return // 首次安装无需刷新
-        appScope.launch { WidgetRefreshHelper.refreshAll(this@CadenceApp) }
+        WidgetRefreshHelper.refreshAll(this@CadenceApp)
     }
 
     private companion object {

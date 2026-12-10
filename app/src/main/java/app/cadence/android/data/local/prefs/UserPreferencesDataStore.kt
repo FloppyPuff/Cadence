@@ -9,6 +9,8 @@ import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import app.cadence.android.ui.motion.MotionSpeedPreset
+import app.cadence.android.ui.schedule.TodayLayoutStyle
+import app.cadence.android.ui.theme.LinenColorScheme
 import app.cadence.android.ui.theme.LinenThemeMode
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.flow.Flow
@@ -23,9 +25,11 @@ private val Context.userPreferencesDataStore: DataStore<Preferences> by preferen
 data class UserPreferences(
     val activeScheduleId: Long? = null,
     val themeMode: LinenThemeMode = LinenThemeMode.SYSTEM,
+    val colorScheme: LinenColorScheme = LinenColorScheme.WARM_PAPER,
     val useDynamicColor: Boolean = false,
     val hapticsEnabled: Boolean = true,
     val motionSpeed: MotionSpeedPreset = MotionSpeedPreset.SMOOTH,
+    val todayLayoutStyle: TodayLayoutStyle = TodayLayoutStyle.Default,
     val notificationGuideCompleted: Boolean = false,
 )
 
@@ -41,11 +45,15 @@ class UserPreferencesDataStore @Inject constructor(
             themeMode = prefs[KEY_THEME_MODE]
                 ?.let { raw -> runCatching { LinenThemeMode.valueOf(raw) }.getOrNull() }
                 ?: LinenThemeMode.SYSTEM,
+            colorScheme = prefs[KEY_COLOR_SCHEME]
+                ?.let { raw -> runCatching { LinenColorScheme.valueOf(raw) }.getOrNull() }
+                ?: LinenColorScheme.WARM_PAPER,
             useDynamicColor = prefs[KEY_USE_DYNAMIC_COLOR] ?: false,
             hapticsEnabled = prefs[KEY_HAPTICS_ENABLED] ?: true,
             motionSpeed = prefs[KEY_MOTION_SPEED]
                 ?.let { raw -> runCatching { MotionSpeedPreset.valueOf(raw) }.getOrNull() }
                 ?: MotionSpeedPreset.SMOOTH,
+            todayLayoutStyle = TodayLayoutStyle.fromStorage(prefs[KEY_TODAY_LAYOUT_STYLE]),
             notificationGuideCompleted = prefs[KEY_NOTIFICATION_GUIDE_COMPLETED] ?: false,
         )
     }
@@ -59,6 +67,12 @@ class UserPreferencesDataStore @Inject constructor(
     suspend fun setThemeMode(mode: LinenThemeMode) {
         dataStore.edit { prefs ->
             prefs[KEY_THEME_MODE] = mode.name
+        }
+    }
+
+    suspend fun setColorScheme(scheme: LinenColorScheme) {
+        dataStore.edit { prefs ->
+            prefs[KEY_COLOR_SCHEME] = scheme.name
         }
     }
 
@@ -80,6 +94,12 @@ class UserPreferencesDataStore @Inject constructor(
         }
     }
 
+    suspend fun setTodayLayoutStyle(style: TodayLayoutStyle) {
+        dataStore.edit { prefs ->
+            prefs[KEY_TODAY_LAYOUT_STYLE] = style.name
+        }
+    }
+
     suspend fun setNotificationGuideCompleted(completed: Boolean) {
         dataStore.edit { prefs ->
             prefs[KEY_NOTIFICATION_GUIDE_COMPLETED] = completed
@@ -89,9 +109,11 @@ class UserPreferencesDataStore @Inject constructor(
     companion object {
         private val KEY_ACTIVE_SCHEDULE_ID = longPreferencesKey("active_schedule_id")
         private val KEY_THEME_MODE = stringPreferencesKey("theme_mode")
+        private val KEY_COLOR_SCHEME = stringPreferencesKey("color_scheme")
         private val KEY_USE_DYNAMIC_COLOR = booleanPreferencesKey("use_dynamic_color")
         private val KEY_HAPTICS_ENABLED = booleanPreferencesKey("haptics_enabled")
         private val KEY_MOTION_SPEED = stringPreferencesKey("motion_speed")
+        private val KEY_TODAY_LAYOUT_STYLE = stringPreferencesKey("today_layout_style")
         private val KEY_NOTIFICATION_GUIDE_COMPLETED = booleanPreferencesKey("notification_guide_completed")
     }
 }

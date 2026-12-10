@@ -11,11 +11,7 @@ import app.cadence.android.ui.motion.LocalContainerHandlesBack
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -28,7 +24,6 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -47,7 +42,6 @@ import androidx.compose.ui.zIndex
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -65,22 +59,20 @@ import app.cadence.android.ui.components.LinenBackButton
 import app.cadence.android.ui.components.LinenGroupedCard
 import app.cadence.android.ui.components.LinenInsetDivider
 import app.cadence.android.ui.components.LinenListRow
-import app.cadence.android.ui.components.LinenPrimaryButton
 import app.cadence.android.ui.components.LinenRuledSectionHead
 import app.cadence.android.ui.components.LinenSecondaryButton
-import app.cadence.android.ui.components.LinenSliderRow
+import app.cadence.android.ui.components.LinenSegmentedPillRow
 import app.cadence.android.ui.components.LinenStatusBadge
 import app.cadence.android.ui.components.LinenSwitchRow
 import app.cadence.android.ui.components.linenEdgeArrivalHaptics
-import app.cadence.android.ui.components.linenPressScale
 import app.cadence.android.ui.haptics.LocalLinenHaptics
 import app.cadence.android.ui.theme.DisplayFontFamily
 import app.cadence.android.ui.theme.LinenCobaltSpacing
+import app.cadence.android.ui.theme.LinenCobaltStroke
 import app.cadence.android.ui.theme.LinenCobaltTypography
 import app.cadence.android.ui.theme.LocalLinenColors
 import kotlinx.coroutines.launch
 import java.time.format.DateTimeFormatter
-import kotlin.math.roundToInt
 
 /** 打开系统「流体云 / 实况通知权限」设置页（低版本或厂商缺失时自动回退至应用通知设置页）。 */
 fun openPromotedNotificationSettings(context: Context) {
@@ -121,7 +113,7 @@ fun ReminderSettingsScreen(
     val lifecycleOwner = LocalLifecycleOwner.current
     val scope = rememberCoroutineScope()
     val scrollState = rememberScrollState()
-    val topHairline = colors.hairline.copy(alpha = 0.72f)
+    val topHairline = colors.hairline
     val liveUpdateSupported = remember { ReminderScheduler.isLiveUpdateSupported() }
 
     var notifGranted by remember { mutableStateOf(ReminderScheduler.hasNotificationPermission(context)) }
@@ -199,6 +191,8 @@ fun ReminderSettingsScreen(
     }
 
     val presetOptions = remember { listOf(0, 5, 10, 15, 20, 30) }
+    val presetLabels = remember { listOf("0分", "5分", "10分", "15分", "20分", "30分") }
+    val selectedPresetIndex = presetOptions.indexOf(draftLeadMinutes)
     val triggerDateFmt = remember { DateTimeFormatter.ofPattern("M月d日") }
     val triggerTimeFmt = remember { DateTimeFormatter.ofPattern("HH:mm") }
 
@@ -214,7 +208,8 @@ fun ReminderSettingsScreen(
                 .zIndex(4f)
                 .drawBehind {
                     drawRect(colors.paper)
-                    drawRect(topHairline, Offset(0f, size.height - 0.5.dp.toPx()), Size(size.width, 0.5.dp.toPx()))
+                    val lineH = LinenCobaltStroke.hairline.toPx()
+                    drawRect(topHairline, Offset(0f, size.height - lineH), Size(size.width, lineH))
                 }
                 .statusBarsPadding()
                 .padding(horizontal = LinenCobaltSpacing.margin, vertical = 10.dp),
@@ -240,11 +235,11 @@ fun ReminderSettingsScreen(
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
             Column(modifier = Modifier.widthIn(max = 560.dp).fillMaxWidth()) {
-                // 1. 流体云提醒开关与 0-30 分钟自定义提前量
+                // 1. 流体云提醒开关与精简分段提前量选择（0/5/10/15/20/30 分）
                 LinenRuledSectionHead(title = "流体云提醒")
                 LinenGroupedCard {
                     LinenSwitchRow(
-                        icon = CadenceLineIcons.Clock,
+                        icon = CadenceLineIcons.LivePulse,
                         label = "开启流体云提醒",
                         checked = schedule.reminderEnabled,
                         onCheckedChange = { enabled ->
@@ -269,65 +264,39 @@ fun ReminderSettingsScreen(
                             }
                         },
                     )
-                    LinenInsetDivider()
-                    LinenSliderRow(
-                        label = "提前提醒时间",
-                        valueText = if (draftLeadMinutes == 0) "开课时（0 分钟）" else "提前 $draftLeadMinutes 分钟",
-                        value = draftLeadMinutes.toFloat(),
-                        valueRange = 0f..30f,
-                        hapticBucketCount = 30,
-                        onValueChange = { raw ->
-                            draftLeadMinutes = raw.roundToInt().coerceIn(0, 30)
-                        },
-                        onValueChangeFinished = {
-                            applyLeadMinutes(draftLeadMinutes)
-                        },
-                    )
-                    Row(
+                    LinenInsetDivider(startIndent = 16.dp)
+                    Column(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(start = 16.dp, end = 16.dp, bottom = 14.dp),
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            .padding(horizontal = 16.dp, vertical = 12.dp),
                     ) {
-                        presetOptions.forEach { preset ->
-                            val selected = draftLeadMinutes == preset
-                            val chipInteraction = remember(preset) { MutableInteractionSource() }
-                            val chipShape = RoundedCornerShape(9.dp)
-                            Box(
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .linenPressScale(chipInteraction, pressedScale = 0.94f)
-                                    .background(
-                                        color = if (selected) colors.cobaltSoft else colors.well,
-                                        shape = chipShape,
-                                    )
-                                    .then(
-                                        if (selected) {
-                                            Modifier.border(0.75.dp, colors.cobaltRest, chipShape)
-                                        } else {
-                                            Modifier
-                                        },
-                                    )
-                                    .clickable(
-                                        interactionSource = chipInteraction,
-                                        indication = null,
-                                        role = Role.Button,
-                                    ) {
-                                        haptics.tick()
-                                        applyLeadMinutes(preset)
-                                    }
-                                    .padding(vertical = 7.dp),
-                                contentAlignment = Alignment.Center,
-                            ) {
-                                Text(
-                                    text = if (preset == 0) "0分" else "${preset}分",
-                                    color = if (selected) colors.cobalt else colors.secondary,
-                                    fontFamily = DisplayFontFamily,
-                                    fontSize = 12.sp,
-                                    fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
-                                )
-                            }
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(
+                                text = "提前提醒时间",
+                                color = colors.ink,
+                                style = LinenCobaltTypography.rowLabel,
+                                modifier = Modifier.weight(1f),
+                            )
+                            Text(
+                                text = if (draftLeadMinutes == 0) "开课时（0 分钟）" else "提前 $draftLeadMinutes 分钟",
+                                color = colors.cobalt,
+                                fontFamily = DisplayFontFamily,
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.Medium,
+                                style = LinenCobaltTypography.countPill,
+                            )
                         }
+                        Spacer(Modifier.height(10.dp))
+                        LinenSegmentedPillRow(
+                            options = presetLabels,
+                            selectedIndex = selectedPresetIndex,
+                            onSelect = { idx ->
+                                presetOptions.getOrNull(idx)?.let { applyLeadMinutes(it) }
+                            },
+                        )
                     }
                 }
 
@@ -437,7 +406,8 @@ fun ReminderSettingsScreen(
                 }
 
                 Spacer(Modifier.height(14.dp))
-                LinenPrimaryButton(
+                // 降级为 Secondary 微边框扁平按钮，不抢上方核心开关的视觉焦点
+                LinenSecondaryButton(
                     text = "预览流体云实况（即将上课）",
                     leadingIcon = CadenceLineIcons.PlayOutline,
                     onClick = {

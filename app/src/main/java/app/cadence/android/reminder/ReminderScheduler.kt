@@ -533,9 +533,12 @@ object ReminderScheduler {
                     manager.activeNotifications.any { it.id == NOTIFICATION_ID_LIVE_UPDATE }
                 }.getOrDefault(false)
 
-                // 5 分钟脉冲：仅更新仍在状态栏的通知；用户已手动划掉则静默放弃并停链，绝不复活打扰
+                // 5 分钟脉冲：仅更新仍在状态栏的通知；用户已手动划掉则静默放弃、停链并释放最小 FGS，恢复零常驻
                 if (pulseOnly && !alreadyShowing) {
+                    lastLiveUpdateNotification = null
+                    clearGuardSnapshot(appContext)
                     cancelLivePulse(appContext)
+                    LiveReminderTaskGuardService.stopIfIdle(appContext)
                     return false
                 }
 

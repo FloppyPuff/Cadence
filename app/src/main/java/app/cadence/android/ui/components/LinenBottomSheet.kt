@@ -56,7 +56,7 @@ fun LinenBottomSheet(
         modifier = modifier,
         sheetState = sheetState,
         shape = LinenSheetShape,
-        containerColor = colors.drawer,
+        containerColor = colors.card,
         contentColor = colors.ink,
         tonalElevation = 0.dp,
         scrimColor = scrimColor,
@@ -69,8 +69,8 @@ fun LinenBottomSheet(
             ) {
                 Spacer(
                     modifier = Modifier
-                        .size(width = 36.dp, height = 4.dp)
-                        .background(colors.hairline, CircleShape),
+                        .size(width = 34.dp, height = 3.5.dp)
+                        .background(colors.borderControl, CircleShape),
                 )
             }
         },

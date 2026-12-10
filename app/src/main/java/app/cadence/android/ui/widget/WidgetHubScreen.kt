@@ -25,8 +25,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -63,11 +61,13 @@ import app.cadence.android.ui.components.LinenCompactTonalButton
 import app.cadence.android.ui.components.LinenGroupedCard
 import app.cadence.android.ui.components.LinenPill
 import app.cadence.android.ui.components.LinenPillTone
+import app.cadence.android.ui.components.LinenStatusBadge
 import app.cadence.android.ui.components.LinenTopBarIconButton
 import app.cadence.android.ui.components.linenEdgeArrivalHaptics
 import app.cadence.android.ui.haptics.LocalLinenHaptics
 import app.cadence.android.ui.theme.LinenCobaltRadius
 import app.cadence.android.ui.theme.LinenCobaltSpacing
+import app.cadence.android.ui.theme.LinenCobaltStroke
 import app.cadence.android.ui.theme.LinenCobaltTypography
 import app.cadence.android.ui.theme.LocalLinenColors
 import app.cadence.android.widget.DualDayWidgetReceiver
@@ -110,7 +110,7 @@ fun WidgetHubScreen(
     val lifecycleOwner = LocalLifecycleOwner.current
     val scope = rememberCoroutineScope()
     val scrollState = rememberScrollState()
-    val topHairline = colors.hairline.copy(alpha = 0.72f)
+    val topHairline = colors.hairline
     var reloadTrigger by remember { mutableIntStateOf(0) }
     var activeInstancesMap by remember { mutableStateOf<Map<Class<*>, List<ActiveWidgetInstance>>>(emptyMap()) }
 
@@ -224,7 +224,8 @@ fun WidgetHubScreen(
                 .zIndex(4f)
                 .drawBehind {
                     drawRect(colors.paper)
-                    drawRect(topHairline, Offset(0f, size.height - 0.5.dp.toPx()), Size(size.width, 0.5.dp.toPx()))
+                    val lineH = LinenCobaltStroke.hairline.toPx()
+                    drawRect(topHairline, Offset(0f, size.height - lineH), Size(size.width, lineH))
                 }
                 .statusBarsPadding()
                 .padding(horizontal = LinenCobaltSpacing.margin, vertical = 10.dp),
@@ -276,13 +277,13 @@ fun WidgetHubScreen(
                 catalog.forEach { entry ->
                     val instances = activeInstancesMap[entry.receiverClass].orEmpty()
                     LinenGroupedCard(clipContent = false) {
-                        Column(modifier = Modifier.padding(14.dp)) {
+                        Column(modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp)) {
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
                                 WidgetMiniSkeletonPreview(kind = entry.previewKind)
-                                Spacer(Modifier.width(14.dp))
+                                Spacer(Modifier.width(12.dp))
                                 Column(modifier = Modifier.weight(1f)) {
                                     Row(
                                         modifier = Modifier.fillMaxWidth(),
@@ -299,10 +300,11 @@ fun WidgetHubScreen(
                                         )
                                         LinenPill(text = entry.sizeTag, tone = LinenPillTone.NEUTRAL)
                                         if (instances.isNotEmpty()) {
-                                            LinenPill(text = "已添 ${instances.size}", tone = LinenPillTone.COBALT)
+                                            // 统一带圆点绿色语义胶囊（• 已添 N），与全站 • 当前使用 / • 已预约 / • 已授权 保持一致
+                                            LinenStatusBadge(text = "已添 ${instances.size}", isSuccess = true)
                                         }
                                     }
-                                    Spacer(Modifier.height(5.dp))
+                                    Spacer(Modifier.height(4.dp))
                                     Text(
                                         text = entry.description,
                                         color = colors.secondary,
@@ -310,7 +312,7 @@ fun WidgetHubScreen(
                                         maxLines = 2,
                                         overflow = TextOverflow.Ellipsis,
                                     )
-                                    Spacer(Modifier.height(10.dp))
+                                    Spacer(Modifier.height(8.dp))
                                     Row(
                                         modifier = Modifier.fillMaxWidth(),
                                         horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
@@ -342,8 +344,8 @@ fun WidgetHubScreen(
                                         Row(
                                             modifier = Modifier
                                                 .fillMaxWidth()
-                                                .background(colors.well, LinenCobaltRadius.FieldShape)
-                                                .border(0.75.dp, colors.hairline, LinenCobaltRadius.FieldShape)
+                                                .background(colors.well, LinenCobaltRadius.ControlShape)
+                                                .border(LinenCobaltStroke.hairline, colors.hairline, LinenCobaltRadius.ControlShape)
                                                 .clickable(role = Role.Button) {
                                                     openWidgetConfig(inst.appWidgetId)
                                                 }
@@ -351,9 +353,9 @@ fun WidgetHubScreen(
                                             verticalAlignment = Alignment.CenterVertically,
                                         ) {
                                             Icon(
-                                                imageVector = Icons.Rounded.Tune,
+                                                imageVector = CadenceLineIcons.Tune,
                                                 contentDescription = null,
-                                                tint = colors.cobalt,
+                                                tint = colors.secondary,
                                                 modifier = Modifier.size(16.dp),
                                             )
                                             Spacer(Modifier.width(8.dp))

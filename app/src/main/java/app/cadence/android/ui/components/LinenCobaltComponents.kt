@@ -5,11 +5,15 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.AnimationVector1D
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.SpringSpec
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.IndicationNodeFactory
 import androidx.compose.foundation.interaction.PressInteraction
 import androidx.compose.ui.graphics.drawscope.ContentDrawScope
+import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.node.DelegatableNode
 import androidx.compose.ui.node.DrawModifierNode
 import androidx.compose.ui.node.invalidateDraw
@@ -17,6 +21,7 @@ import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.onGloballyPositioned
 import app.cadence.android.ui.motion.ContainerMotionTokens
+import app.cadence.android.ui.motion.MotionSpeedPreset
 import app.cadence.android.ui.motion.rememberEffectiveMotionSpeed
 import kotlinx.coroutines.Job
 import androidx.compose.animation.expandHorizontally
@@ -60,11 +65,9 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.OpenInNew
-import androidx.compose.material.icons.rounded.ChevronRight
-import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -84,7 +87,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.draw.dropShadow
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
@@ -95,9 +97,7 @@ import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp as lerpColor
-import androidx.compose.ui.graphics.shadow.Shadow
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
@@ -110,6 +110,7 @@ import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
@@ -125,6 +126,7 @@ import androidx.compose.ui.util.lerp
 import app.cadence.android.ui.haptics.LocalLinenHaptics
 import app.cadence.android.ui.theme.LinenCobaltRadius
 import app.cadence.android.ui.theme.LinenCobaltSpacing
+import app.cadence.android.ui.theme.LinenCobaltStroke
 import app.cadence.android.ui.theme.LinenCobaltTypography
 import app.cadence.android.ui.theme.LinenMotion
 import app.cadence.android.ui.theme.LinenUiFont
@@ -138,6 +140,7 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
 import kotlin.math.abs
 import kotlin.math.ceil
+import kotlin.math.floor
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
@@ -363,7 +366,7 @@ fun LinenCollapsingTopBar(
             },
     ) {
         if (showBackdrop) {
-            val topHairlineColor = if (colors.isDark) Color(0x12FFFFFF) else Color(0x0D000000)
+            val topHairlineColor = colors.hairline
             Spacer(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -376,7 +379,7 @@ fun LinenCollapsingTopBar(
                         }
                         if (currentAlpha > 0.005f) {
                             drawRect(topBarSurfaceColor.copy(alpha = topBarSurfaceColor.alpha * currentAlpha))
-                            val hairlineHeight = 0.5.dp.toPx()
+                            val hairlineHeight = LinenCobaltStroke.hairline.toPx()
                             drawRect(
                                 color = topHairlineColor.copy(alpha = topHairlineColor.alpha * currentAlpha),
                                 topLeft = Offset(0f, size.height - hairlineHeight),
@@ -487,11 +490,11 @@ fun LinenRuledSectionHead(
         ) {
             Text(
                 text = title,
-                color = colors.secondary,
+                color = colors.tertiary,
                 style = LinenCobaltTypography.caption,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.padding(start = 4.dp),
+                modifier = Modifier.padding(start = 2.dp),
             )
             if (leadingBadge != null) {
                 Spacer(Modifier.width(8.dp))
@@ -506,12 +509,12 @@ fun LinenRuledSectionHead(
             }
             if (trailingContent != null) {
                 if (countText != null) {
-                    Spacer(Modifier.width(10.dp))
+                    Spacer(Modifier.width(8.dp))
                 }
                 trailingContent()
             }
         }
-        Spacer(Modifier.height(9.dp))
+        Spacer(Modifier.height(LinenCobaltSpacing.headToCard))
     }
 }
 
@@ -523,9 +526,9 @@ fun LinenFormCaption(
     val colors = LocalLinenColors.current
     Text(
         text = text,
-        color = colors.secondary,
+        color = colors.tertiary,
         style = LinenCobaltTypography.caption,
-        modifier = modifier.padding(start = 4.dp, bottom = 8.dp),
+        modifier = modifier.padding(start = 2.dp, bottom = 8.dp),
     )
 }
 
@@ -549,8 +552,8 @@ fun LinenGroupedCard(
                 },
             )
             .border(
-                width = if (colors.isDark) 0.75.dp else 0.6.dp,
-                color = colors.hairline.copy(alpha = if (colors.isDark) 0.55f else 0.58f),
+                width = LinenCobaltStroke.hairline,
+                color = colors.hairline,
                 shape = LinenCobaltRadius.CardShape,
             ),
         content = content,
@@ -558,14 +561,17 @@ fun LinenGroupedCard(
 }
 
 @Composable
-fun LinenInsetDivider(modifier: Modifier = Modifier) {
-    val dividerColor = LocalLinenColors.current.hairline.copy(alpha = 0.72f)
+fun LinenInsetDivider(
+    modifier: Modifier = Modifier,
+    startIndent: Dp = LinenCobaltSpacing.insetDividerStart,
+) {
+    val dividerColor = LocalLinenColors.current.cardDivider
     Spacer(
         modifier = modifier
             .fillMaxWidth()
-            .height(0.6.dp)
+            .height(LinenCobaltStroke.hairline)
             .drawBehind {
-                val startX = LinenCobaltSpacing.insetDividerStart.toPx()
+                val startX = startIndent.toPx()
                 val width = (size.width - startX).coerceAtLeast(0f)
                 if (width > 0f) {
                     drawRect(
@@ -580,11 +586,11 @@ fun LinenInsetDivider(modifier: Modifier = Modifier) {
 
 @Composable
 fun LinenFullDivider(modifier: Modifier = Modifier) {
-    val dividerColor = LocalLinenColors.current.hairline.copy(alpha = 0.72f)
+    val dividerColor = LocalLinenColors.current.cardDivider
     Spacer(
         modifier = modifier
             .fillMaxWidth()
-            .height(0.6.dp)
+            .height(LinenCobaltStroke.hairline)
             .drawBehind { drawRect(dividerColor) },
     )
 }
@@ -596,7 +602,7 @@ fun LinenFullDivider(modifier: Modifier = Modifier) {
 @Composable
 fun Modifier.linenPressScale(
     interactionSource: InteractionSource,
-    pressedScale: Float = 0.96f,
+    pressedScale: Float = 0.985f,
     enabled: Boolean = true,
 ): Modifier {
     val reducedMotion = rememberReducedMotion()
@@ -615,18 +621,18 @@ fun Modifier.linenPressScale(
 }
 
 /**
- * 轻量按压高亮：在 drawBehind 绘制一层低透明度反馈色，替代 indication = null 时的零视觉反馈。
+ * 轻量按压反馈：在 drawBehind 绘制 bgPressed 瞬时加深底色。
  */
 @Composable
 fun Modifier.linenPressHighlight(
     interactionSource: InteractionSource,
-    color: Color = LocalLinenColors.current.ink,
-    maxAlpha: Float = if (LocalLinenColors.current.isDark) 0.06f else 0.045f,
+    color: Color = LocalLinenColors.current.bgPressed,
+    maxAlpha: Float = 0.85f,
 ): Modifier {
     val isPressed by interactionSource.collectIsPressedAsState()
     val alphaState = animateFloatAsState(
         targetValue = if (isPressed) maxAlpha else 0f,
-        animationSpec = tween(durationMillis = if (isPressed) 60 else 160),
+        animationSpec = tween(durationMillis = if (isPressed) 50 else 140),
         label = "linenPressHighlight",
     )
     return this.drawBehind {
@@ -640,6 +646,7 @@ fun Modifier.linenPressHighlight(
 enum class LinenPillTone {
     NEUTRAL,
     COBALT,
+    SUCCESS,
     DANGER,
 }
 
@@ -653,19 +660,25 @@ fun LinenPill(
     val colors = LocalLinenColors.current
     val reducedMotion = rememberReducedMotion()
     val interactionSource = remember { MutableInteractionSource() }
-    val (targetBg, targetFg) = when (tone) {
-        LinenPillTone.DANGER -> colors.dangerSoft to colors.danger
-        LinenPillTone.COBALT -> colors.cobaltSoft to colors.cobalt
-        LinenPillTone.NEUTRAL -> colors.well to colors.secondary
+    val (targetBg, targetBorder, targetFg) = when (tone) {
+        LinenPillTone.DANGER -> Triple(colors.dangerSoft, colors.dangerBorder, colors.danger)
+        LinenPillTone.SUCCESS -> Triple(colors.successSoft, colors.successBorder, colors.success)
+        LinenPillTone.COBALT -> Triple(colors.cobaltSoft, colors.cobaltRest, colors.cobalt)
+        LinenPillTone.NEUTRAL -> Triple(colors.well, colors.hairline, colors.secondary)
     }
     val bgState = animateColorAsState(
         targetValue = targetBg,
-        animationSpec = tween(durationMillis = if (reducedMotion) LinenMotion.REDUCED_MOTION_FADE_MS else 200),
+        animationSpec = tween(durationMillis = if (reducedMotion) LinenMotion.REDUCED_MOTION_FADE_MS else 180),
         label = "linenPillBg",
+    )
+    val borderState = animateColorAsState(
+        targetValue = targetBorder,
+        animationSpec = tween(durationMillis = if (reducedMotion) LinenMotion.REDUCED_MOTION_FADE_MS else 180),
+        label = "linenPillBorder",
     )
     val fg by animateColorAsState(
         targetValue = targetFg,
-        animationSpec = tween(durationMillis = if (reducedMotion) LinenMotion.REDUCED_MOTION_FADE_MS else 200),
+        animationSpec = tween(durationMillis = if (reducedMotion) LinenMotion.REDUCED_MOTION_FADE_MS else 180),
         label = "linenPillFg",
     )
 
@@ -673,13 +686,14 @@ fun LinenPill(
         modifier = modifier
             .then(
                 if (onClick != null) {
-                    Modifier.linenPressScale(interactionSource, pressedScale = 0.94f)
+                    Modifier.linenPressScale(interactionSource, pressedScale = 0.985f)
                 } else {
                     Modifier
                 }
             )
-            .clip(LinenCobaltRadius.PillShape)
+            .clip(LinenCobaltRadius.BadgeShape)
             .drawBehind { drawRect(bgState.value) }
+            .border(LinenCobaltStroke.hairline, borderState.value, LinenCobaltRadius.BadgeShape)
             .then(
                 if (onClick != null) {
                     Modifier.clickable(
@@ -692,7 +706,7 @@ fun LinenPill(
                     Modifier
                 }
             )
-            .padding(horizontal = 8.5.dp, vertical = 3.dp),
+            .padding(horizontal = 9.dp, vertical = 3.dp),
         contentAlignment = Alignment.Center,
     ) {
         AnimatedContent(
@@ -702,10 +716,10 @@ fun LinenPill(
                     fadeIn(tween(LinenMotion.REDUCED_MOTION_FADE_MS)) togetherWith
                         fadeOut(tween(LinenMotion.REDUCED_MOTION_FADE_MS))
                 } else {
-                    (fadeIn(tween(180, easing = LinenMotion.EmphasizedEasing)) +
-                        slideInVertically(tween(180, easing = LinenMotion.EmphasizedEasing)) { it / 3 }) togetherWith
-                        (fadeOut(tween(120, easing = LinenMotion.EmphasizedEasing)) +
-                            slideOutVertically(tween(120, easing = LinenMotion.EmphasizedEasing)) { -it / 3 })
+                    (fadeIn(tween(160, easing = LinenMotion.EmphasizedEasing)) +
+                        slideInVertically(tween(160, easing = LinenMotion.EmphasizedEasing)) { it / 3 }) togetherWith
+                        (fadeOut(tween(110, easing = LinenMotion.EmphasizedEasing)) +
+                            slideOutVertically(tween(110, easing = LinenMotion.EmphasizedEasing)) { -it / 3 })
                 }
             },
             label = "linenPillText",
@@ -713,7 +727,7 @@ fun LinenPill(
             Text(
                 text = value,
                 color = fg,
-                style = LinenCobaltTypography.countPill.copy(fontSize = 12.sp),
+                style = LinenCobaltTypography.countPill.copy(fontSize = 11.5.sp),
                 maxLines = 1,
             )
         }
@@ -728,11 +742,16 @@ fun LinenStatusBadge(
 ) {
     val colors = LocalLinenColors.current
     val reducedMotion = rememberReducedMotion()
-    val animMs = if (reducedMotion) LinenMotion.REDUCED_MOTION_FADE_MS else 220
+    val animMs = if (reducedMotion) LinenMotion.REDUCED_MOTION_FADE_MS else 180
     val bgState = animateColorAsState(
         targetValue = if (isSuccess) colors.successSoft else colors.cobaltSoft,
         animationSpec = tween(durationMillis = animMs, easing = LinenMotion.EmphasizedEasing),
         label = "statusBadgeBg",
+    )
+    val borderState = animateColorAsState(
+        targetValue = if (isSuccess) colors.successBorder else colors.cobaltRest,
+        animationSpec = tween(durationMillis = animMs, easing = LinenMotion.EmphasizedEasing),
+        label = "statusBadgeBorder",
     )
     val fg by animateColorAsState(
         targetValue = if (isSuccess) colors.success else colors.cobalt,
@@ -742,14 +761,10 @@ fun LinenStatusBadge(
 
     Row(
         modifier = modifier
-            .drawBehind {
-                val r = size.height / 2f
-                drawRoundRect(
-                    color = bgState.value,
-                    cornerRadius = CornerRadius(r, r),
-                )
-            }
-            .padding(horizontal = 9.dp, vertical = 3.5.dp),
+            .clip(LinenCobaltRadius.BadgeShape)
+            .drawBehind { drawRect(bgState.value) }
+            .border(LinenCobaltStroke.hairline, borderState.value, LinenCobaltRadius.BadgeShape)
+            .padding(horizontal = 9.dp, vertical = 3.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         AnimatedVisibility(
@@ -757,22 +772,22 @@ fun LinenStatusBadge(
             enter = if (reducedMotion) {
                 fadeIn(tween(LinenMotion.REDUCED_MOTION_FADE_MS))
             } else {
-                expandHorizontally(tween(200, easing = LinenMotion.EmphasizedEasing)) +
-                    fadeIn(tween(180)) +
+                expandHorizontally(tween(180, easing = LinenMotion.EmphasizedEasing)) +
+                    fadeIn(tween(160)) +
                     scaleIn(initialScale = 0.4f, animationSpec = LinenMotion.PopSpring)
             },
             exit = if (reducedMotion) {
                 fadeOut(tween(LinenMotion.REDUCED_MOTION_FADE_MS))
             } else {
-                fadeOut(tween(120)) +
-                    scaleOut(targetScale = 0.4f, animationSpec = tween(120)) +
-                    shrinkHorizontally(tween(180, easing = LinenMotion.EmphasizedEasing))
+                fadeOut(tween(110)) +
+                    scaleOut(targetScale = 0.4f, animationSpec = tween(110)) +
+                    shrinkHorizontally(tween(160, easing = LinenMotion.EmphasizedEasing))
             },
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Box(
                     modifier = Modifier
-                        .size(5.dp)
+                        .size(4.5.dp)
                         .background(fg, CircleShape),
                 )
                 Spacer(Modifier.width(5.dp))
@@ -788,7 +803,7 @@ fun LinenStatusBadge(
             Text(
                 text = labelText,
                 color = fg,
-                style = LinenCobaltTypography.countPill.copy(fontFamily = LinenUiFont, fontSize = 12.sp),
+                style = LinenCobaltTypography.countPill.copy(fontFamily = LinenUiFont, fontSize = 11.5.sp),
                 maxLines = 1,
             )
         }
@@ -801,18 +816,17 @@ fun LinenStatusBadge(
  * - 严格遵循外层卡片圆角裁切，且在松手触发页面展开瞬间立即归零释放，杜绝落位时残留灰色矩形。
  */
 private data class LinenRowPressIndication(
-    private val isDark: Boolean,
+    private val tintColor: Color,
 ) : IndicationNodeFactory {
     override fun create(interactionSource: InteractionSource): DelegatableNode =
-        LinenRowPressNode(interactionSource, isDark)
+        LinenRowPressNode(interactionSource, tintColor)
 }
 
 private class LinenRowPressNode(
     private val interactionSource: InteractionSource,
-    private val isDark: Boolean,
+    private val tintColor: Color,
 ) : Modifier.Node(), DrawModifierNode {
-    private val maxAlpha = if (isDark) 0.06f else 0.04f
-    private val tintColor = if (isDark) Color.White else Color.Black
+    private val maxAlpha = 0.85f
     private var alphaAnim: Animatable<Float, AnimationVector1D>? = null
     private var animJob: Job? = null
     private var currentAlpha = 0f
@@ -827,7 +841,7 @@ private class LinenRowPressNode(
                         val anim = alphaAnim ?: Animatable(0f).also { alphaAnim = it }
                         animJob?.cancel()
                         animJob = coroutineScope.launch {
-                            anim.animateTo(maxAlpha, tween(50)) {
+                            anim.animateTo(maxAlpha, tween(45)) {
                                 currentAlpha = value
                                 invalidateDraw()
                             }
@@ -848,15 +862,12 @@ private class LinenRowPressNode(
     }
 
     override fun ContentDrawScope.draw() {
-        drawContent()
         if (currentAlpha > 0.001f) {
             drawRect(tintColor.copy(alpha = currentAlpha))
         }
+        drawContent()
     }
 }
-
-private val LightRowPressIndication = LinenRowPressIndication(isDark = false)
-private val DarkRowPressIndication = LinenRowPressIndication(isDark = true)
 
 @Composable
 fun LinenListRow(
@@ -870,19 +881,21 @@ fun LinenListRow(
     trailingDotColor: Color? = null,
     showChevron: Boolean = true,
     isExternalLink: Boolean = false,
+    minHeight: Dp = LinenCobaltSpacing.rowHeight,
     onClick: (() -> Unit)? = null,
 ) {
     val colors = LocalLinenColors.current
     val haptics = LocalLinenHaptics.current
+    val rowPressIndication = remember(colors.bgPressed) { LinenRowPressIndication(colors.bgPressed) }
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .defaultMinSize(minHeight = 52.dp)
+            .defaultMinSize(minHeight = minHeight)
             .then(
                 if (onClick != null) {
                     Modifier.clickable(
                         interactionSource = null,
-                        indication = if (colors.isDark) DarkRowPressIndication else LightRowPressIndication,
+                        indication = rowPressIndication,
                         role = Role.Button,
                     ) {
                         // 可点击行统一在组件内给轻触感
@@ -896,23 +909,23 @@ fun LinenListRow(
             .padding(horizontal = 16.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Box(
-            modifier = Modifier
-                .size(LinenCobaltSpacing.iconSlot)
-                .background(colors.well, androidx.compose.foundation.shape.RoundedCornerShape(8.dp)),
-            contentAlignment = Alignment.Center,
-        ) {
-            when {
-                leadingIcon != null -> leadingIcon()
-                icon != null -> Icon(
-                    imageVector = icon,
-                    contentDescription = null,
-                    tint = colors.secondary,
-                    modifier = Modifier.size(17.5.dp),
-                )
+        if (leadingIcon != null || icon != null) {
+            Box(
+                modifier = Modifier.size(LinenCobaltSpacing.iconSlot),
+                contentAlignment = Alignment.Center,
+            ) {
+                when {
+                    leadingIcon != null -> leadingIcon()
+                    icon != null -> Icon(
+                        imageVector = icon,
+                        contentDescription = null,
+                        tint = colors.secondary,
+                        modifier = Modifier.size(18.dp),
+                    )
+                }
             }
+            Spacer(Modifier.width(LinenCobaltSpacing.iconTextGap))
         }
-        Spacer(Modifier.width(LinenCobaltSpacing.iconTextGap))
         Text(
             text = label,
             color = colors.ink,
@@ -927,7 +940,7 @@ fun LinenListRow(
                 if (trailingDotColor != null) {
                     Box(
                         modifier = Modifier
-                            .size(6.dp)
+                            .size(5.dp)
                             .background(trailingDotColor, CircleShape),
                     )
                     Spacer(Modifier.width(5.dp))
@@ -952,16 +965,16 @@ fun LinenListRow(
             Icon(
                 imageVector = Icons.AutoMirrored.Rounded.OpenInNew,
                 contentDescription = null,
-                tint = colors.tertiary.copy(alpha = 0.75f),
-                modifier = Modifier.size(16.dp),
+                tint = colors.tertiary,
+                modifier = Modifier.size(15.dp),
             )
         } else if (showChevron) {
             Spacer(Modifier.width(6.dp))
             Icon(
-                imageVector = Icons.Rounded.ChevronRight,
+                imageVector = CadenceLineIcons.ChevronRight,
                 contentDescription = null,
                 tint = colors.tertiary,
-                modifier = Modifier.size(18.dp),
+                modifier = Modifier.size(16.dp),
             )
         }
     }
@@ -1042,7 +1055,7 @@ fun LinenExpandableRow(
                         imageVector = icon,
                         contentDescription = null,
                         tint = leadingTint,
-                        modifier = Modifier.size(20.dp),
+                        modifier = Modifier.size(18.dp),
                     )
                 }
             }
@@ -1058,17 +1071,13 @@ fun LinenExpandableRow(
             Spacer(Modifier.width(10.dp))
             Row(
                 modifier = Modifier
-                    .linenPressScale(rowInteraction, pressedScale = 0.96f)
-                    .drawBehind {
-                        val r = size.height / 2f
-                        drawRoundRect(
-                            color = capsuleBgState.value,
-                            cornerRadius = CornerRadius(r, r),
-                        )
-                    }
+                    .linenPressScale(rowInteraction, pressedScale = 0.985f)
+                    .clip(LinenCobaltRadius.BadgeShape)
+                    .drawBehind { drawRect(capsuleBgState.value) }
+                    .border(LinenCobaltStroke.hairline, colors.hairline, LinenCobaltRadius.BadgeShape)
                     .padding(
-                        start = if (capsuleValue != null) 10.dp else 7.dp,
-                        end = 7.dp,
+                        start = if (capsuleValue != null) 8.dp else 6.dp,
+                        end = 6.dp,
                         top = 4.dp,
                         bottom = 4.dp,
                     ),
@@ -1094,9 +1103,9 @@ fun LinenExpandableRow(
                             text = textValue,
                             color = capsuleFg,
                             style = if (trailingMono) {
-                                LinenCobaltTypography.mono.copy(fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold)
+                                LinenCobaltTypography.mono.copy(fontSize = 12.sp, fontWeight = FontWeight.Medium)
                             } else {
-                                LinenCobaltTypography.rowSub.copy(fontSize = 12.5.sp, fontWeight = FontWeight.Medium)
+                                LinenCobaltTypography.rowSub.copy(fontSize = 12.sp, fontWeight = FontWeight.Medium)
                             },
                             maxLines = 1,
                         )
@@ -1104,11 +1113,11 @@ fun LinenExpandableRow(
                     Spacer(Modifier.width(3.dp))
                 }
                 Icon(
-                    imageVector = Icons.Rounded.KeyboardArrowDown,
+                    imageVector = CadenceLineIcons.ChevronDown,
                     contentDescription = null,
                     tint = arrowTint,
                     modifier = Modifier
-                        .size(16.dp)
+                        .size(14.dp)
                         .graphicsLayer { rotationZ = rotationState.value },
                 )
             }
@@ -1202,6 +1211,7 @@ fun LinenSwitchRow(
     checked: Boolean,
     onCheckedChange: (Boolean) -> Unit,
     modifier: Modifier = Modifier,
+    minHeight: Dp = LinenCobaltSpacing.rowHeight,
     hapticOnToggle: Boolean = true,
 ) {
     val colors = LocalLinenColors.current
@@ -1213,7 +1223,7 @@ fun LinenSwitchRow(
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .defaultMinSize(minHeight = 52.dp)
+            .defaultMinSize(minHeight = minHeight)
             .linenPressHighlight(interactionSource)
             .clickable(
                 interactionSource = interactionSource,
@@ -1229,16 +1239,14 @@ fun LinenSwitchRow(
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Box(
-            modifier = Modifier
-                .size(LinenCobaltSpacing.iconSlot)
-                .background(colors.well, androidx.compose.foundation.shape.RoundedCornerShape(8.dp)),
+            modifier = Modifier.size(LinenCobaltSpacing.iconSlot),
             contentAlignment = Alignment.Center,
         ) {
             Icon(
                 imageVector = icon,
                 contentDescription = null,
                 tint = colors.secondary,
-                modifier = Modifier.size(17.5.dp),
+                modifier = Modifier.size(18.dp),
             )
         }
         Spacer(Modifier.width(LinenCobaltSpacing.iconTextGap))
@@ -1266,16 +1274,15 @@ private fun LinenCompactSwitch(
 ) {
     val colors = LocalLinenColors.current
     val reducedMotion = rememberReducedMotion()
-    val animMs = if (reducedMotion) LinenMotion.REDUCED_MOTION_FADE_MS else 220
+    val animMs = if (reducedMotion) LinenMotion.REDUCED_MOTION_FADE_MS else 190
 
     val thumbOffsetState = animateFloatAsState(
         targetValue = if (checked) 18f else 0f,
         animationSpec = if (reducedMotion) tween(0) else LinenMotion.SwitchThumbSpring,
         label = "switchThumbX",
     )
-    // 按下时滑块向轨道内侧轻度拉长 3.5dp，放手弹回，带来原生旗舰级物理阻尼手感
     val thumbStretchState = animateFloatAsState(
-        targetValue = if (isPressed && !reducedMotion) 3.5f else 0f,
+        targetValue = if (isPressed && !reducedMotion) 2.5f else 0f,
         animationSpec = LinenMotion.PressSpring,
         label = "switchThumbStretch",
     )
@@ -1285,72 +1292,53 @@ private fun LinenCompactSwitch(
         label = "switchCheckedProgress",
     )
     val thumbColorState = animateColorAsState(
-        targetValue = when {
-            checked -> colors.onCobalt
-            colors.isDark -> colors.secondary
-            else -> Color.White
-        },
+        targetValue = if (checked) colors.onCobalt else colors.switchOffThumb,
         animationSpec = tween(durationMillis = animMs, easing = LinenMotion.EmphasizedEasing),
         label = "switchThumbColor",
     )
     val drawUncheckedRim = !colors.isDark && !checked
+    val density = LocalDensity.current
+    val borderStrokeObj = remember(density) { Stroke(width = with(density) { LinenCobaltStroke.control.toPx() }) }
+    val uncheckedRimStrokeObj = remember(density) { Stroke(width = with(density) { LinenCobaltStroke.hairline.toPx() }) }
 
     Spacer(
         modifier = modifier
-            .size(width = 44.dp, height = 26.dp)
+            .size(width = 42.dp, height = 24.dp)
             .drawBehind {
                 val trackRadius = size.height / 2f
                 val progress = checkedProgressState.value.coerceIn(0f, 1f)
-                // 开启轨道采用与主按钮一致的纵向微渐变，关闭态平滑过渡回 well
-                val trackTop = lerpColor(colors.well, colors.primaryGradientTop, progress)
-                val trackBottom = lerpColor(colors.well, colors.primaryGradientBottom, progress)
+                val trackColor = lerpColor(colors.well, colors.cobaltFill, progress)
                 drawRoundRect(
-                    brush = Brush.verticalGradient(listOf(trackTop, trackBottom)),
+                    color = trackColor,
                     cornerRadius = CornerRadius(trackRadius, trackRadius),
                 )
-                val borderStroke = 0.85.dp.toPx()
+                val borderStroke = borderStrokeObj.width
                 val halfBorder = borderStroke / 2f
                 val innerRadius = (trackRadius - halfBorder).coerceAtLeast(0f)
-                val rimTop = lerpColor(colors.hairline, colors.primaryRimTop, progress)
-                val rimBottom = lerpColor(colors.hairline, colors.primaryRimBottom, progress)
-                drawRoundRect(
-                    brush = Brush.verticalGradient(listOf(rimTop, rimBottom)),
-                    topLeft = Offset(halfBorder, halfBorder),
-                    size = Size(size.width - borderStroke, size.height - borderStroke),
-                    cornerRadius = CornerRadius(innerRadius, innerRadius),
-                    style = Stroke(width = borderStroke),
-                )
+                val borderAlpha = (1f - progress).coerceIn(0f, 1f)
+                if (borderAlpha > 0.01f) {
+                    drawRoundRect(
+                        color = colors.borderControl.copy(alpha = colors.borderControl.alpha * borderAlpha),
+                        topLeft = Offset(halfBorder, halfBorder),
+                        size = Size(size.width - borderStroke, size.height - borderStroke),
+                        cornerRadius = CornerRadius(innerRadius, innerRadius),
+                        style = borderStrokeObj,
+                    )
+                }
 
                 val padPx = 3.dp.toPx()
-                val thumbDiameter = 20.dp.toPx()
+                val thumbDiameter = 18.dp.toPx()
                 val thumbRadius = thumbDiameter / 2f
                 val maxTravelPx = 18.dp.toPx()
                 val offsetPx = thumbOffsetState.value.dp.toPx().coerceIn(0f, maxTravelPx)
                 val stretchPx = thumbStretchState.value.dp.toPx()
                 val travelRatio = (offsetPx / maxTravelPx).coerceIn(0f, 1f)
-                // 靠近左端向右伸展，靠近右端向左伸展，确保始终不越出轨道边距
                 val thumbLeft = (padPx + offsetPx - stretchPx * travelRatio)
                     .coerceIn(padPx, size.width - padPx - thumbDiameter - stretchPx)
                 val thumbWidth = thumbDiameter + stretchPx
                 val thumbTop = (size.height - thumbDiameter) / 2f
 
-                // 白色圆形滑块轻微立体投影（双层偏移柔影，零离屏模糊开销）
-                val outerShadowOffset = 1.6.dp.toPx()
-                val outerExpand = 0.8.dp.toPx()
-                drawRoundRect(
-                    color = colors.switchThumbShadowColor.copy(alpha = colors.switchThumbShadowAlpha * 0.42f),
-                    topLeft = Offset(thumbLeft - outerExpand / 2f, thumbTop + outerShadowOffset),
-                    size = Size(thumbWidth + outerExpand, thumbDiameter),
-                    cornerRadius = CornerRadius(thumbRadius, thumbRadius),
-                )
-                val innerShadowOffset = 0.8.dp.toPx()
-                drawRoundRect(
-                    color = colors.switchThumbShadowColor.copy(alpha = colors.switchThumbShadowAlpha * 0.65f),
-                    topLeft = Offset(thumbLeft, thumbTop + innerShadowOffset),
-                    size = Size(thumbWidth, thumbDiameter),
-                    cornerRadius = CornerRadius(thumbRadius, thumbRadius),
-                )
-
+                // 零阴影纯光滑块
                 drawRoundRect(
                     color = thumbColorState.value,
                     topLeft = Offset(thumbLeft, thumbTop),
@@ -1358,17 +1346,17 @@ private fun LinenCompactSwitch(
                     cornerRadius = CornerRadius(thumbRadius, thumbRadius),
                 )
                 if (drawUncheckedRim) {
-                    val rimStroke = 0.5.dp.toPx()
+                    val rimStroke = uncheckedRimStrokeObj.width
                     val halfRim = rimStroke / 2f
                     drawRoundRect(
-                        color = colors.neutralBtnBorder.copy(alpha = 0.85f),
+                        color = colors.borderControl,
                         topLeft = Offset(thumbLeft + halfRim, thumbTop + halfRim),
                         size = Size(thumbWidth - rimStroke, thumbDiameter - rimStroke),
                         cornerRadius = CornerRadius(
                             (thumbRadius - halfRim).coerceAtLeast(0f),
                             (thumbRadius - halfRim).coerceAtLeast(0f),
                         ),
-                        style = Stroke(width = rimStroke),
+                        style = uncheckedRimStrokeObj,
                     )
                 }
             },
@@ -1443,9 +1431,9 @@ fun LinenSegmentedPillRow(
         label = "segPillAlpha",
     )
 
-    val thumbBg = if (colors.isDark) Color(0xFF2E323D) else Color.White
-    val thumbBorder = if (colors.isDark) Color.White.copy(alpha = 0.10f) else colors.ink.copy(alpha = 0.08f)
-    val trackBorder = if (colors.isDark) colors.hairline.copy(alpha = 0.5f) else colors.ink.copy(alpha = 0.04f)
+    val thumbBg = colors.segmentedThumbBg
+    val thumbBorder = colors.borderControl
+    val trackBorder = colors.hairline
     val count = options.size
 
     Box(
@@ -1453,8 +1441,8 @@ fun LinenSegmentedPillRow(
             .fillMaxWidth()
             .height(38.dp)
             .background(colors.well, CircleShape)
-            .border(0.6.dp, trackBorder, CircleShape)
-            .padding(3.dp),
+            .border(LinenCobaltStroke.hairline, trackBorder, CircleShape)
+            .padding(3.5.dp),
     ) {
         Row(
             modifier = Modifier
@@ -1467,25 +1455,22 @@ fun LinenSegmentedPillRow(
                         val rp = rightProgressState.value
                         val minEdge = min(lp, rp)
                         val maxEdge = max(lp, rp)
-                        val spread = (maxEdge - minEdge).coerceIn(0f, max(1f, count - 1f))
-                        val stretchFactor = (spread / 0.35f).coerceIn(0f, 1f)
-                        val thumbH = size.height * (1f - 0.10f * stretchFactor)
-                        val thumbTop = (size.height - thumbH) / 2f
+                        val thumbH = size.height
                         val thumbLeft = minEdge * slotWidthPx
                         val thumbW = ((maxEdge - minEdge) * slotWidthPx + slotWidthPx).coerceAtLeast(thumbH)
                         val radius = thumbH / 2f
 
                         drawRoundRect(
                             color = thumbBg.copy(alpha = thumbBg.alpha * alpha),
-                            topLeft = Offset(thumbLeft, thumbTop),
+                            topLeft = Offset(thumbLeft, 0f),
                             size = Size(thumbW, thumbH),
                             cornerRadius = CornerRadius(radius, radius),
                         )
-                        val strokePx = 0.6.dp.toPx()
+                        val strokePx = LinenCobaltStroke.control.toPx()
                         val halfStroke = strokePx / 2f
                         drawRoundRect(
                             color = thumbBorder.copy(alpha = thumbBorder.alpha * alpha),
-                            topLeft = Offset(thumbLeft + halfStroke, thumbTop + halfStroke),
+                            topLeft = Offset(thumbLeft + halfStroke, halfStroke),
                             size = Size((thumbW - strokePx).coerceAtLeast(0f), (thumbH - strokePx).coerceAtLeast(0f)),
                             cornerRadius = CornerRadius(
                                 (radius - halfStroke).coerceAtLeast(0f),
@@ -1503,15 +1488,15 @@ fun LinenSegmentedPillRow(
                 val fgColor by animateColorAsState(
                     targetValue = if (selected) colors.ink else colors.secondary,
                     animationSpec = tween(
-                        durationMillis = if (reducedMotion) LinenMotion.REDUCED_MOTION_FADE_MS else 220,
+                        durationMillis = if (reducedMotion) LinenMotion.REDUCED_MOTION_FADE_MS else 180,
                         easing = LinenMotion.EmphasizedEasing,
                     ),
                     label = "segTextColor$index",
                 )
                 val reducedThumbModifier = if (reducedMotion && selected) {
                     Modifier
-                        .background(thumbBg, CircleShape)
-                        .border(0.6.dp, thumbBorder, CircleShape)
+                        .background(thumbBg, LinenCobaltRadius.BadgeShape)
+                        .border(LinenCobaltStroke.control, thumbBorder, LinenCobaltRadius.BadgeShape)
                 } else {
                     Modifier
                 }
@@ -1521,7 +1506,7 @@ fun LinenSegmentedPillRow(
                         .weight(1f)
                         .fillMaxHeight()
                         .then(reducedThumbModifier)
-                        .linenPressScale(slotInteraction, pressedScale = 0.95f)
+                        .linenPressScale(slotInteraction, pressedScale = 0.985f)
                         .clickable(
                             interactionSource = slotInteraction,
                             indication = null,
@@ -1539,8 +1524,9 @@ fun LinenSegmentedPillRow(
                         text = label,
                         color = fgColor,
                         fontFamily = LinenUiFont,
-                        fontSize = if (options.size >= 5) 13.sp else 13.5.sp,
+                        fontSize = if (options.size >= 5) 12.5.sp else 13.sp,
                         fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                        style = LinenCobaltTypography.rowSub,
                         maxLines = 1,
                         softWrap = false,
                         overflow = TextOverflow.Ellipsis,
@@ -1561,27 +1547,30 @@ fun LinenFilterChip(
 ) {
     val colors = LocalLinenColors.current
     val bg = when {
-        selected -> colors.cobalt
+        selected -> colors.cobaltFill
         idleOnPaper -> colors.card
         else -> colors.well
     }
-    val fg = if (selected) colors.onCobalt else colors.text
+    val fg = if (selected) colors.onCobalt else colors.ink
+    val borderColor = if (selected) colors.cobaltFill else colors.borderControl
 
     Box(
         modifier = modifier
             .height(34.dp)
-            .clip(LinenCobaltRadius.PillShape)
+            .clip(CircleShape)
             .background(bg)
+            .border(LinenCobaltStroke.control, borderColor, CircleShape)
             .clickable(role = Role.RadioButton, onClick = onClick)
-            .padding(horizontal = 10.dp),
+            .padding(horizontal = 12.dp),
         contentAlignment = Alignment.Center,
     ) {
         Text(
             text = label,
             color = fg,
             fontFamily = LinenUiFont,
-            fontSize = 14.sp,
+            fontSize = 13.5.sp,
             fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+            style = LinenCobaltTypography.rowSub,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
         )
@@ -1598,511 +1587,770 @@ data class LinenTabItem(
     val rotateDegreesOnSelect: Float = 0f,
 )
 
-private val TAB_BAR_HEIGHT = 54.dp
-private val TAB_BAR_PADDING = 5.dp
-private val TAB_COLLAPSED_WIDTH = 56.dp
-private val TAB_EXPANDED_WIDTH = 112.dp
-private val TAB_SLOT_GAP = 2.dp
+/**
+ * 悬浮 Tab 栏纯数学计算核（单一进度源，保证每帧总宽恒等、胶囊像素级对齐、无残字裁切与零漂移拖拽映射）。
+ */
+internal object FloatingTabBarMath {
+    /** 文字延迟渐显阈值：槽位展开度低于 58% 时文字完全不可见，彻底杜绝半截残字 */
+    const val LABEL_REVEAL_THRESHOLD = 0.58f
+    private const val LABEL_REVEAL_SPAN = 1f - LABEL_REVEAL_THRESHOLD
+
+    /** 模式 A（拖拽 / 相邻切页）下第 [index] 项的展开系数 e[i] ∈ [0, 1] */
+    fun adjacentExpansion(progress: Float, index: Int): Float {
+        return (1f - abs(progress - index.toFloat())).coerceIn(0f, 1f)
+    }
+
+    /** 模式 B（非相邻跨页直跳 0 ↔ 2）下第 [index] 项的展开系数 e[i] ∈ [0, 1]，中间项恒为 0f */
+    fun jumpExpansion(
+        jumpProgress: Float,
+        fromIndex: Int,
+        toIndex: Int,
+        index: Int,
+    ): Float {
+        val t = jumpProgress.coerceIn(0f, 1f)
+        return when (index) {
+            fromIndex -> 1f - t
+            toIndex -> t
+            else -> 0f
+        }
+    }
+
+    /** 任意展开系数对应的实时槽宽：w[i] = wUnselected + (wSelected - wUnselected) * e[i] */
+    fun slotWidth(
+        expansion: Float,
+        unselectedWidthPx: Float,
+        selectedWidthPx: Float,
+    ): Float = unselectedWidthPx + (selectedWidthPx - unselectedWidthPx) * expansion.coerceIn(0f, 1f)
+
+    /** 模式 A 底层指示胶囊左偏移：progress * wUnselected */
+    fun adjacentPillOffsetX(
+        progress: Float,
+        unselectedWidthPx: Float,
+        maxIndex: Int,
+    ): Float = progress.coerceIn(0f, maxIndex.toFloat()) * unselectedWidthPx
+
+    /** 模式 B 底层指示胶囊左偏移：lerp(fromIndex * wUnselected, toIndex * wUnselected, jumpProgress) */
+    fun jumpPillOffsetX(
+        jumpProgress: Float,
+        fromIndex: Int,
+        toIndex: Int,
+        unselectedWidthPx: Float,
+    ): Float = lerp(
+        fromIndex * unselectedWidthPx,
+        toIndex * unselectedWidthPx,
+        jumpProgress.coerceIn(0f, 1f),
+    )
+
+    /** 文字延迟阈值透明度曲线（e <= 0.58 严格为 0，随后套用 FastOutSlowIn 平滑淡入） */
+    fun labelAlpha(expansion: Float): Float {
+        val raw = ((expansion - LABEL_REVEAL_THRESHOLD) / LABEL_REVEAL_SPAN).coerceIn(0f, 1f)
+        if (raw <= 0f) return 0f
+        if (raw >= 1f) return 1f
+        return FastOutSlowInEasing.transform(raw)
+    }
+
+    /** 1:1 绝对坐标拖拽进度映射（仅依赖固定常量，彻底杜绝坐标系漂移与抖动） */
+    fun computeDragProgress(
+        touchXInTrackPx: Float,
+        selectedWidthPx: Float,
+        unselectedWidthPx: Float,
+        maxIndex: Int,
+    ): Float {
+        if (maxIndex <= 0 || unselectedWidthPx <= 0f) return 0f
+        return ((touchXInTrackPx - selectedWidthPx / 2f) / unselectedWidthPx)
+            .coerceIn(0f, maxIndex.toFloat())
+    }
+
+    /** 松手速度感知吸附：超过 ±flingThresholdPxPerSec 向滑动方向进一档，否则吸附至最近整数 */
+    fun resolveDragTargetIndex(
+        dragProgress: Float,
+        velocityXPxPerSec: Float,
+        flingThresholdPxPerSec: Float,
+        maxIndex: Int,
+    ): Int {
+        if (maxIndex <= 0) return 0
+        val p = dragProgress.coerceIn(0f, maxIndex.toFloat())
+        val target = when {
+            velocityXPxPerSec > flingThresholdPxPerSec -> ceil(p - 0.12f).toInt()
+            velocityXPxPerSec < -flingThresholdPxPerSec -> floor(p + 0.12f).toInt()
+            else -> p.roundToInt()
+        }
+        return target.coerceIn(0, maxIndex)
+    }
+
+    /** 基于当前各槽位真实展开系数解析点击命中的 Tab 索引 */
+    fun resolveTapIndex(
+        touchXInTrackPx: Float,
+        expansions: FloatArray,
+        unselectedWidthPx: Float,
+        selectedWidthPx: Float,
+    ): Int {
+        var cursor = 0f
+        for (i in expansions.indices) {
+            cursor += slotWidth(expansions[i], unselectedWidthPx, selectedWidthPx)
+            if (touchXInTrackPx <= cursor) return i
+        }
+        return (expansions.size - 1).coerceAtLeast(0)
+    }
+}
 
 /**
- * 方案 B：横向展开极简液态胶囊悬浮导航栏（零抖动总宽恒定 + 120Hz 零重组）：
- * - 未选中槽位 `56.dp` 仅居中显示 `21.dp` 统一线宽空心图标；选中槽位平滑横向展开至 `112.dp` 显示实心图标 + 横排文字；
- * - 自定义权重归一化 `Layout` 保证所有槽位宽度之和在任意动画帧严格恒定（3 Tab 总宽恒 `238.dp`），连续快点零抖动；
- * - 底层独立液态玻璃滑块在 `drawBehind` 实时追踪，支持点击飞跃、全栏跟手拖拽、高阻尼越界橡皮筋与速度驱动果冻形变。
+ * 极简紧凑型悬浮 Tab 栏（单一进度源 + 固定总宽自定义 Layout + 零延迟跟手拖拽切页）：
+ * - 固定几何常数：`wUnselected = 58dp`、`wSelected = 114dp`、内边距 `5dp`（总宽恒定 `240dp × 58dp`）；
+ * - 模式 A（拖拽 / 相邻切页）：由单一 `progress ∈ [0, 2]` 同步驱动槽宽、图标位、双图标淡切、文字渐显与底层指示胶囊；
+ * - 模式 B（点击非相邻直跳 `0 ↔ 2`）：由单一 `jumpProgress ∈ [0, 1]` 同步驱动，中间项展开度恒为 `0f`，绝不闪出残字；
+ * - 文本始终以完整宽度测量，配合 `e > 0.58` 延迟阈值与 `4dp` 轻位移渐显，彻底消灭水平裁切残字；
+ * - 拖拽采用 1:1 绝对坐标映射 + `Animatable.snapTo()` 零延迟跟手、`VelocityTracker` 速度吸附（`±400 dp/s`）、跨档触感反馈与动画速度档位联动；
+ * - 后方叠放 `104dp` 纯画布色渐变遮罩（底部 40% 区间保持 100% 不透明）彻底杜绝底部穿帮。
  */
+@Composable
+fun LinenBottomDockScrim(
+    modifier: Modifier = Modifier,
+) {
+    val colors = LocalLinenColors.current
+    // 底部 104dp 纯画布色渐变遮罩：底部 40% 区间严格保持 100% 不透明，彻底遮挡胶囊下方与左右穿帮内容（不拦截触摸）
+    val scrimBrush = remember(colors.paper) {
+        Brush.verticalGradient(
+            colorStops = arrayOf(
+                0.00f to colors.paper.copy(alpha = 0f),
+                0.35f to colors.paper.copy(alpha = 0.65f),
+                0.60f to colors.paper,
+                1.00f to colors.paper,
+            ),
+        )
+    }
+    Column(modifier = modifier.fillMaxWidth()) {
+        Spacer(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(LinenCobaltSpacing.floatingDockScrimHeight)
+                .background(scrimBrush),
+        )
+        Spacer(
+            modifier = Modifier
+                .fillMaxWidth()
+                .background(colors.paper)
+                .navigationBarsPadding(),
+        )
+    }
+}
+
 @Composable
 fun LinenFloatingTabBar(
     items: List<LinenTabItem>,
     selectedIndex: Int,
     onSelect: (Int) -> Unit,
     modifier: Modifier = Modifier,
+    onSelectWithSource: ((targetIndex: Int, fromDragRelease: Boolean) -> Unit)? = null,
+    onDragTabChanged: ((Int) -> Unit)? = null,
+    onDragStateChanged: ((Boolean) -> Unit)? = null,
     swipePositionProvider: (() -> Float)? = null,
     isSwipeActive: Boolean = false,
     barWidth: Dp? = null,
+    showBottomScrim: Boolean = true,
     onBarTopPositioned: ((Float) -> Unit)? = null,
 ) {
     if (items.isEmpty()) return
 
-    val tabCount = items.size
-    val maxIndex = (tabCount - 1).coerceAtLeast(0)
+    val count = items.size
+    val maxIndex = (count - 1).coerceAtLeast(0)
     val clampedSelected = selectedIndex.coerceIn(0, maxIndex)
-    val effectiveBarWidth = barWidth ?: (
-        TAB_COLLAPSED_WIDTH * (tabCount - 1) +
-            TAB_EXPANDED_WIDTH +
-            TAB_SLOT_GAP * (tabCount - 1) +
-            TAB_BAR_PADDING * 2
-        )
-
     val colors = LocalLinenColors.current
     val haptics = LocalLinenHaptics.current
-    val motionProfile = ContainerMotionTokens.profileFor(rememberEffectiveMotionSpeed())
-    val reducedMotion = !motionProfile.isContainerTransformEnabled
-    val tabExpandSpring by rememberUpdatedState(motionProfile.tabExpandSpring)
     val density = LocalDensity.current
     val scope = rememberCoroutineScope()
-    val currentSelectedIndex by rememberUpdatedState(clampedSelected)
-    val currentOnSelect by rememberUpdatedState(onSelect)
+
+    val effectiveMotionSpeed = rememberEffectiveMotionSpeed()
+    val reducedMotion = rememberReducedMotion()
+    val motionOff = reducedMotion || effectiveMotionSpeed == MotionSpeedPreset.OFF
+
+    // 干脆无过冲弹簧曲线（严格联动「设置 → 动画速度」四档配置）
+    val snapSpringSpec: SpringSpec<Float> = remember(effectiveMotionSpeed) {
+        when (effectiveMotionSpeed) {
+            MotionSpeedPreset.ELEGANT -> spring(dampingRatio = 0.86f, stiffness = 360f, visibilityThreshold = 0.001f)
+            MotionSpeedPreset.SNAPPY -> spring(dampingRatio = 0.85f, stiffness = 760f, visibilityThreshold = 0.001f)
+            else -> spring(dampingRatio = 0.85f, stiffness = 520f, visibilityThreshold = 0.001f)
+        }
+    }
+    val pillScaleSpringSpec: SpringSpec<Float> = remember(effectiveMotionSpeed) {
+        when (effectiveMotionSpeed) {
+            MotionSpeedPreset.ELEGANT -> spring(dampingRatio = 0.85f, stiffness = 380f, visibilityThreshold = 0.001f)
+            MotionSpeedPreset.SNAPPY -> spring(dampingRatio = 0.84f, stiffness = 760f, visibilityThreshold = 0.001f)
+            else -> spring(dampingRatio = 0.85f, stiffness = 540f, visibilityThreshold = 0.001f)
+        }
+    }
+
+    // 固定几何常数：总内轨宽恒等于 wSelected + (count - 1) * wUnselected，彻底消灭外框跳动
+    val defaultSelectedDp = 114.dp
+    val defaultUnselectedDp = 58.dp
+    val innerPadDp = 4.dp
+    val defaultInnerWidthDp = defaultSelectedDp + defaultUnselectedDp * (count - 1)
+    val innerWidthDp = barWidth?.let { (it - innerPadDp * 2).coerceAtLeast(180.dp) } ?: defaultInnerWidthDp
+    val outerWidthDp = innerWidthDp + innerPadDp * 2
+
+    val innerPadPx = with(density) { innerPadDp.toPx() }
+    val totalInnerWidthPx = with(density) { innerWidthDp.toPx() }
+    val widthScale = (totalInnerWidthPx / with(density) { defaultInnerWidthDp.toPx() }).coerceAtLeast(0.5f)
+    val selectedWidthPx = with(density) { defaultSelectedDp.toPx() } * widthScale
+    val unselectedWidthPx = if (count > 1) {
+        ((totalInnerWidthPx - selectedWidthPx) / (count - 1)).coerceAtLeast(1f)
+    } else {
+        totalInnerWidthPx
+    }
+
+    val iconBoxDp = 22.dp
+    val iconBoxPx = with(density) { iconBoxDp.toPx() }
+    val iconSelectedVisualPx = with(density) { 21.dp.toPx() }
+    val iconLabelGapPx = with(density) { 6.dp.toPx() }
+    val labelSlideMaxPx = with(density) { 4.dp.toPx() }
+    val flingThresholdPxPerSec = with(density) { 400.dp.toPx() }
+    val tapVerticalTolerancePx = with(density) { 24.dp.toPx() }
+    val tapHorizontalTolerancePx = with(density) { 8.dp.toPx() }
+
     val currentOnBarTopPositioned by rememberUpdatedState(onBarTopPositioned)
+    val latestSelected by rememberUpdatedState(clampedSelected)
+    val latestOnSelect by rememberUpdatedState(onSelect)
+    val latestOnSelectWithSource by rememberUpdatedState(onSelectWithSource)
+    val latestOnDragTabChanged by rememberUpdatedState(onDragTabChanged)
+    val latestOnDragStateChanged by rememberUpdatedState(onDragStateChanged)
+    val latestHaptics by rememberUpdatedState(haptics)
+    val latestSwipeProvider by rememberUpdatedState(swipePositionProvider)
+    val latestSwipeActive by rememberUpdatedState(isSwipeActive)
+    val latestMotionOff by rememberUpdatedState(motionOff)
+    val latestSnapSpring by rememberUpdatedState(snapSpringSpec)
+    val latestScaleSpring by rememberUpdatedState(pillScaleSpringSpec)
+
+    // 单一进度源状态（仅在 layout 放置阶段与 drawBehind 绘制阶段读取，动画全程 0 重组、0 重测）
+    val progress = remember { Animatable(clampedSelected.toFloat()) }
+    val jumpProgress = remember { Animatable(0f) }
+    val pillScale = remember { Animatable(1f) }
 
     var isDragging by remember { mutableStateOf(false) }
-    var dragVisualIndex by remember { mutableIntStateOf(clampedSelected) }
-    var rowWidthPx by remember(effectiveBarWidth) {
-        mutableFloatStateOf(with(density) { (effectiveBarWidth - TAB_BAR_PADDING * 2).toPx() })
+    var isJumping by remember { mutableStateOf(false) }
+    var jumpFromIndex by remember { mutableIntStateOf(clampedSelected) }
+    var jumpToIndex by remember { mutableIntStateOf(clampedSelected) }
+    var lastAnimatedTarget by remember { mutableIntStateOf(clampedSelected) }
+    var activeTransitionJob by remember { mutableStateOf<Job?>(null) }
+    var activeScaleJob by remember { mutableStateOf<Job?>(null) }
+
+    fun dispatchSelect(target: Int, fromDragRelease: Boolean) {
+        val cbWithSource = latestOnSelectWithSource
+        if (cbWithSource != null) {
+            cbWithSource(target, fromDragRelease)
+        } else {
+            latestOnSelect(target)
+        }
     }
 
-    val visualSelectedIndex = if (isDragging) dragVisualIndex else clampedSelected
-
-    // 零重组液态滑块与各槽位展开权重（均保存在 Animatable 中，仅在 Layout 测量与 drawBehind/graphicsLayer 消费）
-    val expandWeights = remember(tabCount) {
-        List(tabCount) { idx -> Animatable(if (idx == clampedSelected) 1f else 0f) }
+    fun currentVisualProgress(): Float {
+        return when {
+            isJumping -> lerp(jumpFromIndex.toFloat(), jumpToIndex.toFloat(), jumpProgress.value)
+            !isDragging && latestSwipeActive && latestSwipeProvider != null ->
+                latestSwipeProvider!!.invoke().coerceIn(0f, maxIndex.toFloat())
+            else -> progress.value.coerceIn(0f, maxIndex.toFloat())
+        }
     }
-    val rawWeightsBuf = remember(tabCount) { FloatArray(tabCount) }
-    val normWeightsBuf = remember(tabCount) { FloatArray(tabCount) }
 
-    val capsulePos = remember { Animatable(clampedSelected.toFloat()) }
-    val overscrollNorm = remember { Animatable(0f) }
-    val dragBoost = remember { Animatable(0f) }
-    val velocityStretch = remember { Animatable(0f) }
+    fun currentExpansions(): FloatArray {
+        return if (isJumping) {
+            FloatArray(count) { i ->
+                FloatingTabBarMath.jumpExpansion(jumpProgress.value, jumpFromIndex, jumpToIndex, i)
+            }
+        } else {
+            val p = currentVisualProgress()
+            FloatArray(count) { i ->
+                FloatingTabBarMath.adjacentExpansion(p, i)
+            }
+        }
+    }
 
-    // 驱动各槽位在 56.dp <-> 112.dp 之间平滑横向展开/收起（随全局动画速度档位联动）
-    LaunchedEffect(visualSelectedIndex, reducedMotion) {
-        val springSpec = tabExpandSpring
-        for (i in 0 until tabCount) {
-            val target = if (i == visualSelectedIndex) 1f else 0f
-            launch {
-                if (reducedMotion) {
-                    expandWeights[i].snapTo(target)
-                } else {
-                    expandWeights[i].animateTo(target, springSpec)
+    fun animateScaleTo(targetScale: Float) {
+        activeScaleJob?.cancel()
+        if (latestMotionOff) {
+            activeScaleJob = scope.launch(start = CoroutineStart.UNDISPATCHED) {
+                pillScale.snapTo(1f)
+            }
+        } else {
+            activeScaleJob = scope.launch(start = CoroutineStart.UNDISPATCHED) {
+                pillScale.animateTo(targetScale, latestScaleSpring)
+            }
+        }
+    }
+
+    fun animateToTarget(target: Int) {
+        val clampedTarget = target.coerceIn(0, maxIndex)
+        activeTransitionJob?.cancel()
+        lastAnimatedTarget = clampedTarget
+
+        if (latestMotionOff) {
+            isJumping = false
+            activeTransitionJob = scope.launch(start = CoroutineStart.UNDISPATCHED) {
+                progress.snapTo(clampedTarget.toFloat())
+                jumpProgress.snapTo(0f)
+                pillScale.snapTo(1f)
+            }
+            return
+        }
+
+        val visualP = currentVisualProgress()
+        val nearest = visualP.roundToInt().coerceIn(0, maxIndex)
+        val shouldUseJumpMode = if (isJumping) {
+            // 跨页飞行中途若再次点击两端之一，沿模式 B 平滑续飞或折返，中间项始终保持收起
+            (clampedTarget == jumpFromIndex || clampedTarget == jumpToIndex) &&
+                abs(jumpToIndex - jumpFromIndex) > 1
+        } else {
+            abs(clampedTarget - nearest) > 1 && abs(visualP - nearest) < 0.35f
+        }
+
+        if (shouldUseJumpMode) {
+            if (isJumping && clampedTarget == jumpFromIndex) {
+                activeTransitionJob = scope.launch(start = CoroutineStart.UNDISPATCHED) {
+                    jumpProgress.animateTo(0f, latestSnapSpring)
+                    progress.snapTo(jumpFromIndex.toFloat())
+                    isJumping = false
+                    jumpProgress.snapTo(0f)
+                }
+            } else if (isJumping && clampedTarget == jumpToIndex) {
+                activeTransitionJob = scope.launch(start = CoroutineStart.UNDISPATCHED) {
+                    jumpProgress.animateTo(1f, latestSnapSpring)
+                    progress.snapTo(jumpToIndex.toFloat())
+                    isJumping = false
+                    jumpProgress.snapTo(0f)
+                }
+            } else {
+                jumpFromIndex = nearest
+                jumpToIndex = clampedTarget
+                activeTransitionJob = scope.launch(start = CoroutineStart.UNDISPATCHED) {
+                    jumpProgress.snapTo(0f)
+                    isJumping = true
+                    jumpProgress.animateTo(1f, latestSnapSpring)
+                    progress.snapTo(clampedTarget.toFloat())
+                    isJumping = false
+                    jumpProgress.snapTo(0f)
                 }
             }
-        }
-    }
-
-    // 非拖拽态切换 Tab 时驱动底层液态胶囊追随与速度微果冻拉伸（随全局动画速度档位联动）
-    LaunchedEffect(clampedSelected, reducedMotion) {
-        if (isDragging) return@LaunchedEffect
-        dragVisualIndex = clampedSelected
-        val target = clampedSelected.toFloat()
-        val leapDist = abs(target - capsulePos.value)
-        if (reducedMotion || leapDist < 0.01f) {
-            capsulePos.snapTo(target)
-            overscrollNorm.snapTo(0f)
-            velocityStretch.snapTo(0f)
         } else {
-            val springSpec = tabExpandSpring
-            val impulse = (leapDist * 0.65f).coerceIn(0.38f, 1f)
-            launch {
-                velocityStretch.snapTo(impulse)
-                velocityStretch.animateTo(0f, springSpec)
+            activeTransitionJob = scope.launch(start = CoroutineStart.UNDISPATCHED) {
+                if (isJumping) {
+                    progress.snapTo(visualP.coerceIn(0f, maxIndex.toFloat()))
+                    isJumping = false
+                    jumpProgress.snapTo(0f)
+                }
+                progress.animateTo(clampedTarget.toFloat(), latestSnapSpring)
             }
-            capsulePos.animateTo(target, springSpec)
         }
     }
 
-    val capsuleBgBrush = remember(colors.tabCapsuleTop, colors.tabCapsuleBottom) {
-        Brush.verticalGradient(listOf(colors.tabCapsuleTop, colors.tabCapsuleBottom))
-    }
-    val capsuleGlowColor = colors.tabCapsuleGlow
-    val capsuleRimBrush = remember(colors.tabCapsuleRimTop, colors.tabCapsuleRimBottom) {
-        Brush.verticalGradient(listOf(colors.tabCapsuleRimTop, colors.tabCapsuleRimBottom))
+    // 外部程序化切页（例如「查看课表」FAB、DeepLink、手势滑稳 Pager）同步到底栏；
+    // 拖拽期或已由底栏主动发起同目标动画时跳过，杜绝双向打架。
+    LaunchedEffect(clampedSelected, isDragging, isSwipeActive) {
+        if (isDragging || isSwipeActive) return@LaunchedEffect
+        if (clampedSelected != lastAnimatedTarget) {
+            animateToTarget(clampedSelected)
+        } else if (!isJumping && activeTransitionJob?.isActive != true && abs(progress.value - clampedSelected) > 0.001f) {
+            if (latestMotionOff) {
+                progress.snapTo(clampedSelected.toFloat())
+            } else {
+                progress.animateTo(clampedSelected.toFloat(), latestSnapSpring)
+            }
+        }
     }
 
-    val outerShadowModifier = Modifier.dropShadow(
-        shape = CircleShape,
-        shadow = Shadow(
-            radius = 24.dp,
-            color = colors.floatingShadowColor,
-            offset = DpOffset(0.dp, 8.dp),
-            alpha = colors.floatingShadowAlpha,
-        ),
-    )
-    val outerSurfaceBrush = remember(colors.tabBarSurfaceTop, colors.tabBarSurfaceBottom) {
-        Brush.verticalGradient(listOf(colors.tabBarSurfaceTop, colors.tabBarSurfaceBottom))
+    // 外部 Pager 手势滑结束瞬间，将 progress 对齐到最终落位，消除视觉跳变
+    LaunchedEffect(isSwipeActive) {
+        if (!isSwipeActive && !isDragging && !isJumping && activeTransitionJob?.isActive != true) {
+            val endPos = latestSwipeProvider?.invoke()?.coerceIn(0f, maxIndex.toFloat())
+            if (endPos != null) {
+                progress.snapTo(endPos)
+            }
+            if (abs(progress.value - latestSelected) > 0.001f) {
+                if (latestMotionOff) {
+                    progress.snapTo(latestSelected.toFloat())
+                } else {
+                    progress.animateTo(latestSelected.toFloat(), latestSnapSpring)
+                }
+            }
+            lastAnimatedTarget = latestSelected
+        }
     }
-    val outerRimBrush = remember(colors.tabBarRimTop, colors.tabBarRimBottom) {
-        Brush.verticalGradient(listOf(colors.tabBarRimTop, colors.tabBarRimBottom))
-    }
-    val bottomPaper = colors.paper
-    val bottomScrimFadeEndPx = with(density) { 27.dp.toPx() }
-    val bottomScrimBrush = remember(bottomPaper, bottomScrimFadeEndPx) {
-        Brush.verticalGradient(
-            colors = listOf(Color.Transparent, bottomPaper),
-            startY = 0f,
-            endY = bottomScrimFadeEndPx,
-        )
-    }
+
+    // C 方案「无界渐隐」：选中项为紧致墨黑胶囊丸，不再绘制外层托盘与外框
+    val activePillBg = colors.invertedBg
 
     Box(
         modifier = modifier.fillMaxWidth(),
         contentAlignment = Alignment.BottomCenter,
     ) {
-        Spacer(
-            modifier = Modifier
-                .fillMaxWidth()
-                .drawBehind {
-                    val fadeH = bottomScrimFadeEndPx.coerceAtMost(size.height)
-                    drawRect(
-                        brush = bottomScrimBrush,
-                        size = Size(size.width, fadeH),
-                    )
-                    if (size.height > fadeH) {
-                        drawRect(
-                            color = bottomPaper,
-                            topLeft = Offset(0f, fadeH),
-                            size = Size(size.width, size.height - fadeH),
-                        )
-                    }
-                }
-                .navigationBarsPadding()
-                .height(38.dp),
-        )
+        if (showBottomScrim) {
+            // 屏幕底端纯画布色渐变遮罩（默认位于悬浮底栏后方；当调用方在页面内自行置于 FAB 之下时可关闭）
+            LinenBottomDockScrim(modifier = Modifier.align(Alignment.BottomCenter))
+        }
+
+        // 居中紧凑型零投影悬浮胶囊底栏（统一在此容器上处理点击与跟手拖拽手势）
         Box(
             modifier = Modifier
+                .align(Alignment.BottomCenter)
                 .navigationBarsPadding()
-                .padding(start = LinenCobaltSpacing.margin, end = LinenCobaltSpacing.margin, top = 8.dp, bottom = 12.dp),
-            contentAlignment = Alignment.Center,
-        ) {
-            Box(
-                modifier = Modifier
-                    .width(effectiveBarWidth)
-                    .height(TAB_BAR_HEIGHT)
-                    .onGloballyPositioned { coords ->
-                        if (coords.isAttached) {
-                            currentOnBarTopPositioned?.invoke(coords.boundsInRoot().top)
-                        }
+                .padding(bottom = LinenCobaltSpacing.floatingDockBottomMargin)
+                .width(outerWidthDp)
+                .height(LinenCobaltSpacing.bottomNavHeight)
+                .onGloballyPositioned { coords ->
+                    if (coords.isAttached) {
+                        currentOnBarTopPositioned?.invoke(coords.boundsInRoot().top)
                     }
-                    .then(outerShadowModifier)
-                    .background(outerSurfaceBrush, CircleShape)
-                    .border(0.8.dp, outerRimBrush, CircleShape)
-                    .pointerInput(density, haptics, tabCount, reducedMotion) {
-                        if (tabCount <= 1) return@pointerInput
-                        val touchSlop = viewConfiguration.touchSlop
-                        val collapsedStepPx = with(density) { (TAB_COLLAPSED_WIDTH + TAB_SLOT_GAP).toPx() }
-                        val quickFlingVelocityPx = with(density) { 280.dp.toPx() }
+                }
+                .pointerInput(count, innerPadPx, selectedWidthPx, unselectedWidthPx) {
+                    val touchSlop = viewConfiguration.touchSlop
+                    awaitEachGesture {
+                        val down = awaitFirstDown(requireUnconsumed = false)
+                        val pointerId = down.id
+                        val downPos = down.position
+                        val velocityTracker = VelocityTracker()
+                        velocityTracker.addPosition(down.uptimeMillis, downPos)
 
-                        awaitEachGesture {
-                            val down = awaitFirstDown(requireUnconsumed = false)
-                            val tracker = VelocityTracker()
-                            tracker.addPosition(down.uptimeMillis, down.position)
-                            var dragStarted = false
-                            var rawProgress = currentSelectedIndex.toFloat()
-                            var liveTargetIndex = currentSelectedIndex
-                            var resolvedTargetIndex = currentSelectedIndex
+                        var dragging = false
+                        var completedCleanly = false
+                        var lastPos = downPos
+                        val dragStartSelected = latestSelected
+                        var lastDragProgress = currentVisualProgress()
+                        var lastPreviewIndex = lastDragProgress.roundToInt().coerceIn(0, maxIndex)
 
-                            if (!reducedMotion) {
-                                scope.launch(start = CoroutineStart.UNDISPATCHED) {
-                                    dragBoost.animateTo(0.55f, LinenMotion.JellyPressSpring)
+                        try {
+                            while (true) {
+                                val event = awaitPointerEvent()
+                                val change = event.changes.firstOrNull { it.id == pointerId } ?: break
+                                lastPos = change.position
+                                velocityTracker.addPosition(change.uptimeMillis, change.position)
+
+                                if (!change.pressed) {
+                                    completedCleanly = true
+                                    break
                                 }
-                            }
 
-                            try {
-                                while (true) {
-                                    val event = awaitPointerEvent()
-                                    val change = event.changes.firstOrNull { it.id == down.id } ?: break
-                                    if (change.changedToUpIgnoreConsumed()) {
-                                        tracker.addPosition(change.uptimeMillis, change.position)
-                                        if (dragStarted) {
-                                            val velocityX = tracker.calculateVelocity().x
-                                            val clampedPos = rawProgress.coerceIn(0f, maxIndex.toFloat())
-                                            val finalIndex = when {
-                                                velocityX > quickFlingVelocityPx ->
-                                                    ceil(clampedPos).toInt().coerceIn(0, maxIndex)
-                                                velocityX < -quickFlingVelocityPx ->
-                                                    kotlin.math.floor(clampedPos).toInt().coerceIn(0, maxIndex)
-                                                else ->
-                                                    clampedPos.roundToInt().coerceIn(0, maxIndex)
-                                            }
-                                            dragVisualIndex = finalIndex
-                                            resolvedTargetIndex = finalIndex
-                                            if (finalIndex != currentSelectedIndex) {
-                                                haptics.tick()
-                                                currentOnSelect(finalIndex)
-                                            }
-                                        }
-                                        break
-                                    }
-                                    if (!change.pressed) break
-
-                                    val totalDx = change.position.x - down.position.x
-                                    val totalDy = change.position.y - down.position.y
-                                    if (!dragStarted) {
-                                        if (abs(totalDx) > touchSlop && abs(totalDx) > abs(totalDy)) {
-                                            dragStarted = true
-                                            isDragging = true
-                                            rawProgress = currentSelectedIndex.toFloat()
-                                            liveTargetIndex = currentSelectedIndex
-                                            dragVisualIndex = currentSelectedIndex
-                                            change.consume()
-                                            tracker.addPosition(change.uptimeMillis, change.position)
-                                            if (!reducedMotion) {
-                                                scope.launch(start = CoroutineStart.UNDISPATCHED) {
-                                                    dragBoost.animateTo(1f, LinenMotion.JellyPressSpring)
-                                                }
-                                            }
-                                        } else if (abs(totalDy) > touchSlop) {
-                                            break
-                                        }
-                                    } else {
-                                        val deltaX = change.positionChange().x
-                                        change.consume()
-                                        tracker.addPosition(change.uptimeMillis, change.position)
-                                        // 以展开胶囊横向步进（56dp + 2dp = 58dp）映射，使胶囊精准跟手
-                                        val effectiveStepPx = collapsedStepPx.coerceAtLeast(1f)
-                                        rawProgress += deltaX / effectiveStepPx
-
-                                        val clampedPos = rawProgress.coerceIn(0f, maxIndex.toFloat())
-                                        // 边界高阻尼 tanh 橡皮筋越界（damping = 2.6f）
-                                        val edgeOver = when {
-                                            rawProgress < 0f -> -JellyPhysics.rubberBand(-rawProgress, 1f, 2.6f)
-                                            rawProgress > maxIndex -> JellyPhysics.rubberBand(rawProgress - maxIndex, 1f, 2.6f)
-                                            else -> 0f
-                                        }
-                                        val instVelNorm = (abs(deltaX) / (effectiveStepPx * 0.25f)).coerceIn(0f, 1f)
-                                        val targetStretch = max(instVelNorm, abs(edgeOver) * 0.65f).coerceIn(0f, 1f)
-
-                                        scope.launch(start = CoroutineStart.UNDISPATCHED) {
-                                            capsulePos.snapTo(clampedPos)
-                                            overscrollNorm.snapTo(edgeOver)
-                                            val smoothed = velocityStretch.value * 0.58f + targetStretch * 0.42f
-                                            velocityStretch.snapTo(smoothed)
-                                        }
-
-                                        val crossedIndex = when {
-                                            clampedPos >= liveTargetIndex + 0.50f ->
-                                                (liveTargetIndex + 1).coerceAtMost(maxIndex)
-                                            clampedPos <= liveTargetIndex - 0.50f ->
-                                                (liveTargetIndex - 1).coerceAtLeast(0)
-                                            else -> liveTargetIndex
-                                        }
-                                        if (crossedIndex != liveTargetIndex) {
-                                            liveTargetIndex = crossedIndex
-                                            resolvedTargetIndex = crossedIndex
-                                            dragVisualIndex = crossedIndex
-                                            if (crossedIndex != currentSelectedIndex) {
-                                                haptics.tick()
-                                                currentOnSelect(crossedIndex)
-                                            }
-                                        }
-                                    }
+                                val dx = change.position.x - downPos.x
+                                if (!dragging && abs(dx) > touchSlop) {
+                                    dragging = true
+                                    isDragging = true
+                                    latestOnDragStateChanged?.invoke(true)
+                                    activeTransitionJob?.cancel()
+                                    val startVisual = currentVisualProgress()
+                                    lastPreviewIndex = startVisual.roundToInt().coerceIn(0, maxIndex)
+                                    isJumping = false
+                                    animateScaleTo(1.03f)
+                                    change.consume()
                                 }
-                            } finally {
-                                val wasDragging = dragStarted
-                                isDragging = false
-                                val springSpec = tabExpandSpring
-                                scope.launch {
-                                    overscrollNorm.animateTo(0f, springSpec)
-                                }
-                                scope.launch {
-                                    velocityStretch.animateTo(0f, springSpec)
-                                }
-                                scope.launch {
-                                    dragBoost.animateTo(0f, springSpec)
-                                }
-                                if (wasDragging) {
-                                    val settleTarget = resolvedTargetIndex.toFloat()
-                                    scope.launch {
-                                        capsulePos.animateTo(settleTarget, springSpec)
-                                    }
-                                }
-                            }
-                        }
-                    }
-                    .padding(TAB_BAR_PADDING),
-            ) {
-                Layout(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .onSizeChanged { size -> rowWidthPx = size.width.toFloat() }
-                        .drawBehind {
-                            if (!reducedMotion) {
-                                val gapPx = TAB_SLOT_GAP.toPx()
-                                val totalGapPx = gapPx * (tabCount - 1)
-                                val collapsedPx = TAB_COLLAPSED_WIDTH.toPx()
-                                val expandedPx = (size.width - totalGapPx - collapsedPx * (tabCount - 1))
-                                    .coerceAtLeast(size.height)
-                                val stepPx = collapsedPx + gapPx
 
-                                val liveSwipe = if (isSwipeActive && !isDragging) {
-                                    swipePositionProvider?.invoke()?.coerceIn(0f, maxIndex.toFloat())
-                                } else {
-                                    null
-                                }
-                                val pos = liveSwipe ?: capsulePos.value
-                                val over = if (liveSwipe != null) 0f else overscrollNorm.value
-                                val boost = if (liveSwipe != null) 0f else dragBoost.value.coerceIn(0f, 1.2f)
-
-                                val stretchInput = if (liveSwipe != null) {
-                                    (abs(liveSwipe - liveSwipe.roundToInt()) * 2f).coerceIn(0f, 1f) * 0.65f
-                                } else {
-                                    val distGap = abs(clampedSelected.toFloat() - pos).coerceIn(0f, 1f) * 0.55f
-                                    max(velocityStretch.value, distGap).coerceIn(0f, 1f)
-                                }
-                                // 速度驱动微幅果冻形变：scaleX 最高 1.045f，scaleY 微压至 0.97f（细腻克制）
-                                val (velScaleX, velScaleY) = JellyPhysics.computeTabVelocityStretch(
-                                    velocityNormalized = stretchInput,
-                                    maxStretchX = 0.045f,
-                                    maxCompressY = 0.03f,
-                                )
-                                val dragSwell = 1f + 0.015f * boost
-                                val edgeStretchX = 1f + abs(over) * 0.02f
-                                val finalScaleX = (velScaleX * dragSwell * edgeStretchX).coerceAtMost(1.06f)
-                                val finalScaleY = (velScaleY * dragSwell).coerceIn(0.96f, 1.02f)
-
-                                val pillW = (expandedPx * finalScaleX).coerceAtLeast(size.height)
-                                val pillH = (size.height * finalScaleY).coerceAtMost(size.height * 1.04f)
-                                val overscrollPx = over * 4.dp.toPx()
-                                val centerX = pos * stepPx + expandedPx / 2f + overscrollPx
-                                val pillLeft = centerX - pillW / 2f
-                                val pillTop = (size.height - pillH) / 2f
-                                val radius = pillH / 2f
-
-                                // 1. 冰蓝 / 深靛蓝微渐变液态胶囊底
-                                drawRoundRect(
-                                    brush = capsuleBgBrush,
-                                    topLeft = Offset(pillLeft, pillTop),
-                                    size = Size(pillW, pillH),
-                                    cornerRadius = CornerRadius(radius, radius),
-                                )
-                                // 2. 拖拽期柔和透亮高光
-                                val glowAlpha = boost.coerceIn(0f, 1f)
-                                if (glowAlpha > 0.005f) {
-                                    drawRoundRect(
-                                        color = capsuleGlowColor.copy(alpha = capsuleGlowColor.alpha * glowAlpha),
-                                        topLeft = Offset(pillLeft, pillTop),
-                                        size = Size(pillW, pillH),
-                                        cornerRadius = CornerRadius(radius, radius),
+                                if (dragging) {
+                                    change.consume()
+                                    val touchXInTrack = change.position.x - innerPadPx
+                                    val nextProgress = FloatingTabBarMath.computeDragProgress(
+                                        touchXInTrackPx = touchXInTrack,
+                                        selectedWidthPx = selectedWidthPx,
+                                        unselectedWidthPx = unselectedWidthPx,
+                                        maxIndex = maxIndex,
                                     )
-                                }
-                                // 3. 0.8dp 顶部受光渐隐高光描边（同心圆角）
-                                val rimStroke = 0.8.dp.toPx()
-                                val halfRim = rimStroke / 2f
-                                drawRoundRect(
-                                    brush = capsuleRimBrush,
-                                    topLeft = Offset(pillLeft + halfRim, pillTop + halfRim),
-                                    size = Size(
-                                        (pillW - rimStroke).coerceAtLeast(0f),
-                                        (pillH - rimStroke).coerceAtLeast(0f),
-                                    ),
-                                    cornerRadius = CornerRadius(
-                                        (radius - halfRim).coerceAtLeast(0f),
-                                        (radius - halfRim).coerceAtLeast(0f),
-                                    ),
-                                    style = Stroke(width = rimStroke),
-                                )
-                            }
-                        },
-                    content = {
-                        items.forEachIndexed { index, item ->
-                            val selected = index == visualSelectedIndex
-                            val tabInteraction = remember { MutableInteractionSource() }
-                            val iconBounce = remember { Animatable(1f) }
-                            var wasSelected by remember { mutableStateOf(selected) }
-                            LaunchedEffect(selected) {
-                                if (selected && !wasSelected && !reducedMotion) {
-                                    iconBounce.snapTo(0.92f)
-                                    iconBounce.animateTo(1f, animationSpec = LinenMotion.IconBounceSpring)
-                                }
-                                wasSelected = selected
-                            }
-                            val iconRotationState = animateFloatAsState(
-                                targetValue = if (selected && !reducedMotion) item.rotateDegreesOnSelect else 0f,
-                                animationSpec = LinenMotion.IconBounceSpring,
-                                label = "tabIconRotate$index",
-                            )
-                            val colorDuration = if (reducedMotion) LinenMotion.REDUCED_MOTION_FADE_MS else 220
-                            val contentColor by animateColorAsState(
-                                targetValue = if (selected) colors.tabSelectedFg else colors.tabUnselectedFg,
-                                animationSpec = tween(durationMillis = colorDuration, easing = LinenMotion.EmphasizedEasing),
-                                label = "tabContentColor$index",
-                            )
-                            val reducedBgModifier = if (reducedMotion && selected) {
-                                Modifier
-                                    .background(capsuleBgBrush, CircleShape)
-                                    .border(0.8.dp, capsuleRimBrush, CircleShape)
-                            } else {
-                                Modifier
-                            }
-
-                            ExpandableTabSlotContent(
-                                item = item,
-                                selected = selected,
-                                contentColor = contentColor,
-                                reducedMotion = reducedMotion,
-                                expandProgressProvider = {
-                                    if (reducedMotion) {
-                                        if (selected) 1f else 0f
-                                    } else {
-                                        var sum = 0f
-                                        for (k in 0 until tabCount) {
-                                            sum += expandWeights[k].value.coerceAtLeast(0f)
-                                        }
-                                        if (sum <= 0.0001f) {
-                                            if (index == 0) 1f else 0f
+                                    lastDragProgress = nextProgress
+                                    // UNDISPATCHED 同步 snapTo：当前触摸事件帧内零延迟跟手，绝无动画滞后
+                                    scope.launch(start = CoroutineStart.UNDISPATCHED) {
+                                        progress.snapTo(nextProgress)
+                                    }
+                                    val previewIndex = nextProgress.roundToInt().coerceIn(0, maxIndex)
+                                    if (previewIndex != lastPreviewIndex) {
+                                        lastPreviewIndex = previewIndex
+                                        lastAnimatedTarget = previewIndex
+                                        latestHaptics.click()
+                                        // 滑动跨过分界线无需松手，立即实时切换页面
+                                        val liveCb = latestOnDragTabChanged
+                                        if (liveCb != null) {
+                                            liveCb(previewIndex)
                                         } else {
-                                            (expandWeights[index].value.coerceAtLeast(0f) / sum).coerceIn(0f, 1f)
+                                            dispatchSelect(previewIndex, fromDragRelease = true)
                                         }
                                     }
-                                },
-                                iconBounceProvider = { iconBounce.value },
-                                iconRotationProvider = { iconRotationState.value },
-                                modifier = Modifier
-                                    .fillMaxHeight()
-                                    .then(reducedBgModifier)
-                                    .linenPressScale(tabInteraction, pressedScale = 0.95f)
-                                    .semantics(mergeDescendants = true) {
-                                        contentDescription = item.label
-                                        role = Role.Tab
-                                        this.selected = selected
+                                }
+                            }
+                        } finally {
+                            if (dragging) {
+                                val vx = velocityTracker.calculateVelocity().x
+                                val finalTarget = if (completedCleanly) {
+                                    FloatingTabBarMath.resolveDragTargetIndex(
+                                        dragProgress = lastDragProgress,
+                                        velocityXPxPerSec = vx,
+                                        flingThresholdPxPerSec = flingThresholdPxPerSec,
+                                        maxIndex = maxIndex,
+                                    )
+                                } else {
+                                    dragStartSelected
+                                }
+                                if (completedCleanly && finalTarget != lastPreviewIndex) {
+                                    latestHaptics.click()
+                                }
+                                isDragging = false
+                                latestOnDragStateChanged?.invoke(false)
+                                lastAnimatedTarget = finalTarget
+                                animateScaleTo(1f)
+                                activeTransitionJob?.cancel()
+                                activeTransitionJob = scope.launch(start = CoroutineStart.UNDISPATCHED) {
+                                    if (latestMotionOff) {
+                                        progress.snapTo(finalTarget.toFloat())
+                                    } else {
+                                        progress.animateTo(finalTarget.toFloat(), latestSnapSpring)
                                     }
-                                    .clickable(
-                                        interactionSource = tabInteraction,
-                                        indication = null,
-                                        role = Role.Tab,
-                                    ) {
-                                        if (index != clampedSelected) {
-                                            haptics.tick()
-                                            onSelect(index)
-                                        }
-                                    },
+                                }
+                                // 仅当松手惯性进档或异常取消导致目标变化时补切一次，避免重复切同一页
+                                if (finalTarget != lastPreviewIndex || finalTarget != latestSelected) {
+                                    dispatchSelect(finalTarget, fromDragRelease = true)
+                                }
+                            } else if (completedCleanly) {
+                                // 短按点击：根据当前槽位真实数学边界精准命中目标 Tab
+                                val inVertical = lastPos.y >= -tapVerticalTolerancePx &&
+                                    lastPos.y <= size.height + tapVerticalTolerancePx
+                                val inHorizontal = lastPos.x >= -tapHorizontalTolerancePx &&
+                                    lastPos.x <= size.width + tapHorizontalTolerancePx
+                                if (inVertical && inHorizontal) {
+                                    val hitIndex = FloatingTabBarMath.resolveTapIndex(
+                                        touchXInTrackPx = lastPos.x - innerPadPx,
+                                        expansions = currentExpansions(),
+                                        unselectedWidthPx = unselectedWidthPx,
+                                        selectedWidthPx = selectedWidthPx,
+                                    )
+                                    if (hitIndex != lastAnimatedTarget || hitIndex != latestSelected) {
+                                        latestHaptics.tick()
+                                        animateToTarget(hitIndex)
+                                        dispatchSelect(hitIndex, fromDragRelease = false)
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+                .padding(innerPadDp),
+        ) {
+            Layout(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .drawBehind {
+                        // 底层滑动指示胶囊：与槽位共享同一进度源，任意帧下像素级严丝合缝
+                        val pillLeft = if (isJumping) {
+                            FloatingTabBarMath.jumpPillOffsetX(
+                                jumpProgress = jumpProgress.value,
+                                fromIndex = jumpFromIndex,
+                                toIndex = jumpToIndex,
+                                unselectedWidthPx = unselectedWidthPx,
+                            )
+                        } else {
+                            val p = when {
+                                isDragging -> progress.value
+                                isSwipeActive && swipePositionProvider != null -> swipePositionProvider()
+                                else -> progress.value
+                            }
+                            FloatingTabBarMath.adjacentPillOffsetX(
+                                progress = p,
+                                unselectedWidthPx = unselectedWidthPx,
+                                maxIndex = maxIndex,
+                            )
+                        }.coerceIn(0f, (size.width - selectedWidthPx).coerceAtLeast(0f))
+
+                        val pillW = selectedWidthPx.coerceAtMost(size.width)
+                        val pillH = size.height
+                        val pillR = pillH / 2f
+                        val scaleFactor = pillScale.value
+                        val pivot = Offset(pillLeft + pillW / 2f, pillH / 2f)
+
+                        scale(scaleX = scaleFactor, scaleY = scaleFactor, pivot = pivot) {
+                            drawRoundRect(
+                                color = activePillBg,
+                                topLeft = Offset(pillLeft, 0f),
+                                size = Size(pillW, pillH),
+                                cornerRadius = CornerRadius(pillR, pillR),
                             )
                         }
                     },
-                ) { measurables, constraints ->
-                    // 在 Layout 测量阶段读取 Animatable 并做总宽守恒归一化，确保外框零抖动、零重组
-                    for (i in 0 until tabCount) {
-                        rawWeightsBuf[i] = expandWeights[i].value
+                content = {
+                    // 每个 Tab 固定产出 6 个直接子节点：语义槽 / 线性图标 / 实心纸色图标 / 实心墨底图标 /
+                    // 纸色标签 / 墨底标签。两套实心内容按展开度交叉淡化，保证墨丸内外都有足够对比度。
+                    items.forEachIndexed { index, item ->
+                        Box(
+                            modifier = Modifier.semantics(mergeDescendants = true) {
+                                contentDescription = item.label
+                                role = Role.Tab
+                                this.selected = index == clampedSelected
+                                onClick(label = item.label) {
+                                    if (index != lastAnimatedTarget || index != clampedSelected) {
+                                        haptics.tick()
+                                        animateToTarget(index)
+                                        dispatchSelect(index, fromDragRelease = false)
+                                    }
+                                    true
+                                }
+                            },
+                        )
+                        Icon(
+                            imageVector = item.icon,
+                            contentDescription = null,
+                            tint = colors.tabUnselectedFg,
+                            modifier = Modifier.size(iconBoxDp),
+                        )
+                        Icon(
+                            imageVector = item.selectedIcon,
+                            contentDescription = null,
+                            tint = colors.secondary,
+                            modifier = Modifier.size(iconBoxDp),
+                        )
+                        Icon(
+                            imageVector = item.selectedIcon,
+                            contentDescription = null,
+                            tint = colors.invertedInk,
+                            modifier = Modifier.size(iconBoxDp),
+                        )
+                        Text(
+                            text = item.label,
+                            color = colors.secondary,
+                            fontFamily = LinenUiFont,
+                            fontSize = 13.5.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            maxLines = 1,
+                            softWrap = false,
+                        )
+                        Text(
+                            text = item.label,
+                            color = colors.invertedInk,
+                            fontFamily = LinenUiFont,
+                            fontSize = 13.5.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            maxLines = 1,
+                            softWrap = false,
+                        )
                     }
-                    JellyPhysics.normalizeExpandWeights(rawWeightsBuf, normWeightsBuf)
+                },
+            ) { measurables, constraints ->
+                val totalW = constraints.maxWidth
+                val totalH = constraints.maxHeight
+                val iconFixedPx = iconBoxPx.roundToInt().coerceAtLeast(1)
+                val iconConstraints = Constraints.fixed(iconFixedPx, iconFixedPx)
+                val labelConstraints = Constraints(
+                    minWidth = 0,
+                    maxWidth = Constraints.Infinity,
+                    minHeight = 0,
+                    maxHeight = totalH,
+                )
 
-                    val gapPx = TAB_SLOT_GAP.roundToPx()
-                    val totalGapPx = gapPx * (tabCount - 1)
-                    val usableWidthPx = (constraints.maxWidth - totalGapPx).coerceAtLeast(0)
-                    val collapsedPx = TAB_COLLAPSED_WIDTH.toPx()
-                    val extraExpandPx = (usableWidthPx - collapsedPx * tabCount).coerceAtLeast(0f)
+                val semanticPlaceables = ArrayList<androidx.compose.ui.layout.Placeable>(count)
+                val outlinePlaceables = ArrayList<androidx.compose.ui.layout.Placeable>(count)
+                val filledPaperPlaceables = ArrayList<androidx.compose.ui.layout.Placeable>(count)
+                val filledInkPlaceables = ArrayList<androidx.compose.ui.layout.Placeable>(count)
+                val labelPaperPlaceables = ArrayList<androidx.compose.ui.layout.Placeable>(count)
+                val labelInkPlaceables = ArrayList<androidx.compose.ui.layout.Placeable>(count)
 
-                    val widths = IntArray(tabCount)
-                    var allocated = 0
-                    for (i in 0 until tabCount) {
-                        val w = (collapsedPx + extraExpandPx * normWeightsBuf[i]).roundToInt()
-                        widths[i] = w
-                        allocated += w
-                    }
-                    // 吸收 1px 舍入余数，保证总宽严丝合缝贴合外层圆角
-                    val remainder = usableWidthPx - allocated
-                    if (remainder != 0 && tabCount > 0) {
-                        widths[visualSelectedIndex.coerceIn(0, tabCount - 1)] += remainder
+                for (i in 0 until count) {
+                    val base = i * 6
+                    val staticSlotW = if (i == clampedSelected) {
+                        selectedWidthPx.roundToInt()
+                    } else {
+                        unselectedWidthPx.roundToInt()
+                    }.coerceAtLeast(1)
+                    semanticPlaceables.add(
+                        measurables[base].measure(Constraints.fixed(staticSlotW, totalH)),
+                    )
+                    outlinePlaceables.add(measurables[base + 1].measure(iconConstraints))
+                    filledPaperPlaceables.add(measurables[base + 2].measure(iconConstraints))
+                    filledInkPlaceables.add(measurables[base + 3].measure(iconConstraints))
+                    labelPaperPlaceables.add(measurables[base + 4].measure(labelConstraints))
+                    labelInkPlaceables.add(measurables[base + 5].measure(labelConstraints))
+                }
+
+                // 仅在 layout placement 阶段读取进度值，动画每帧零重组、零重测
+                layout(totalW, totalH) {
+                    val jumping = isJumping
+                    val jumpT = if (jumping) jumpProgress.value else 0f
+                    val adjP = if (jumping) {
+                        0f
+                    } else if (isDragging) {
+                        progress.value
+                    } else if (isSwipeActive && swipePositionProvider != null) {
+                        swipePositionProvider()
+                    } else {
+                        progress.value
                     }
 
-                    val slotHeight = constraints.maxHeight
-                    val placeables = measurables.mapIndexed { idx, measurable ->
-                        measurable.measure(Constraints.fixed(widths[idx].coerceAtLeast(0), slotHeight))
-                    }
-                    layout(constraints.maxWidth, slotHeight) {
-                        var x = 0
-                        for (i in placeables.indices) {
-                            placeables[i].placeRelative(x, 0)
-                            x += placeables[i].width + gapPx
+                    var staticCursorX = 0
+                    var cursorX = 0f
+                    val selectedIconScale = iconSelectedVisualPx / iconBoxPx
+
+                    for (i in 0 until count) {
+                        // 静止语义槽（仅用于 TalkBack 焦点框）
+                        val sem = semanticPlaceables[i]
+                        sem.placeRelative(staticCursorX, 0)
+                        staticCursorX += sem.width
+
+                        val e = if (jumping) {
+                            FloatingTabBarMath.jumpExpansion(jumpT, jumpFromIndex, jumpToIndex, i)
+                        } else {
+                            FloatingTabBarMath.adjacentExpansion(adjP, i)
+                        }
+
+                        val slotW = FloatingTabBarMath.slotWidth(e, unselectedWidthPx, selectedWidthPx)
+                        val slotLeft = cursorX
+                        cursorX += slotW
+
+                        val outline = outlinePlaceables[i]
+                        val filledPaper = filledPaperPlaceables[i]
+                        val filledInk = filledInkPlaceables[i]
+                        val labelPaper = labelPaperPlaceables[i]
+                        val labelInk = labelInkPlaceables[i]
+
+                        // 图标水平坐标：从「未选中槽正居中」平滑插值到「选中图文组合居中的左侧」
+                        val iconLeftCollapsed = (slotW - outline.width) / 2f
+                        val groupW = iconSelectedVisualPx + iconLabelGapPx + labelPaper.width
+                        val groupLeft = (slotW - groupW) / 2f
+                        val iconCenterExpanded = groupLeft + iconSelectedVisualPx / 2f
+                        val iconLeftExpanded = iconCenterExpanded - outline.width / 2f
+
+                        val iconX = (slotLeft + lerp(iconLeftCollapsed, iconLeftExpanded, e)).roundToInt()
+                        val iconY = ((totalH - outline.height) / 2f).roundToInt()
+                        val iconScale = lerp(1f, selectedIconScale, e)
+                        val iconRot = items[i].rotateDegreesOnSelect * e
+
+                        // 双图标原地平滑 Crossfade（二次曲线确保中点不发虚，端点严格为 0/1）
+                        val outlineAlpha = (1f - e * e).coerceIn(0f, 1f)
+                        val filledAlpha = (1f - (1f - e) * (1f - e)).coerceIn(0f, 1f)
+                        // 墨丸覆盖权重：展开度越过 0.55 后，实心内容由「纸面安全色」淡入为「墨底反色」，
+                        // 墨丸尚在半途时不会出现白字落在纸面上的低对比。
+                        val inkWeight = ((e - 0.55f) / 0.45f).coerceIn(0f, 1f)
+                        val paperWeight = 1f - inkWeight
+
+                        outline.placeWithLayer(iconX, iconY) {
+                            alpha = outlineAlpha
+                            scaleX = iconScale
+                            scaleY = iconScale
+                            if (iconRot != 0f) rotationZ = iconRot
+                        }
+                        filledPaper.placeWithLayer(iconX, iconY) {
+                            alpha = filledAlpha * paperWeight
+                            scaleX = iconScale
+                            scaleY = iconScale
+                            if (iconRot != 0f) rotationZ = iconRot
+                        }
+                        filledInk.placeWithLayer(iconX, iconY) {
+                            alpha = filledAlpha * inkWeight
+                            scaleX = iconScale
+                            scaleY = iconScale
+                            if (iconRot != 0f) rotationZ = iconRot
+                        }
+
+                        // 文本完整测量不裁切：延迟阈值曲线 + 4dp 轻位移渐显；纸色/墨底两套颜色交叉淡化
+                        val lblAlpha = FloatingTabBarMath.labelAlpha(e)
+                        val lblSlideX = (1f - lblAlpha) * labelSlideMaxPx
+                        val labelX = (slotLeft + groupLeft + iconSelectedVisualPx + iconLabelGapPx).roundToInt()
+                        val labelY = ((totalH - labelPaper.height) / 2f).roundToInt()
+
+                        labelPaper.placeWithLayer(labelX, labelY) {
+                            alpha = lblAlpha * paperWeight
+                            translationX = lblSlideX
+                        }
+                        labelInk.placeWithLayer(labelX, labelY) {
+                            alpha = lblAlpha * inkWeight
+                            translationX = lblSlideX
                         }
                     }
                 }
@@ -2112,92 +2360,9 @@ fun LinenFloatingTabBar(
 }
 
 /**
- * 方案 B 单 Tab 内部精密布局：
- * - 未选中态（progress = 0）：`21.dp` 空心图标严格水平垂直居中；
- * - 选中态（progress = 1）：`20.dp` 实心图标 + `6.dp` 间距 + `13.sp SemiBold` 文字整体居中；
- * - 文字以无界宽度独立测量（`maxLines = 1, softWrap = false`），配合展开度 `> 45%` 快速淡入，杜绝折行与生硬裁切。
- */
-@Composable
-private fun ExpandableTabSlotContent(
-    item: LinenTabItem,
-    selected: Boolean,
-    contentColor: Color,
-    reducedMotion: Boolean,
-    expandProgressProvider: () -> Float,
-    iconBounceProvider: () -> Float,
-    iconRotationProvider: () -> Float,
-    modifier: Modifier = Modifier,
-) {
-    Layout(
-        modifier = modifier,
-        content = {
-            Icon(
-                imageVector = if (selected) item.selectedIcon else item.icon,
-                contentDescription = null,
-                tint = contentColor,
-                modifier = Modifier
-                    .size(20.dp)
-                    .graphicsLayer {
-                        val p = expandProgressProvider()
-                        // 收起态 21.dp（1.05x），展开态 20.dp（1.0x），叠加选中微弹
-                        val sizeScale = lerp(1.05f, 1.0f, p) * iconBounceProvider()
-                        scaleX = sizeScale
-                        scaleY = sizeScale
-                        if (item.rotateDegreesOnSelect != 0f) {
-                            rotationZ = iconRotationProvider()
-                        }
-                    },
-            )
-            Text(
-                text = item.label,
-                color = contentColor,
-                fontFamily = LinenUiFont,
-                fontSize = 13.sp,
-                fontWeight = FontWeight.SemiBold,
-                lineHeight = 16.sp,
-                maxLines = 1,
-                softWrap = false,
-                modifier = Modifier.graphicsLayer {
-                    val p = expandProgressProvider()
-                    val a = if (reducedMotion) {
-                        if (selected) 1f else 0f
-                    } else {
-                        JellyPhysics.computeExpandTextAlpha(p)
-                    }
-                    alpha = a
-                    translationX = if (reducedMotion) 0f else (1f - a) * (-4.dp.toPx())
-                },
-            )
-        },
-    ) { measurables, constraints ->
-        val slotW = constraints.maxWidth
-        val slotH = constraints.maxHeight
-        val iconPlaceable = measurables[0].measure(Constraints())
-        // 文字以无上限宽度测量，绝不因槽位收窄触发折行或省略号闪烁
-        val textPlaceable = measurables[1].measure(Constraints())
-        val gapPx = 6.dp.toPx()
-
-        val p = expandProgressProvider()
-        val collapsedIconX = (slotW - iconPlaceable.width) / 2f
-        val expandedGroupW = iconPlaceable.width + gapPx + textPlaceable.width
-        val expandedIconX = (slotW - expandedGroupW) / 2f
-        val iconX = lerp(collapsedIconX, expandedIconX, p)
-        val iconY = (slotH - iconPlaceable.height) / 2
-        val textX = iconX + iconPlaceable.width + gapPx
-        val textY = (slotH - textPlaceable.height) / 2
-
-        layout(slotW, slotH) {
-            iconPlaceable.placeRelative(iconX.roundToInt(), iconY)
-            if (p > 0.35f || (reducedMotion && selected)) {
-                textPlaceable.placeRelative(textX.roundToInt(), textY)
-            }
-        }
-    }
-}
-
-/**
- * 顶栏统一圆形图标按钮（360° 10dp 自由磁吸 + 14% 严格面积守恒果冻形变 + 0.8dp 顶部受光高光描边）：
- * 背景层与前景矢量图标完全解耦，拖拽形变时图标保持锐利无畸变。
+ * 顶栏无投影正圆形图标按钮：
+ * - `38dp` 正圆（`CircleShape`）+ `bgSubtle` 底 + `0.75dp borderControl` 超细描边，完全零阴影；
+ * - 搭配 `0.985f` 清脆微缩与 `bgPressed` 按压反馈。
  */
 @Composable
 fun LinenTopBarIconButton(
@@ -2208,48 +2373,23 @@ fun LinenTopBarIconButton(
     isAccent: Boolean = false,
 ) {
     val colors = LocalLinenColors.current
-    val bgBrush = if (isAccent) {
-        Brush.verticalGradient(listOf(colors.tonalAccentTop, colors.tonalAccentBottom))
-    } else {
-        Brush.verticalGradient(listOf(colors.floatingSurfaceTop, colors.floatingSurfaceBottom))
-    }
-    val rimBrush = if (isAccent) {
-        Brush.verticalGradient(
-            listOf(
-                colors.tonalAccentBorder,
-                colors.tonalAccentBorder.copy(alpha = colors.tonalAccentBorder.alpha * 0.55f),
-            ),
-        )
-    } else {
-        Brush.verticalGradient(listOf(colors.floatingRimTop, colors.floatingRimBottom))
-    }
+    val shape = CircleShape
+    val bgColor = if (isAccent) colors.cobaltSoft else colors.well
+    val borderColor = if (isAccent) colors.cobaltRest else colors.borderControl
     val fg = if (isAccent) colors.cobalt else colors.ink
 
     val surfaceModifier = Modifier
-        .dropShadow(
-            shape = CircleShape,
-            shadow = Shadow(
-                radius = 12.dp,
-                color = if (isAccent) colors.primaryGlowColor else colors.floatingShadowColor,
-                offset = DpOffset(0.dp, 3.dp),
-                alpha = if (isAccent) {
-                    if (colors.isDark) 0.18f else 0.12f
-                } else {
-                    colors.floatingShadowAlpha * 0.72f
-                },
-            ),
-        )
-        .clip(CircleShape)
-        .background(bgBrush)
-        .border(0.8.dp, rimBrush, CircleShape)
+        .clip(shape)
+        .background(bgColor)
+        .border(LinenCobaltStroke.control, borderColor, shape)
 
     JellyInteractive(
         spec = JellyTouchSpec.Circular,
-        shape = CircleShape,
-        luminousOverlayColor = colors.surfaceLuminousOverlay,
-        luminousRimColor = colors.surfaceLuminousRim,
+        shape = shape,
+        luminousOverlayColor = if (isAccent) colors.cobalt.copy(alpha = 0.08f) else colors.bgPressed.copy(alpha = 0.7f),
+        luminousRimColor = if (isAccent) colors.cobaltRest else colors.borderControl,
         onClick = onClick,
-        modifier = modifier.size(36.dp),
+        modifier = modifier.size(38.dp),
         surfaceModifier = surfaceModifier,
         hapticOnPress = true,
         hapticOnClick = true,
@@ -2258,7 +2398,7 @@ fun LinenTopBarIconButton(
             imageVector = icon,
             contentDescription = contentDescription,
             tint = fg,
-            modifier = Modifier.size(20.dp),
+            modifier = Modifier.size(18.dp),
         )
     }
 }
@@ -2269,7 +2409,7 @@ fun LinenBackButton(
     modifier: Modifier = Modifier,
 ) {
     LinenTopBarIconButton(
-        icon = Icons.AutoMirrored.Rounded.ArrowBack,
+        icon = CadenceLineIcons.ArrowBack,
         contentDescription = "返回",
         onClick = onClick,
         modifier = modifier,

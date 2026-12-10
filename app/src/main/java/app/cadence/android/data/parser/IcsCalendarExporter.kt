@@ -5,6 +5,7 @@ import app.cadence.android.data.local.db.entity.ScheduleSwapEntity
 import app.cadence.android.data.local.db.entity.ScheduleTableEntity
 import app.cadence.android.data.local.db.entity.TimeSlotEntity
 import app.cadence.android.domain.usecase.GetDayCoursesUseCase
+import app.cadence.android.domain.util.CourseNoteFormatter
 import app.cadence.android.domain.util.TimeSlotHelper
 import java.time.LocalDate
 import java.time.LocalDateTime
@@ -96,7 +97,8 @@ class IcsCalendarExporter @Inject constructor(
                     if (dayResult.replacedFromDate != null) {
                         add("调休：按 ${dayResult.replacedFromDate} 课表上课")
                     }
-                    if (item.course.note.isNotBlank()) add("备注：${item.course.note}")
+                    val cleanedNote = CourseNoteFormatter.cleanNote(item.course.note)
+                    if (cleanedNote.isNotBlank()) add("备注：$cleanedNote")
                 }
 
                 appendLine("BEGIN:VEVENT")

@@ -369,10 +369,9 @@ object ScheduleTextParser {
                 }
             }
 
-            val finalNote = listOfNotNull(
-                natureTag.takeIf { it.isNotEmpty() && it != "理论" },
-                extraNote.takeIf { it.isNotEmpty() },
-            ).joinToString(" · ")
+            // 课程性质（○ 实验 / ● 实践 / ◇ 上机 ...）只保留在 natureTag 供导入复核展示，
+            // 绝不能再写入 note；否则所有课程都会显示「实验」。备注只收「选课备注」原文。
+            val finalNote = extraNote
 
             val warnings = buildList {
                 if (courseName.isBlank()) add("缺少课程名")

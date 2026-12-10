@@ -64,7 +64,7 @@ data class ScheduleAppearance(
     @ColumnInfo(name = "node_height_dp")
     val nodeHeightDp: Int = 56,
     @ColumnInfo(name = "card_corner_radius_dp")
-    val cardCornerRadiusDp: Int = 10,
+    val cardCornerRadiusDp: Int = 9,
     @ColumnInfo(name = "card_alpha")
     val cardAlpha: Float = 0.94f,
     @ColumnInfo(name = "font_size_sp")

@@ -65,43 +65,43 @@ data class JellyTouchSpec(
     val scrollSafe: Boolean = true,
 ) {
     companion object {
-        /** 圆形/小型图标按钮（如顶栏返回键）：6dp 高阻尼磁吸 + 4.5% 克制面积守恒微形变 */
+        /** 顶栏紧凑按钮：极轻克制按压微缩 0.985f */
         val Circular = JellyTouchSpec(
-            maxOffset = 6.dp,
-            dampingFactor = 140.dp,
-            maxStretch = 0.045f,
+            maxOffset = 2.dp,
+            dampingFactor = 160.dp,
+            maxStretch = 0.015f,
             areaMode = JellyAreaMode.CIRCULAR,
-            pressSwellScale = 1.02f,
+            pressSwellScale = 0.985f,
             scrollSafe = false,
         )
 
-        /** 顶栏轻主色胶囊（如 `+ 新建`、`+ 添加`）：3dp 高阻尼磁吸 + 2.5% 微形变 */
+        /** 顶栏小操作键 / 悬浮反色键：0.985f 利落实体按压反馈 */
         val TopBarCapsule = JellyTouchSpec(
-            maxOffset = 3.dp,
-            dampingFactor = 115.dp,
-            maxStretch = 0.025f,
+            maxOffset = 1.5.dp,
+            dampingFactor = 140.dp,
+            maxStretch = 0.01f,
             areaMode = JellyAreaMode.TEXT_CAPSULE,
-            pressSwellScale = 1.015f,
+            pressSwellScale = 0.985f,
             scrollSafe = false,
         )
 
-        /** 宽矩形主/次按钮（如 `选择 PDF 文件`、`添加第一条调休`）：2.5dp 高阻尼微移 + 2% 极轻形变 + 滚动安全 */
+        /** 宽矩形主/次/危险按钮：0.985f 轻量微缩 + 滚动安全 */
         val WideButton = JellyTouchSpec(
-            maxOffset = 2.5.dp,
-            dampingFactor = 120.dp,
-            maxStretch = 0.02f,
+            maxOffset = 1.5.dp,
+            dampingFactor = 140.dp,
+            maxStretch = 0.008f,
             areaMode = JellyAreaMode.TEXT_CAPSULE,
-            pressSwellScale = 1.012f,
+            pressSwellScale = 0.985f,
             scrollSafe = true,
         )
 
-        /** 卡片内二级操作按钮（如 `复制 / 编辑 / 删除`）：3dp 高阻尼微移 + 2.5% 微形变 + 滚动安全 */
+        /** 卡片内操作按钮（复制 / 编辑 / 删除 / 样式 / 添加）：0.985f 微缩 + 滚动安全 */
         val CardAction = JellyTouchSpec(
-            maxOffset = 3.dp,
-            dampingFactor = 105.dp,
-            maxStretch = 0.025f,
+            maxOffset = 1.5.dp,
+            dampingFactor = 135.dp,
+            maxStretch = 0.01f,
             areaMode = JellyAreaMode.TEXT_CAPSULE,
-            pressSwellScale = 1.015f,
+            pressSwellScale = 0.985f,
             scrollSafe = true,
         )
     }
@@ -301,13 +301,19 @@ fun Modifier.jellySurfaceTransform(
 ): Modifier = composed {
     val reducedMotion = rememberReducedMotion()
     val density = LocalDensity.current
-    val maxOffsetPx = with(density) { spec.maxOffset.toPx() }
-    val rimStrokePx = with(density) { 1.dp.toPx() }
+    val maxOffsetPx = remember(density, spec.maxOffset) { with(density) { spec.maxOffset.toPx() } }
+    val rimStroke = remember(density) { Stroke(width = with(density) { 0.75.dp.toPx() }) }
 
     this.drawWithContent {
         val dx = if (reducedMotion) 0f else state.offsetX.value
         val dy = if (reducedMotion) 0f else state.offsetY.value
         val press = state.pressProgress.value.coerceIn(0f, 1.4f)
+
+        // 静息态快路径：99% 空闲帧零 JellyStretchTransform 分配、零矩阵压栈
+        if (dx == 0f && dy == 0f && press <= 0.004f) {
+            this@drawWithContent.drawContent()
+            return@drawWithContent
+        }
 
         val stretch = if (reducedMotion) {
             JellyStretchTransform(0f, 0f, 0f, 1f, 1f, 0f)
@@ -351,7 +357,7 @@ fun Modifier.jellySurfaceTransform(
                     drawOutline(
                         outline = outline,
                         color = luminousRimColor.copy(alpha = luminousRimColor.alpha * highlightFactor),
-                        style = Stroke(width = rimStrokePx),
+                        style = rimStroke,
                     )
                 }
             }

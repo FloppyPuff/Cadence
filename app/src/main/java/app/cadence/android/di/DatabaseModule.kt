@@ -31,7 +31,10 @@ object DatabaseModule {
             ScheduleDatabase::class.java,
             ScheduleDatabase.DATABASE_NAME,
         )
-            .addMigrations(ScheduleDatabase.MIGRATION_1_2)
+            .addMigrations(
+                ScheduleDatabase.MIGRATION_1_2,
+                ScheduleDatabase.MIGRATION_2_3,
+            )
             .build()
     }
 

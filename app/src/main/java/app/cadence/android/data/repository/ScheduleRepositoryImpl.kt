@@ -21,8 +21,11 @@ import app.cadence.android.data.local.prefs.UserPreferencesDataStore
 import app.cadence.android.data.parser.BackupRestoreMode
 import app.cadence.android.data.parser.ParsedCourseItem
 import app.cadence.android.data.parser.ScheduleBackupPayload
+import app.cadence.android.domain.util.TimeSlotHelper
+import app.cadence.android.ui.theme.LinenColorScheme
 import app.cadence.android.ui.theme.LinenCoursePalette
 import app.cadence.android.ui.motion.MotionSpeedPreset
+import app.cadence.android.ui.schedule.TodayLayoutStyle
 import app.cadence.android.ui.theme.LinenThemeMode
 import app.cadence.android.widget.WidgetUpdateScheduler
 import dagger.hilt.android.qualifiers.ApplicationContext
@@ -51,6 +54,7 @@ class ScheduleRepositoryImpl @Inject constructor(
 
     override suspend fun ensureInitialized(): Long {
         val fallbackScheduleId = seeder.seedIfEmpty()
+        reconcileScheduleAndTemplateNodes()
         val savedActiveId = prefsDataStore.preferencesFlow.first().activeScheduleId
         val validActiveId = savedActiveId?.takeIf { scheduleDao.getById(it) != null }
             ?: fallbackScheduleId
@@ -58,6 +62,58 @@ class ScheduleRepositoryImpl @Inject constructor(
             prefsDataStore.setActiveScheduleId(validActiveId)
         }
         return validActiveId
+    }
+
+    /**
+     * 启动自愈与一致性对账：确保课表 `maxNodesPerDay` 与所绑定作息模板的节数严格一致，
+     * 杜绝出现「课表 13 节但作息仅 12 节」导致的周课表底部无时间空行。
+     * - 若超出作息模板的节次并无真实排课：自动将 `maxNodesPerDay` 收敛至模板节数；
+     * - 若超出部分确实存在真实排课：自动按 `TimeSlotHelper.suggestNextSlot` 补齐缺失的作息时段。
+     */
+    private suspend fun reconcileScheduleAndTemplateNodes() {
+        database.withTransaction {
+            val allSchedules = scheduleDao.getAll()
+            val now = System.currentTimeMillis()
+            for (schedule in allSchedules) {
+                val tpl = templateDao.getByIdWithSlots(schedule.timeTableTemplateId) ?: continue
+                val slotCount = tpl.slots.size
+                if (slotCount <= 0 || schedule.maxNodesPerDay <= slotCount) continue
+                val maxCourseEndNode = courseDao.getCoursesWithNodes(schedule.id)
+                    .flatMap { it.nodes }
+                    .maxOfOrNull { it.startNode + it.step.coerceAtLeast(1) - 1 }
+                    ?: 0
+                if (maxCourseEndNode <= slotCount) {
+                    scheduleDao.update(
+                        schedule.copy(
+                            maxNodesPerDay = slotCount.coerceIn(1, 16),
+                            updatedAt = now,
+                        ),
+                    )
+                } else {
+                    val required = maxOf(schedule.maxNodesPerDay, maxCourseEndNode).coerceIn(1, 16)
+                    extendTemplateSlotsIfNeeded(tpl.template.id, required)
+                    if (schedule.maxNodesPerDay != required) {
+                        scheduleDao.update(
+                            schedule.copy(
+                                maxNodesPerDay = required,
+                                updatedAt = now,
+                            ),
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    private suspend fun extendTemplateSlotsIfNeeded(templateId: Long, targetCount: Int) {
+        val clampedTarget = targetCount.coerceIn(1, 16)
+        val tpl = templateDao.getByIdWithSlots(templateId) ?: return
+        val sorted = tpl.sortedSlots.toMutableList()
+        if (sorted.size >= clampedTarget) return
+        while (sorted.size < clampedTarget) {
+            sorted.add(TimeSlotHelper.suggestNextSlot(sorted, templateId))
+        }
+        templateDao.replaceTemplateSlots(templateId, sorted)
     }
 
     override fun observeAllSchedules(): Flow<List<ScheduleTableEntity>> = scheduleDao.observeAll()
@@ -93,14 +149,32 @@ class ScheduleRepositoryImpl @Inject constructor(
     }
 
     override suspend fun createSchedule(schedule: ScheduleTableEntity): Long {
-        return scheduleDao.insert(schedule.copy(updatedAt = System.currentTimeMillis())).also {
+        return database.withTransaction {
+            extendTemplateSlotsIfNeeded(schedule.timeTableTemplateId, schedule.maxNodesPerDay)
+            scheduleDao.insert(schedule.copy(updatedAt = System.currentTimeMillis()))
+        }.also {
             notifySystemIntegrations()
         }
     }
 
     override suspend fun updateSchedule(schedule: ScheduleTableEntity) {
-        scheduleDao.update(schedule.copy(updatedAt = System.currentTimeMillis()))
-        notifySystemIntegrations()
+        val existing = scheduleDao.getById(schedule.id)
+        val updated = schedule.copy(updatedAt = System.currentTimeMillis())
+        database.withTransaction {
+            if (existing == null ||
+                existing.maxNodesPerDay != updated.maxNodesPerDay ||
+                existing.timeTableTemplateId != updated.timeTableTemplateId
+            ) {
+                extendTemplateSlotsIfNeeded(updated.timeTableTemplateId, updated.maxNodesPerDay)
+            }
+            scheduleDao.update(updated)
+        }
+        // 纯外观字段（背景图/模糊/圆角/透明度/节高/字号等）不影响桌面小组件与系统提醒，跳过全量同步风暴
+        val affectsSystemIntegrations = existing == null ||
+            existing.copy(appearance = updated.appearance, updatedAt = updated.updatedAt) != updated
+        if (affectsSystemIntegrations) {
+            notifySystemIntegrations()
+        }
     }
 
     override suspend fun deleteSchedule(schedule: ScheduleTableEntity) {
@@ -146,13 +220,30 @@ class ScheduleRepositoryImpl @Inject constructor(
         slots: List<TimeSlotEntity>,
     ): Long {
         val now = System.currentTimeMillis()
-        val templateId = if (template.id == 0L) {
-            templateDao.insertTemplate(template.copy(updatedAt = now))
-        } else {
-            templateDao.updateTemplate(template.copy(updatedAt = now))
-            template.id
+        val templateId = database.withTransaction {
+            val id = if (template.id == 0L) {
+                templateDao.insertTemplate(template.copy(updatedAt = now))
+            } else {
+                templateDao.updateTemplate(template.copy(updatedAt = now))
+                template.id
+            }
+            templateDao.replaceTemplateSlots(id, slots)
+            // 同步更新所有绑定此作息模板的课表每日节数，确保无多余空行且不裁切已有排课
+            if (slots.isNotEmpty()) {
+                val boundSchedules = scheduleDao.getAll().filter { it.timeTableTemplateId == id }
+                for (sched in boundSchedules) {
+                    val maxCourseEndNode = courseDao.getCoursesWithNodes(sched.id)
+                        .flatMap { it.nodes }
+                        .maxOfOrNull { it.startNode + it.step.coerceAtLeast(1) - 1 }
+                        ?: 0
+                    val syncedNodes = maxOf(slots.size, maxCourseEndNode).coerceIn(1, 16)
+                    if (sched.maxNodesPerDay != syncedNodes) {
+                        scheduleDao.update(sched.copy(maxNodesPerDay = syncedNodes, updatedAt = now))
+                    }
+                }
+            }
+            id
         }
-        templateDao.replaceTemplateSlots(templateId, slots)
         notifySystemIntegrations()
         return templateId
     }
@@ -195,33 +286,40 @@ class ScheduleRepositoryImpl @Inject constructor(
         mergeSameName: Boolean,
     ): Long {
         val validItems = items.filter { it.name.isNotBlank() && it.weeks.isNotEmpty() }
-        val maxNodeNeeded = validItems.maxOfOrNull { it.endNode }?.coerceIn(12, 16) ?: 12
+        val maxNodeNeeded = validItems.maxOfOrNull { it.endNode }?.coerceIn(1, 16) ?: 12
         val maxWeekNeeded = validItems.flatMap { it.weeks }.maxOrNull()?.coerceIn(16, 30) ?: 20
 
         val resolvedScheduleId = database.withTransaction {
             val scheduleId = if (targetScheduleId != null) {
                 val existing = scheduleDao.getById(targetScheduleId)
-                if (existing != null && (existing.maxNodesPerDay < maxNodeNeeded || existing.totalWeeks < maxWeekNeeded)) {
-                    scheduleDao.update(
-                        existing.copy(
-                            maxNodesPerDay = maxOf(existing.maxNodesPerDay, maxNodeNeeded),
-                            totalWeeks = maxOf(existing.totalWeeks, maxWeekNeeded),
-                            updatedAt = System.currentTimeMillis(),
-                        ),
-                    )
+                if (existing != null) {
+                    val targetNodes = maxOf(existing.maxNodesPerDay, maxNodeNeeded)
+                    extendTemplateSlotsIfNeeded(existing.timeTableTemplateId, targetNodes)
+                    if (existing.maxNodesPerDay < targetNodes || existing.totalWeeks < maxWeekNeeded) {
+                        scheduleDao.update(
+                            existing.copy(
+                                maxNodesPerDay = targetNodes,
+                                totalWeeks = maxOf(existing.totalWeeks, maxWeekNeeded),
+                                updatedAt = System.currentTimeMillis(),
+                            ),
+                        )
+                    }
                 }
                 targetScheduleId
             } else {
                 val templateId = templateDao.getFirstTemplate()?.id ?: seeder.seedIfEmpty().let {
                     templateDao.getFirstTemplate()?.id ?: 1L
                 }
+                val tplSlotCount = templateDao.getByIdWithSlots(templateId)?.slots?.size ?: 12
+                val targetNodes = maxOf(tplSlotCount, maxNodeNeeded).coerceIn(1, 16)
+                extendTemplateSlotsIfNeeded(templateId, targetNodes)
                 val termMonday = LocalDate.now().with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY))
                 scheduleDao.insert(
                     ScheduleTableEntity(
                         name = newScheduleName?.trim()?.takeIf { it.isNotEmpty() } ?: "PDF 导入课表",
                         startDate = termMonday.toString(),
                         totalWeeks = maxOf(20, maxWeekNeeded),
-                        maxNodesPerDay = maxNodeNeeded,
+                        maxNodesPerDay = targetNodes,
                         timeTableTemplateId = templateId,
                     ),
                 )
@@ -380,6 +478,10 @@ class ScheduleRepositoryImpl @Inject constructor(
         prefsDataStore.setThemeMode(mode)
     }
 
+    override suspend fun setColorScheme(scheme: LinenColorScheme) {
+        prefsDataStore.setColorScheme(scheme)
+    }
+
     override suspend fun setUseDynamicColor(enabled: Boolean) {
         prefsDataStore.setUseDynamicColor(enabled)
     }
@@ -390,6 +492,10 @@ class ScheduleRepositoryImpl @Inject constructor(
 
     override suspend fun setMotionSpeed(preset: MotionSpeedPreset) {
         prefsDataStore.setMotionSpeed(preset)
+    }
+
+    override suspend fun setTodayLayoutStyle(style: TodayLayoutStyle) {
+        prefsDataStore.setTodayLayoutStyle(style)
     }
 
     override suspend fun setNotificationGuideCompleted(completed: Boolean) {

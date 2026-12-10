@@ -17,6 +17,8 @@ import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.unit.dp
 import app.cadence.android.ui.theme.LinenCobaltColors
+import app.cadence.android.ui.theme.LinenCobaltRadius
+import app.cadence.android.ui.theme.LinenCobaltStroke
 import app.cadence.android.ui.theme.LocalLinenColors
 
 enum class WidgetPreviewKind {
@@ -39,16 +41,16 @@ fun WidgetMiniSkeletonPreview(
     modifier: Modifier = Modifier,
 ) {
     val colors = LocalLinenColors.current
-    val bayShape = RoundedCornerShape(12.dp)
+    val bayShape = LinenCobaltRadius.ControlShape
 
     Box(
         modifier = modifier
-            .size(width = 88.dp, height = 74.dp)
+            .size(width = 94.dp, height = 82.dp)
             .background(colors.well, bayShape)
-            .border(0.6.dp, colors.hairline.copy(alpha = 0.7f), bayShape),
+            .border(LinenCobaltStroke.hairline, colors.hairline, bayShape),
         contentAlignment = Alignment.Center,
     ) {
-        Canvas(modifier = Modifier.size(width = 76.dp, height = 62.dp)) {
+        Canvas(modifier = Modifier.size(width = 82.dp, height = 70.dp)) {
             when (kind) {
                 WidgetPreviewKind.FOCUS_2X2 -> drawFocus2x2(colors)
                 WidgetPreviewKind.TODAY_LIST_4X2 -> drawTodayList4x2(colors)
@@ -75,68 +77,111 @@ private fun DrawScope.drawMiniWidgetFrame(
         cornerRadius = cr,
     )
     drawRoundRect(
-        color = colors.hairline.copy(alpha = if (colors.isDark) 0.85f else 0.9f),
+        color = colors.hairline,
         topLeft = Offset(left, top),
         size = Size(width, height),
         cornerRadius = cr,
-        style = Stroke(width = 0.75.dp.toPx()),
+        style = Stroke(width = LinenCobaltStroke.hairline.toPx()),
     )
 }
 
-/** 2×2 下一节聚焦卡：正方形微框 + 状态点 + 课名骨架 + 底部进度条 */
+/** 2×2 静态 Hero：日期/状态微页头 + 大字号教室骨架 + 底部静态剩余课光谱 */
 private fun DrawScope.drawFocus2x2(colors: LinenCobaltColors) {
     val boxSize = size.height * 0.92f
     val left = (size.width - boxSize) / 2f
     val top = (size.height - boxSize) / 2f
-    val pad = 7.dp.toPx()
+    val pad = 6.dp.toPx()
     val accent = if (colors.isDark) colors.cobalt else colors.cobaltFill
-    val titleBar = colors.ink.copy(alpha = if (colors.isDark) 0.78f else 0.70f)
-    val subBar = colors.tertiary.copy(alpha = 0.55f)
+    val teal = if (colors.isDark) Color(0xFF2DD4BF) else Color(0xFF0EA5A4)
+    val inkBar = colors.ink.copy(alpha = if (colors.isDark) 0.82f else 0.74f)
+    val subBar = colors.tertiary.copy(alpha = 0.52f)
 
     drawMiniWidgetFrame(colors, left, top, boxSize, boxSize, radius = 10.dp.toPx())
 
-    // 顶部状态圆点 + 倒计时胶囊
-    drawCircle(
-        color = colors.success,
-        radius = 2.3.dp.toPx(),
-        center = Offset(left + pad + 2.3.dp.toPx(), top + pad + 2.5.dp.toPx()),
+    // 顶部：墨色日期胶囊 + 中性状态胶囊（无翻页器）
+    drawRoundRect(
+        color = colors.ink,
+        topLeft = Offset(left + pad, top + pad),
+        size = Size(18.dp.toPx(), 6.dp.toPx()),
+        cornerRadius = CornerRadius(3.dp.toPx(), 3.dp.toPx()),
     )
     drawRoundRect(
-        color = colors.cobaltSoft,
-        topLeft = Offset(left + boxSize - pad - 18.dp.toPx(), top + pad),
-        size = Size(18.dp.toPx(), 5.dp.toPx()),
-        cornerRadius = CornerRadius(2.5.dp.toPx(), 2.5.dp.toPx()),
+        color = colors.well,
+        topLeft = Offset(left + boxSize - pad - 16.dp.toPx(), top + pad),
+        size = Size(16.dp.toPx(), 6.dp.toPx()),
+        cornerRadius = CornerRadius(3.dp.toPx(), 3.dp.toPx()),
     )
 
-    // 课程名 + 教室骨架
+    // Hero 底板：Hero 时间眉标 + 大号教室骨架 + 课名/教师
+    val heroTop = top + pad + 9.dp.toPx()
+    val heroBottom = top + boxSize - pad - 11.dp.toPx()
+    val heroLeft = left + pad
+    val heroW = boxSize - pad * 2f
     drawRoundRect(
-        color = titleBar,
-        topLeft = Offset(left + pad, top + pad + 11.dp.toPx()),
-        size = Size(boxSize - pad * 2f - 4.dp.toPx(), 4.5.dp.toPx()),
-        cornerRadius = CornerRadius(2.2.dp.toPx(), 2.2.dp.toPx()),
+        color = colors.well.copy(alpha = if (colors.isDark) 0.55f else 0.5f),
+        topLeft = Offset(heroLeft, heroTop),
+        size = Size(heroW, heroBottom - heroTop),
+        cornerRadius = CornerRadius(5.dp.toPx(), 5.dp.toPx()),
     )
     drawRoundRect(
         color = subBar,
-        topLeft = Offset(left + pad, top + pad + 19.dp.toPx()),
-        size = Size((boxSize - pad * 2f) * 0.62f, 3.2.dp.toPx()),
-        cornerRadius = CornerRadius(1.6.dp.toPx(), 1.6.dp.toPx()),
+        topLeft = Offset(heroLeft + 4.dp.toPx(), heroTop + 4.dp.toPx()),
+        size = Size(11.dp.toPx(), 2.4.dp.toPx()),
+        cornerRadius = CornerRadius(1.2.dp.toPx(), 1.2.dp.toPx()),
+    )
+    drawRoundRect(
+        color = subBar,
+        topLeft = Offset(heroLeft + heroW - 14.dp.toPx(), heroTop + 4.dp.toPx()),
+        size = Size(10.dp.toPx(), 2.4.dp.toPx()),
+        cornerRadius = CornerRadius(1.2.dp.toPx(), 1.2.dp.toPx()),
+    )
+    drawRoundRect(
+        color = inkBar,
+        topLeft = Offset(heroLeft + 4.dp.toPx(), heroTop + 12.dp.toPx()),
+        size = Size(heroW * 0.42f, 5.dp.toPx()),
+        cornerRadius = CornerRadius(2.dp.toPx(), 2.dp.toPx()),
+    )
+    drawRoundRect(
+        color = inkBar.copy(alpha = inkBar.alpha * 0.7f),
+        topLeft = Offset(heroLeft + 4.dp.toPx(), heroTop + 21.dp.toPx()),
+        size = Size(heroW * 0.58f, 3.dp.toPx()),
+        cornerRadius = CornerRadius(1.5.dp.toPx(), 1.5.dp.toPx()),
     )
 
-    // 底部进度条
-    val barY = top + boxSize - pad - 5.dp.toPx()
-    val barW = boxSize - pad * 2f
-    val barH = 4.5.dp.toPx()
+    // 底部静态光谱：轨道 + 理论/实验/理论色块 + 右侧「光谱」微标签
+    val barY = top + boxSize - pad - 4.dp.toPx()
+    val barW = heroW - 11.dp.toPx()
+    val barH = 4.dp.toPx()
     drawRoundRect(
         color = colors.well,
-        topLeft = Offset(left + pad, barY),
+        topLeft = Offset(heroLeft, barY),
         size = Size(barW, barH),
         cornerRadius = CornerRadius(barH / 2f, barH / 2f),
     )
+    val segW = barW * 0.2f
     drawRoundRect(
         color = accent,
-        topLeft = Offset(left + pad, barY),
-        size = Size(barW * 0.64f, barH),
+        topLeft = Offset(heroLeft, barY),
+        size = Size(segW, barH),
         cornerRadius = CornerRadius(barH / 2f, barH / 2f),
+    )
+    drawRoundRect(
+        color = teal,
+        topLeft = Offset(heroLeft + segW + 2.dp.toPx(), barY),
+        size = Size(segW * 0.8f, barH),
+        cornerRadius = CornerRadius(barH / 2f, barH / 2f),
+    )
+    drawRoundRect(
+        color = accent.copy(alpha = 0.42f),
+        topLeft = Offset(heroLeft + segW * 2.1f, barY),
+        size = Size(segW * 1.2f, barH),
+        cornerRadius = CornerRadius(barH / 2f, barH / 2f),
+    )
+    drawRoundRect(
+        color = subBar,
+        topLeft = Offset(heroLeft + barW + 3.dp.toPx(), barY),
+        size = Size(6.dp.toPx(), 2.4.dp.toPx()),
+        cornerRadius = CornerRadius(1.2.dp.toPx(), 1.2.dp.toPx()),
     )
 }
 

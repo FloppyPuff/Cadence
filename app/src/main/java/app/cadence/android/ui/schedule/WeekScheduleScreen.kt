@@ -41,7 +41,6 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.ArrowDownward
 import androidx.compose.material.icons.rounded.ArrowUpward
-import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -60,16 +59,13 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.draw.dropShadow
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.lerp
-import androidx.compose.ui.graphics.shadow.Shadow
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.Layout
@@ -86,8 +82,11 @@ import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Density
-import androidx.compose.ui.unit.DpOffset
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
@@ -109,6 +108,7 @@ import app.cadence.android.ui.components.CadenceLineIcons
 import app.cadence.android.ui.components.CourseGridCard
 import app.cadence.android.ui.components.JellyInteractive
 import app.cadence.android.ui.components.JellyTouchSpec
+import app.cadence.android.ui.components.LinenBottomDockScrim
 import app.cadence.android.ui.components.LinenTopBarIconButton
 import app.cadence.android.ui.components.linenEdgeArrivalHaptics
 import app.cadence.android.ui.components.linenPressScale
@@ -121,7 +121,9 @@ import app.cadence.android.ui.motion.LocalMotionTabIndex
 import app.cadence.android.ui.motion.SharedMotionKeys
 import app.cadence.android.ui.motion.motionAnchor
 import app.cadence.android.ui.theme.DisplayFontFamily
+import app.cadence.android.ui.theme.LinenCobaltRadius
 import app.cadence.android.ui.theme.LinenCobaltSpacing
+import app.cadence.android.ui.theme.LinenCobaltStroke
 import app.cadence.android.ui.theme.LinenCobaltTypography
 import app.cadence.android.ui.theme.LinenCoursePalette
 import app.cadence.android.ui.theme.LinenMotion
@@ -276,23 +278,47 @@ fun WeekScheduleScreen(
             .collect { haptics.tick() }
     }
 
-    // 每 60 秒刷新当前时钟，驱动今日列当前时间进度线自动移动
+    // 仅在前台 RESUMED 态每 60 秒刷新当前时钟与日期，后台零唤醒；
+    // 通过 lambda 推迟到 drawBehind 读取，每分钟整点更新绝不重组周课表 60+ 张卡片
+    val lifecycleOwner = LocalLifecycleOwner.current
     var nowTime by remember { mutableStateOf(LocalTime.now()) }
-    LaunchedEffect(Unit) {
-        while (true) {
-            delay(60_000L)
-            nowTime = LocalTime.now()
+    var today by remember { mutableStateOf(LocalDate.now()) }
+    LaunchedEffect(lifecycleOwner) {
+        lifecycleOwner.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+            while (true) {
+                nowTime = LocalTime.now()
+                val currentDate = LocalDate.now()
+                if (currentDate != today) today = currentDate
+                delay(60_000L)
+            }
         }
+    }
+
+    // 内层周 Pager 首帧仅构当前周，首帧完成后再开启相邻 1 周预加载（冷启首帧减 66% 建树）
+    var innerPreloadPages by remember { mutableIntStateOf(0) }
+    LaunchedEffect(Unit) {
+        withFrameNanos { }
+        innerPreloadPages = 1
     }
 
     var showWeekPicker by remember { mutableStateOf(false) }
 
     val hasCustomBg = !schedule.appearance.backgroundUri.isNullOrBlank()
     val chromeBgColor = if (hasCustomBg) colors.paper.copy(alpha = 0.88f) else colors.paper
-    val topHairline = colors.hairline.copy(alpha = 0.72f)
-    val today = remember { LocalDate.now() }
+    val topHairline = colors.hairline
     val slotMap = remember(timeSlots) { timeSlots.associateBy { it.nodeIndex } }
-    val maxNodes = schedule.maxNodesPerDay.coerceAtLeast(1)
+    val maxCourseNode = remember(courses) {
+        courses.flatMap { it.nodes }.maxOfOrNull { it.startNode + it.step.coerceAtLeast(1) - 1 } ?: 0
+    }
+    // 兜底防空行：若课表标称节数超过作息模板且超出部分并无真实排课，按作息模板节数收敛，杜绝底部无时间空行
+    val maxNodes = remember(schedule.maxNodesPerDay, timeSlots.size, maxCourseNode) {
+        val raw = schedule.maxNodesPerDay.coerceAtLeast(1)
+        if (timeSlots.isNotEmpty()) {
+            minOf(raw, maxOf(timeSlots.size, maxCourseNode).coerceAtLeast(1))
+        } else {
+            raw
+        }
+    }
     val showTimeAxisTimes = schedule.appearance.showTimeAxisTimes
     val cardCornerDp = schedule.appearance.cardCornerRadiusDp.coerceIn(4, 16).dp
     val sharedCardShape = remember(cardCornerDp) { RoundedCornerShape(cardCornerDp) }
@@ -321,15 +347,32 @@ fun WeekScheduleScreen(
             },
         )
     }
-    val currentTimeLineRow = remember(nowTime, timeSlots, maxNodes) {
-        CourseCardFormatter.computeCurrentTimeLineRow(
-            now = nowTime,
-            timeSlots = timeSlots,
-            maxNodes = maxNodes,
-        )
+    val currentTimeLineRowState = remember(timeSlots, maxNodes) {
+        derivedStateOf {
+            CourseCardFormatter.computeCurrentTimeLineRow(
+                now = nowTime,
+                timeSlots = timeSlots,
+                maxNodes = maxNodes,
+            )
+        }
     }
-    // 按周缓存已构建的网格数据（引用相等 key，课表/外观变更时必定刷新且来回翻周零重复计算）
-    val weekGridCache = remember(schedule, courses, swaps, today, buildWeekGrid) {
+    val currentTimeLineRowProvider: () -> Float? = remember(currentTimeLineRowState) {
+        { currentTimeLineRowState.value }
+    }
+    // 按周缓存已构建的网格数据（引用相等封装壳，仅在日历结构相关字段变更时重建，外观滑块微调不丢缓存）
+    val weekGridCache = remember(
+        schedule.id,
+        schedule.startDate,
+        schedule.totalWeeks,
+        schedule.firstDayOfWeek,
+        schedule.effectiveShowSaturday,
+        schedule.effectiveShowSunday,
+        schedule.showNonCurrentWeekCourses,
+        courses,
+        swaps,
+        today,
+        buildWeekGrid,
+    ) {
         WeekGridCache(
             schedule = schedule,
             courses = courses,
@@ -392,10 +435,10 @@ fun WeekScheduleScreen(
                 onSwitchScheduleHint = onSwitchScheduleHint,
             )
 
-            // 周视图水平翻页器：预加载相邻 1 周（beyondViewportPageCount = 1），滑动首帧 0ms 构树延迟
+            // 周视图水平翻页器：首帧后预加载相邻 1 周（beyondViewportPageCount = 1），兼顾冷启首帧与翻周 0ms 构树延迟
             HorizontalPager(
                 state = pagerState,
-                beyondViewportPageCount = 1,
+                beyondViewportPageCount = innerPreloadPages,
                 key = { page -> page + 1 },
                 modifier = Modifier
                     .fillMaxWidth()
@@ -407,13 +450,14 @@ fun WeekScheduleScreen(
                 }
                 WeekGridPage(
                     schedule = schedule,
+                    maxNodes = maxNodes,
                     weekGrid = weekGrid,
                     pagerState = pagerState,
                     page = page,
                     timeAxisDrawCache = timeAxisDrawCache,
                     sharedCardShape = sharedCardShape,
                     reducedMotion = reducedMotion,
-                    currentTimeLineRow = currentTimeLineRow,
+                    currentTimeLineRowProvider = currentTimeLineRowProvider,
                     hasCustomBg = hasCustomBg,
                     onEmptyCellConfirmAdd = stableOnEmptyCellConfirmAdd,
                     onCourseGroupTap = stableOnCourseGroupTap,
@@ -421,7 +465,10 @@ fun WeekScheduleScreen(
             }
         }
 
-        // 独立「回到本周」悬浮胶囊：隔离 pagerState 读取，避免翻周带动整个课表树重组
+        // 底部纯画布色渐隐遮罩置于「回到本周」悬浮胶囊之下，保持按钮通体纯色
+        LinenBottomDockScrim(modifier = Modifier.align(Alignment.BottomCenter))
+
+        // 独立「回到本周」零阴影反色全圆角悬浮胶囊
         BackToCurrentWeekFab(
             pagerState = pagerState,
             realCurrentWeek = realCurrentWeek,
@@ -430,7 +477,10 @@ fun WeekScheduleScreen(
             modifier = Modifier
                 .align(Alignment.BottomEnd)
                 .navigationBarsPadding()
-                .padding(end = LinenCobaltSpacing.margin, bottom = 84.dp),
+                .padding(
+                    end = LinenCobaltSpacing.margin,
+                    bottom = LinenCobaltSpacing.bottomNavHeight + LinenCobaltSpacing.floatingDockBottomMargin + 14.dp,
+                ),
         )
     }
 
@@ -485,7 +535,7 @@ private fun WeekScheduleTopBar(
             .zIndex(4f)
             .drawBehind {
                 drawRect(chromeBgColor)
-                val lineH = 0.5.dp.toPx()
+                val lineH = LinenCobaltStroke.hairline.toPx()
                 drawRect(
                     color = topHairline,
                     topLeft = Offset(0f, size.height - lineH),
@@ -500,7 +550,7 @@ private fun WeekScheduleTopBar(
         Column(
             modifier = Modifier
                 .weight(1f)
-                .linenPressScale(weekInteraction, pressedScale = 0.97f)
+                .linenPressScale(weekInteraction, pressedScale = 0.985f)
                 .clickable(
                     interactionSource = weekInteraction,
                     indication = null,
@@ -517,12 +567,12 @@ private fun WeekScheduleTopBar(
                     style = LinenCobaltTypography.sectionHead,
                     maxLines = 1,
                 )
-                Spacer(Modifier.width(2.dp))
+                Spacer(Modifier.width(3.dp))
                 Icon(
-                    imageVector = Icons.Rounded.KeyboardArrowDown,
+                    imageVector = CadenceLineIcons.ChevronDown,
                     contentDescription = "选择周次",
                     tint = colors.secondary,
-                    modifier = Modifier.size(18.dp),
+                    modifier = Modifier.size(15.dp),
                 )
             }
             Text(
@@ -534,19 +584,19 @@ private fun WeekScheduleTopBar(
             )
         }
 
-        // 右侧三枚圆钮统一 1.75dp 圆头线性图标 + 微立体白底
+        // 右侧三枚无投影正圆形按键（38dp 正圆、零阴影）
         LinenTopBarIconButton(
             icon = CadenceLineIcons.CalendarToday,
             contentDescription = "切换今日视图",
             isAccent = false,
             onClick = onJumpToTodayTab,
         )
-        Spacer(Modifier.width(6.dp))
+        Spacer(Modifier.width(8.dp))
         Box(
             modifier = Modifier.motionAnchor(
                 key = SharedMotionKeys.createAction("week_topbar_add"),
-                cornerRadiusDp = 20f,
-                surfaceColor = colors.floatingSurfaceTop,
+                cornerRadiusDp = 19f,
+                surfaceColor = colors.well,
             ),
         ) {
             LinenTopBarIconButton(
@@ -556,7 +606,7 @@ private fun WeekScheduleTopBar(
                 onClick = onAddCourseClick,
             )
         }
-        Spacer(Modifier.width(6.dp))
+        Spacer(Modifier.width(8.dp))
         LinenTopBarIconButton(
             icon = CadenceLineIcons.ArrowsSwap,
             contentDescription = "切换课表",
@@ -600,39 +650,24 @@ private fun BackToCurrentWeekFab(
         exit = fabExit,
         modifier = modifier,
     ) {
-        val backWeekBgBrush = remember(colors.primaryGradientTop, colors.primaryGradientBottom) {
-            Brush.verticalGradient(listOf(colors.primaryGradientTop, colors.primaryGradientBottom))
-        }
-        val backWeekRimBrush = remember(colors.primaryRimTop, colors.primaryRimBottom) {
-            Brush.verticalGradient(listOf(colors.primaryRimTop, colors.primaryRimBottom))
-        }
+        val fabShape = CircleShape
         val backWeekSurface = Modifier
-            .dropShadow(
-                shape = CircleShape,
-                shadow = Shadow(
-                    radius = 10.dp,
-                    color = colors.floatingShadowColor,
-                    offset = DpOffset(0.dp, 4.dp),
-                    alpha = colors.floatingShadowAlpha,
-                ),
-            )
-            .clip(CircleShape)
-            .background(backWeekBgBrush)
-            .border(0.5.dp, backWeekRimBrush, CircleShape)
+            .clip(fabShape)
+            .background(colors.invertedBg)
 
         JellyInteractive(
             spec = JellyTouchSpec.TopBarCapsule,
-            shape = CircleShape,
-            luminousOverlayColor = colors.primaryLuminousOverlay,
-            luminousRimColor = colors.primaryRimTop,
+            shape = fabShape,
+            luminousOverlayColor = if (colors.isDark) Color(0x14000000) else Color(0x1FFFFFFF),
+            luminousRimColor = Color.Unspecified,
             onClick = {
                 scope.launch {
                     pagerState.animateScrollToPage((realCurrentWeek - 1).coerceIn(0, totalWeeks - 1))
                 }
             },
-            modifier = Modifier.defaultMinSize(minHeight = 40.dp),
+            modifier = Modifier.defaultMinSize(minHeight = 42.dp),
             surfaceModifier = backWeekSurface,
-            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 9.dp),
+            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
             hapticOnPress = true,
             hapticOnClick = true,
         ) {
@@ -640,14 +675,14 @@ private fun BackToCurrentWeekFab(
                 Icon(
                     imageVector = CadenceLineIcons.Refresh,
                     contentDescription = null,
-                    tint = colors.onCobalt,
-                    modifier = Modifier.size(16.dp),
+                    tint = colors.invertedInk,
+                    modifier = Modifier.size(15.dp),
                 )
                 Spacer(Modifier.width(6.dp))
                 Text(
                     text = "回到本周",
-                    color = colors.onCobalt,
-                    style = LinenCobaltTypography.action,
+                    color = colors.invertedInk,
+                    style = LinenCobaltTypography.action.copy(fontWeight = FontWeight.Medium),
                     maxLines = 1,
                 )
             }
@@ -658,13 +693,14 @@ private fun BackToCurrentWeekFab(
 @Composable
 private fun WeekGridPage(
     schedule: ScheduleTableEntity,
+    maxNodes: Int,
     weekGrid: WeekGridData,
     pagerState: PagerState,
     page: Int,
     timeAxisDrawCache: TimeAxisDrawCache,
     sharedCardShape: Shape,
     reducedMotion: Boolean,
-    currentTimeLineRow: Float?,
+    currentTimeLineRowProvider: () -> Float?,
     hasCustomBg: Boolean,
     onEmptyCellConfirmAdd: (dayOfWeek: Int, startNode: Int, span: Int) -> Unit,
     onCourseGroupTap: (CourseConflictGroup, sourceTag: String) -> Unit,
@@ -687,17 +723,32 @@ private fun WeekGridPage(
         mutableStateOf<PendingAddSlot?>(null)
     }
     var gridWidthPx by remember { mutableIntStateOf(0) }
-    val maxNodes = schedule.maxNodesPerDay.coerceAtLeast(1)
     val nodeHeightDp = schedule.appearance.nodeHeightDp.coerceIn(40, 96).dp
     val showTimeAxisTimes = schedule.appearance.showTimeAxisTimes
     val timeAxisWidth = if (showTimeAxisTimes) TIME_AXIS_WIDTH_FULL else TIME_AXIS_WIDTH_COMPACT
-    val totalGridHeight = nodeHeightDp * maxNodes
     val headerBgColor = if (hasCustomBg) colors.paper.copy(alpha = 0.86f) else colors.paper
     val axisBgColor = if (hasCustomBg) colors.paper.copy(alpha = 0.68f) else Color.Transparent
-    val headerHairline = colors.hairline.copy(alpha = 0.72f)
+    val headerHairline = colors.hairline
     val todayColIndex = remember(weekGrid.columns) { weekGrid.columns.indexOfFirst { it.isToday } }
     val density = LocalDensity.current
     val nodeHeightPx = with(density) { nodeHeightDp.toPx() }
+    // 第 5 节午休时段整周无排课时，将其行高压缩至 0.70 倍，让首屏多露出下午与晚间课程
+    val compressNoonSlot = remember(weekGrid.columns, maxNodes) {
+        maxNodes >= 6 && weekGrid.columns.none { col ->
+            col.conflictGroups.any { group ->
+                5 in group.spanStartNode..group.spanEndNode
+            }
+        }
+    }
+    val rowMetrics = remember(maxNodes, nodeHeightDp, nodeHeightPx, compressNoonSlot) {
+        WeekGridRowMetrics(
+            maxNodes = maxNodes,
+            baseNodeHeightDp = nodeHeightDp,
+            baseNodeHeightPx = nodeHeightPx,
+            compressNoonSlot = compressNoonSlot,
+        )
+    }
+    val totalGridHeight = rowMetrics.totalHeightDp
 
     Column(modifier = Modifier.fillMaxSize()) {
         // 固定星期与日期表头
@@ -761,7 +812,7 @@ private fun WeekGridPage(
                         }
                     }
                     Spacer(Modifier.height(2.dp))
-                    // 当天日期增加 24dp 主蓝色圆形底托 + 白色加粗等宽数字
+                    // 当天日期采用正圆点缀色块 + 柔白等宽数字
                     Box(
                         modifier = Modifier
                             .size(24.dp)
@@ -830,13 +881,14 @@ private fun WeekGridPage(
                             val axisW = size.width
                             for (idx in entries.indices) {
                                 val entry = entries[idx]
-                                val rowTop = idx * nodeHeightPx
+                                val rowTop = rowMetrics.rowTopPx(idx)
+                                val rowH = rowMetrics.rowHeightPx(idx)
                                 val num = entry.numberLayout
                                 val start = entry.startLayout
                                 val end = entry.endLayout
                                 if (start != null && end != null) {
                                     val blockH = num.size.height + start.size.height + end.size.height
-                                    var y = rowTop + (nodeHeightPx - blockH) / 2f
+                                    var y = rowTop + (rowH - blockH) / 2f
                                     drawText(
                                         textLayoutResult = num,
                                         topLeft = Offset((axisW - num.size.width) / 2f, y),
@@ -852,7 +904,7 @@ private fun WeekGridPage(
                                         topLeft = Offset((axisW - end.size.width) / 2f, y),
                                     )
                                 } else {
-                                    val y = rowTop + (nodeHeightPx - num.size.height) / 2f
+                                    val y = rowTop + (rowH - num.size.height) / 2f
                                     drawText(
                                         textLayoutResult = num,
                                         topLeft = Offset((axisW - num.size.width) / 2f, y),
@@ -862,11 +914,15 @@ private fun WeekGridPage(
                         },
                 )
 
-                // 右侧课程网格主体：自定义零子组合 Layout 替代 BoxWithConstraints + 单次 drawBehind 绘网格线 + 顶层缓存时间线
+                // 极简网格线收敛为 0.5dp / 5.5% 极低透明度，不抢课程视线
                 val colCount = weekGrid.columns.size.coerceAtLeast(1)
                 val showGridLines = schedule.appearance.showGridLines
-                val gridLineColor = colors.hairline.copy(alpha = if (colors.isDark) 0.45f else 0.65f)
-                val todayColumnTint = colors.cobalt.copy(alpha = if (colors.isDark) 0.045f else 0.032f)
+                val gridLineColor = if (colors.isDark) {
+                    Color.White.copy(alpha = 0.055f)
+                } else {
+                    colors.ink.copy(alpha = 0.055f)
+                }
+                val todayColumnTint = colors.cobalt.copy(alpha = if (colors.isDark) 0.04f else 0.03f)
                 val cornerDp = schedule.appearance.cardCornerRadiusDp.coerceIn(4, 16).dp
                 val cardAlpha = schedule.appearance.cardAlpha
                 val fontSizeSp = schedule.appearance.fontSizeSp.coerceIn(9, 16)
@@ -893,7 +949,7 @@ private fun WeekGridPage(
                             if (showGridLines) {
                                 val stroke = 0.5.dp.toPx()
                                 for (row in 1 until maxNodes) {
-                                    val y = row * nodeHeightPx
+                                    val y = rowMetrics.rowTopPx(row)
                                     drawLine(
                                         color = gridLineColor,
                                         start = Offset(0f, y),
@@ -916,9 +972,14 @@ private fun WeekGridPage(
                             // 当前时间指示层（节次网格线之上、课程卡片之下）：
                             // 左侧时间轴右边界蓝点 + 横跨 7 列的浅色贯通细线，今日列微提亮。
                             // 物理层级保证课程卡片（含 jellyTouch 微缩与 Z=1 容器变形）全程盖住指示层，零穿帮。
+                            val currentTimeLineRow = if (todayColIndex in 0 until colCount) {
+                                currentTimeLineRowProvider()
+                            } else {
+                                null
+                            }
                             if (todayColIndex in 0 until colCount && currentTimeLineRow != null) {
                                 // 上下各留出「圆点 + 隔离环」半径（4dp），从物理上避免首末行时圆点被滚动视口裁切
-                                val y = (currentTimeLineRow * nodeHeightPx)
+                                val y = rowMetrics.continuousRowToPx(currentTimeLineRow)
                                     .coerceIn(4.dp.toPx(), size.height - 4.dp.toPx())
                                 val indicatorColor = if (colors.isDark) colors.cobalt else colors.cobaltFill
                                 val baseAlpha = if (colors.isDark) 0.24f else 0.18f
@@ -964,11 +1025,11 @@ private fun WeekGridPage(
                                 )
                             }
                         }
-                        .pointerInput(weekGrid.columns, nodeHeightPx, maxNodes) {
+                        .pointerInput(weekGrid.columns, rowMetrics, maxNodes) {
                             detectTapGestures { offset ->
                                 val colW = size.width.toFloat() / colCount
                                 val tappedCol = (offset.x / colW).toInt().coerceIn(0, colCount - 1)
-                                val tappedNode = (offset.y / nodeHeightPx).toInt().coerceIn(0, maxNodes - 1) + 1
+                                val tappedNode = rowMetrics.yPxToNode1Based(offset.y)
                                 val dayOfWeek = weekGrid.columns[tappedCol].dayOfWeek
                                 haptics.tick()
                                 // 第一次点击空白格仅显示加号预选格（防误触）；点击其他空白格则平滑移到新格
@@ -982,13 +1043,14 @@ private fun WeekGridPage(
                         },
                     content = {
                         val weekSourceTag = "week_${weekGrid.weekNumber}"
+                        val cardHorizontalPad = if (colCount >= 7) 1.5.dp else 2.dp
                         weekGrid.columns.forEachIndexed { colIndex, column ->
                             column.conflictGroups.forEach { group ->
                                 val primary = group.primary
                                 val clampedStart = primary.startNode.coerceIn(1, maxNodes)
                                 val clampedEnd = primary.endNode.coerceIn(clampedStart, maxNodes)
                                 val spanNodes = (clampedEnd - clampedStart + 1).coerceAtLeast(1)
-                                val blockHeight = nodeHeightDp * spanNodes
+                                val blockHeight = rowMetrics.spanHeightDp(clampedStart, spanNodes)
                                 val showConflictBadge = group.hasConflict && (
                                     primary.isCurrentWeek || group.allItems.map { it.course.id }.distinct().size > 1
                                 )
@@ -1045,6 +1107,7 @@ private fun WeekGridPage(
                                     centerText = centerText,
                                     nonCurrentWeekAlpha = nonCurrentAlpha,
                                     conflictBadgeCount = if (showConflictBadge) group.conflictCount else 0,
+                                    resolvedStyle = anchorStyle,
                                     onClick = {
                                         pendingSlot = null
                                         onCourseGroupTap(group, weekSourceTag)
@@ -1054,7 +1117,7 @@ private fun WeekGridPage(
                                         startNode = clampedStart,
                                         spanNodes = spanNodes,
                                     )
-                                        .padding(horizontal = 2.dp, vertical = 2.dp)
+                                        .padding(horizontal = cardHorizontalPad, vertical = 2.dp)
                                         .motionAnchor(
                                             key = anchorKey,
                                             cornerRadiusDp = cornerDp.value,
@@ -1073,8 +1136,8 @@ private fun WeekGridPage(
                         if (activePending != null && activePending.colIndex in 0 until colCount && gridWidthPx > 0) {
                             val colWidthDp = with(density) { (gridWidthPx.toFloat() / colCount).toDp() }
                             Box(modifier = Modifier.fillMaxSize()) {
-                                val slotTopY = nodeHeightDp * (activePending.startNode - 1)
-                                val targetSlotHeight = nodeHeightDp * activePending.span
+                                val slotTopY = rowMetrics.spanTopDp(activePending.startNode)
+                                val targetSlotHeight = rowMetrics.spanHeightDp(activePending.startNode, activePending.span)
                                 val animatedSlotHeight by animateDpAsState(
                                     targetValue = targetSlotHeight,
                                     animationSpec = if (reducedMotion) {
@@ -1085,12 +1148,6 @@ private fun WeekGridPage(
                                     label = "pendingSlotHeight",
                                 )
                                 val slotInteraction = remember { MutableInteractionSource() }
-                                val slotBgBrush = Brush.verticalGradient(
-                                    listOf(colors.primaryGradientTop, colors.primaryGradientBottom),
-                                )
-                                val slotRimBrush = Brush.verticalGradient(
-                                    listOf(colors.primaryRimTop, colors.primaryRimBottom),
-                                )
 
                                 Box(
                                     modifier = Modifier
@@ -1102,20 +1159,10 @@ private fun WeekGridPage(
                                             )
                                         }
                                         .size(width = colWidthDp, height = animatedSlotHeight)
-                                        .padding(horizontal = 2.dp, vertical = 2.dp)
-                                        .dropShadow(
-                                            shape = sharedCardShape,
-                                            shadow = Shadow(
-                                                radius = 8.dp,
-                                                color = colors.floatingShadowColor,
-                                                offset = DpOffset(0.dp, 3.dp),
-                                                alpha = colors.floatingShadowAlpha,
-                                            ),
-                                        )
-                                        .linenPressScale(slotInteraction, pressedScale = 0.94f)
+                                        .padding(horizontal = cardHorizontalPad, vertical = 2.dp)
+                                        .linenPressScale(slotInteraction, pressedScale = 0.985f)
                                         .clip(sharedCardShape)
-                                        .background(slotBgBrush)
-                                        .border(0.5.dp, slotRimBrush, sharedCardShape)
+                                        .background(colors.cobaltFill)
                                         .clickable(
                                             interactionSource = slotInteraction,
                                             indication = null,
@@ -1132,11 +1179,11 @@ private fun WeekGridPage(
                                         imageVector = CadenceLineIcons.Plus,
                                         contentDescription = "再次点击添加课程",
                                         tint = colors.onCobalt,
-                                        modifier = Modifier.size(22.dp),
+                                        modifier = Modifier.size(20.dp),
                                     )
                                 }
 
-                                // 旁侧 ↑/↓ 节数微调竖胶囊（最右列自动贴左侧，其余列贴右侧防越界）
+                                // 旁侧 ↑/↓ 节数微调扁平条（最右列自动贴左侧，其余列贴右侧防越界，零阴影）
                                 val stepperW = 28.dp
                                 val stepperH = 58.dp
                                 val placeOnLeft = activePending.colIndex >= colCount - 1 && colCount > 1
@@ -1149,12 +1196,6 @@ private fun WeekGridPage(
                                     .coerceIn(2.dp, (totalGridHeight - stepperH - 2.dp).coerceAtLeast(2.dp))
                                 val canShrink = activePending.span > 1
                                 val canExpand = activePending.startNode + activePending.span - 1 < maxNodes
-                                val stepperBg = Brush.verticalGradient(
-                                    listOf(colors.floatingSurfaceTop, colors.floatingSurfaceBottom),
-                                )
-                                val stepperRim = Brush.verticalGradient(
-                                    listOf(colors.floatingRimTop, colors.floatingRimBottom),
-                                )
 
                                 Column(
                                     modifier = Modifier
@@ -1166,18 +1207,9 @@ private fun WeekGridPage(
                                             )
                                         }
                                         .size(width = stepperW, height = stepperH)
-                                        .dropShadow(
-                                            shape = CircleShape,
-                                            shadow = Shadow(
-                                                radius = 10.dp,
-                                                color = colors.floatingShadowColor,
-                                                offset = DpOffset(0.dp, 3.dp),
-                                                alpha = colors.floatingShadowAlpha,
-                                            ),
-                                        )
                                         .clip(CircleShape)
-                                        .background(stepperBg)
-                                        .border(0.8.dp, stepperRim, CircleShape),
+                                        .background(colors.card)
+                                        .border(LinenCobaltStroke.control, colors.borderControl, CircleShape),
                                     horizontalAlignment = Alignment.CenterHorizontally,
                                     verticalArrangement = Arrangement.SpaceEvenly,
                                 ) {
@@ -1233,8 +1265,8 @@ private fun WeekGridPage(
                         if (slot != null) {
                             val left = (slot.colIndex * colW).roundToInt()
                             val right = ((slot.colIndex + 1) * colW).roundToInt()
-                            val top = ((slot.startNode - 1) * nodeHeightPx).roundToInt()
-                            val bottom = ((slot.startNode - 1 + slot.spanNodes) * nodeHeightPx).roundToInt()
+                            val top = rowMetrics.spanTopPx(slot.startNode).roundToInt()
+                            val bottom = rowMetrics.spanBottomPx(slot.startNode, slot.spanNodes).roundToInt()
                             val p = measurable.measure(
                                 Constraints.fixed(
                                     width = (right - left).coerceAtLeast(0),
@@ -1255,8 +1287,86 @@ private fun WeekGridPage(
                 }
             }
 
-            // 底部安全留白（悬浮导航栏 54dp + 上下间距 20dp + 呼吸空间 24dp + 系统导航栏 inset），保证 10-12 节不被遮挡
-            Spacer(Modifier.navigationBarsPadding().height(98.dp))
+            // 底部安全留白（确保最末节晚课滑到底时完全露出在悬浮胶囊底栏与渐隐遮罩之上）
+            Spacer(Modifier.navigationBarsPadding().height(LinenCobaltSpacing.bottomScrollClearance))
         }
+    }
+}
+
+/**
+ * 节次行高布局表：支持第 5 节午休整周无排课时压缩至 `0.70x` 行高，让首屏多露出下午与晚间课程；
+ * 左侧时间轴、网格横线、当前时间线、课程块、空白格点击与预选加号块均共享同一前缀和表，保证逐像素对齐。
+ */
+internal class WeekGridRowMetrics(
+    val maxNodes: Int,
+    val baseNodeHeightDp: Dp,
+    val baseNodeHeightPx: Float,
+    val compressNoonSlot: Boolean,
+) {
+    private val rowWeights = FloatArray(maxNodes) { idx ->
+        if (compressNoonSlot && idx == NOON_NODE_INDEX) NOON_COMPRESS_FACTOR else 1f
+    }
+    private val nodeTopsPx = FloatArray(maxNodes + 1)
+    private val nodeTopsDp = FloatArray(maxNodes + 1)
+
+    init {
+        var accPx = 0f
+        var accDp = 0f
+        for (i in 0 until maxNodes) {
+            nodeTopsPx[i] = accPx
+            nodeTopsDp[i] = accDp
+            accPx += baseNodeHeightPx * rowWeights[i]
+            accDp += baseNodeHeightDp.value * rowWeights[i]
+        }
+        nodeTopsPx[maxNodes] = accPx
+        nodeTopsDp[maxNodes] = accDp
+    }
+
+    val totalHeightDp: Dp get() = nodeTopsDp[maxNodes].dp
+
+    fun rowTopPx(zeroBasedIndex: Int): Float = nodeTopsPx[zeroBasedIndex.coerceIn(0, maxNodes)]
+
+    fun rowHeightPx(zeroBasedIndex: Int): Float {
+        val i = zeroBasedIndex.coerceIn(0, (maxNodes - 1).coerceAtLeast(0))
+        return (nodeTopsPx[i + 1] - nodeTopsPx[i]).coerceAtLeast(1f)
+    }
+
+    fun spanTopDp(startNode1Based: Int): Dp =
+        nodeTopsDp[(startNode1Based - 1).coerceIn(0, maxNodes)].dp
+
+    fun spanHeightDp(startNode1Based: Int, spanNodes: Int): Dp {
+        val s = (startNode1Based - 1).coerceIn(0, maxNodes)
+        val e = (s + spanNodes).coerceIn(s, maxNodes)
+        return (nodeTopsDp[e] - nodeTopsDp[s]).dp
+    }
+
+    fun spanTopPx(startNode1Based: Int): Float =
+        nodeTopsPx[(startNode1Based - 1).coerceIn(0, maxNodes)]
+
+    fun spanBottomPx(startNode1Based: Int, spanNodes: Int): Float {
+        val s = (startNode1Based - 1).coerceIn(0, maxNodes)
+        val e = (s + spanNodes).coerceIn(s, maxNodes)
+        return nodeTopsPx[e]
+    }
+
+    fun continuousRowToPx(continuousRow: Float): Float {
+        if (maxNodes <= 0) return 0f
+        val clamped = continuousRow.coerceIn(0f, maxNodes.toFloat())
+        val idx = clamped.toInt().coerceIn(0, maxNodes - 1)
+        val frac = (clamped - idx).coerceIn(0f, 1f)
+        return nodeTopsPx[idx] + frac * (nodeTopsPx[idx + 1] - nodeTopsPx[idx])
+    }
+
+    fun yPxToNode1Based(yPx: Float): Int {
+        if (maxNodes <= 0) return 1
+        for (i in 0 until maxNodes) {
+            if (yPx < nodeTopsPx[i + 1]) return i + 1
+        }
+        return maxNodes
+    }
+
+    companion object {
+        const val NOON_NODE_INDEX = 4
+        const val NOON_COMPRESS_FACTOR = 0.70f
     }
 }

@@ -1,24 +1,25 @@
 package app.cadence.android.ui.motion
 
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.composed
-import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.ContentDrawScope
 import androidx.compose.ui.graphics.layer.GraphicsLayer
 import androidx.compose.ui.graphics.layer.drawLayer
-import androidx.compose.ui.graphics.rememberGraphicsLayer
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.findRootCoordinates
-import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.node.CompositionLocalConsumerModifierNode
+import androidx.compose.ui.node.DrawModifierNode
+import androidx.compose.ui.node.GlobalPositionAwareModifierNode
+import androidx.compose.ui.node.ModifierNodeElement
+import androidx.compose.ui.node.currentValueOf
+import androidx.compose.ui.platform.InspectorInfo
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
 
@@ -72,6 +73,35 @@ class MotionAnchorRegistry {
 
     /** 坐标冻结门控：母页处于景深缩放（`progress > 0f`）期间冻结边界更新，防止 0.95x 偏移坐标污染静止槽位 */
     internal var freezeUpdatesProvider: () -> Boolean by mutableStateOf({ false })
+
+    /**
+     * 按需单层快照抓拍通道：
+     * 仅在用户点击触发转场的 1 帧首帧门控期内指向该唯一锚点，其余 99.9% 帧全屏零离屏 GraphicsLayer、零重录。
+     */
+    internal var captureRequestKey: String? by mutableStateOf(null)
+        private set
+    internal var captureTargetLayer: GraphicsLayer? = null
+        private set
+    internal var captureCompleted: Boolean = false
+        private set
+
+    fun requestSourceCapture(key: String, layer: GraphicsLayer) {
+        captureTargetLayer = layer
+        captureCompleted = false
+        captureRequestKey = key
+    }
+
+    internal fun markSourceCaptureCompleted() {
+        captureCompleted = true
+    }
+
+    fun clearSourceCapture(key: String? = null) {
+        if (key == null || captureRequestKey == key) {
+            captureRequestKey = null
+            captureTargetLayer = null
+            captureCompleted = false
+        }
+    }
 
     fun bindHiddenKeyProvider(provider: () -> String?) {
         hiddenKeyProvider = provider
@@ -304,12 +334,11 @@ class MotionAnchorRegistry {
 val LocalMotionAnchorRegistry = staticCompositionLocalOf<MotionAnchorRegistry?> { null }
 
 /**
- * 锚点采集与起飞防闪白修饰符：
+ * 锚点采集与起飞防闪白修饰符（零 `composed {}` 子组合 + 常态零离屏 `GraphicsLayer`）：
  * - **层级约束**：必须挂在未受 `jellyTouch` / 按压缩放影响的基准槽位外层，确保采集到静止真实边界；
- * - **起飞防闪白**：在非隐藏态将本槽位渲染记录到轻量硬件 `GraphicsLayer`（零同步 Bitmap 拷贝）；
- *   起飞瞬间按单一数据源隐身，由顶层飞行容器唯一接管绘制，杜绝双影与闪白；
- * - **防底栏穿模**：可传入 `viewportClipProvider`（所属滚动容器的静止可视区边界）与 `respectBottomOccludingBar`，
- *   仅在静止态写入注册表，确保底部卡片平滑隐入底栏上方可视区。
+ * - **按需单层抓拍**：常态与滚动期直接 `drawContent()`，零硬件离屏层分配与零重录；仅在被点击触发转场的 1 帧门控期内，
+ *   由该唯一目标槽位录制到单次 `GraphicsLayer`，起飞即隐身交接，收起结束即刻释放显存；
+ * - **零绘制期坐标写回**：所有边界更新统一走 `onGloballyPositioned` + `refreshAllFromCoordinates` + `prepareAnchorForOpen`。
  */
 fun Modifier.motionAnchor(
     key: String,
@@ -321,77 +350,186 @@ fun Modifier.motionAnchor(
     respectBottomOccludingBar: Boolean = false,
     isDashedCard: Boolean = false,
     bottomOccludingInsetDp: Float = ContainerMotionTokens.BOTTOM_BAR_SHADOW_SAFETY_DP,
-): Modifier = composed {
-    val registry = LocalMotionAnchorRegistry.current ?: return@composed this
-    val density = LocalDensity.current
-    val bottomOccludingInsetPx = with(density) { bottomOccludingInsetDp.dp.toPx() }
-    val snapshotLayer = if (captureSnapshot) rememberGraphicsLayer() else null
-    var lastBounds = remember(key) { Rect.Zero }
-    // 始终保留最新坐标引用：冻结期也更新引用（不读缩放后的 bounds），解冻/起飞时可实时补采
-    var lastCoordinates: LayoutCoordinates? = null
+): Modifier = this then MotionAnchorElement(
+    key = key,
+    cornerRadiusDp = cornerRadiusDp,
+    surfaceColor = surfaceColor,
+    accentColor = accentColor,
+    captureSnapshot = captureSnapshot,
+    viewportClipProvider = viewportClipProvider,
+    respectBottomOccludingBar = respectBottomOccludingBar,
+    isDashedCard = isDashedCard,
+    bottomOccludingInsetDp = bottomOccludingInsetDp,
+)
 
-    DisposableEffect(registry, key) {
-        onDispose {
-            registry.unregister(key)
+private data class MotionAnchorElement(
+    val key: String,
+    val cornerRadiusDp: Float,
+    val surfaceColor: Color,
+    val accentColor: Color,
+    val captureSnapshot: Boolean,
+    val viewportClipProvider: (() -> Rect?)?,
+    val respectBottomOccludingBar: Boolean,
+    val isDashedCard: Boolean,
+    val bottomOccludingInsetDp: Float,
+) : ModifierNodeElement<MotionAnchorNode>() {
+    override fun create(): MotionAnchorNode = MotionAnchorNode(
+        key = key,
+        cornerRadiusDp = cornerRadiusDp,
+        surfaceColor = surfaceColor,
+        accentColor = accentColor,
+        captureSnapshot = captureSnapshot,
+        viewportClipProvider = viewportClipProvider,
+        respectBottomOccludingBar = respectBottomOccludingBar,
+        isDashedCard = isDashedCard,
+        bottomOccludingInsetDp = bottomOccludingInsetDp,
+    )
+
+    override fun update(node: MotionAnchorNode) {
+        node.updateParams(
+            key = key,
+            cornerRadiusDp = cornerRadiusDp,
+            surfaceColor = surfaceColor,
+            accentColor = accentColor,
+            captureSnapshot = captureSnapshot,
+            viewportClipProvider = viewportClipProvider,
+            respectBottomOccludingBar = respectBottomOccludingBar,
+            isDashedCard = isDashedCard,
+            bottomOccludingInsetDp = bottomOccludingInsetDp,
+        )
+    }
+
+    override fun InspectorInfo.inspectableProperties() {
+        name = "motionAnchor"
+        properties["key"] = key
+    }
+}
+
+private class MotionAnchorNode(
+    var key: String,
+    var cornerRadiusDp: Float,
+    var surfaceColor: Color,
+    var accentColor: Color,
+    var captureSnapshot: Boolean,
+    var viewportClipProvider: (() -> Rect?)?,
+    var respectBottomOccludingBar: Boolean,
+    var isDashedCard: Boolean,
+    var bottomOccludingInsetDp: Float,
+) : Modifier.Node(),
+    GlobalPositionAwareModifierNode,
+    DrawModifierNode,
+    CompositionLocalConsumerModifierNode {
+
+    private var lastCoordinates: LayoutCoordinates? = null
+    private var registeredKey: String? = null
+    private var registeredRegistry: MotionAnchorRegistry? = null
+
+    fun updateParams(
+        key: String,
+        cornerRadiusDp: Float,
+        surfaceColor: Color,
+        accentColor: Color,
+        captureSnapshot: Boolean,
+        viewportClipProvider: (() -> Rect?)?,
+        respectBottomOccludingBar: Boolean,
+        isDashedCard: Boolean,
+        bottomOccludingInsetDp: Float,
+    ) {
+        val oldKey = this.key
+        val metadataChanged = oldKey != key ||
+            this.cornerRadiusDp != cornerRadiusDp ||
+            this.surfaceColor != surfaceColor ||
+            this.accentColor != accentColor ||
+            this.isDashedCard != isDashedCard ||
+            this.respectBottomOccludingBar != respectBottomOccludingBar ||
+            this.bottomOccludingInsetDp != bottomOccludingInsetDp ||
+            this.viewportClipProvider !== viewportClipProvider
+
+        this.key = key
+        this.cornerRadiusDp = cornerRadiusDp
+        this.surfaceColor = surfaceColor
+        this.accentColor = accentColor
+        this.captureSnapshot = captureSnapshot
+        this.viewportClipProvider = viewportClipProvider
+        this.respectBottomOccludingBar = respectBottomOccludingBar
+        this.isDashedCard = isDashedCard
+        this.bottomOccludingInsetDp = bottomOccludingInsetDp
+
+        if (oldKey != key && registeredKey == oldKey) {
+            registeredRegistry?.unregister(oldKey)
+            registeredKey = null
+        }
+
+        if (metadataChanged && isAttached) {
+            val coords = lastCoordinates?.takeIf { it.isAttached } ?: return
+            registerWithCoordinates(coords)
         }
     }
 
-    this
-        .onGloballyPositioned { coords ->
-            if (!coords.isAttached) return@onGloballyPositioned
-            lastCoordinates = coords
-            if (!registry.isUpdatesFrozen) {
-                val bounds = coords.unclippedBoundsInRoot()
-                lastBounds = bounds
-                registry.registerOrUpdate(
-                    key = key,
-                    boundsInRoot = bounds,
-                    cornerRadiusDp = cornerRadiusDp,
-                    surfaceColor = surfaceColor,
-                    accentColor = accentColor,
-                    graphicsLayer = snapshotLayer,
-                    viewportClipRect = viewportClipProvider?.invoke(),
-                    respectBottomOccludingBar = respectBottomOccludingBar,
-                    isDashedCard = isDashedCard,
-                    bottomOccludingInsetPx = bottomOccludingInsetPx,
-                    coordinates = coords,
-                    viewportProvider = viewportClipProvider,
-                )
+    private fun registerWithCoordinates(coords: LayoutCoordinates) {
+        val registry = currentValueOf(LocalMotionAnchorRegistry) ?: return
+        if (registeredKey != null && (registeredKey != key || registeredRegistry !== registry)) {
+            registeredRegistry?.unregister(registeredKey!!)
+        }
+        registeredKey = key
+        registeredRegistry = registry
+        if (registry.isUpdatesFrozen) return
+
+        val bounds = coords.unclippedBoundsInRoot()
+        if (bounds.width <= 1f || bounds.height <= 1f) return
+        val density = currentValueOf(LocalDensity)
+        val bottomInsetPx = with(density) { bottomOccludingInsetDp.dp.toPx() }
+        registry.registerOrUpdate(
+            key = key,
+            boundsInRoot = bounds,
+            cornerRadiusDp = cornerRadiusDp,
+            surfaceColor = surfaceColor,
+            accentColor = accentColor,
+            graphicsLayer = null,
+            viewportClipRect = viewportClipProvider?.invoke(),
+            respectBottomOccludingBar = respectBottomOccludingBar,
+            isDashedCard = isDashedCard,
+            bottomOccludingInsetPx = bottomInsetPx,
+            coordinates = coords,
+            viewportProvider = viewportClipProvider,
+        )
+    }
+
+    override fun onGloballyPositioned(coordinates: LayoutCoordinates) {
+        if (!coordinates.isAttached) return
+        lastCoordinates = coordinates
+        registerWithCoordinates(coordinates)
+    }
+
+    override fun ContentDrawScope.draw() {
+        val registry = currentValueOf(LocalMotionAnchorRegistry)
+        if (registry == null) {
+            drawContent()
+            return
+        }
+        if (registry.isHidden(key)) return
+
+        if (captureSnapshot && registry.captureRequestKey == key && !registry.captureCompleted) {
+            val layer = registry.captureTargetLayer
+            if (layer != null && !layer.isReleased) {
+                layer.alpha = 1f
+                layer.record {
+                    this@draw.drawContent()
+                }
+                registry.markSourceCaptureCompleted()
+                drawLayer(layer)
+                return
             }
         }
-        .drawWithContent {
-            val isHidden = registry.isHidden(key)
-            if (snapshotLayer != null) {
-                if (!isHidden) {
-                    snapshotLayer.alpha = 1f
-                    snapshotLayer.record {
-                        this@drawWithContent.drawContent()
-                    }
-                    drawLayer(snapshotLayer)
-                }
-            } else if (!isHidden) {
-                drawContent()
-            }
-            if (!registry.isUpdatesFrozen) {
-                // 解冻后必须从实时坐标重采，绝不把冻结期遗留的 lastBounds（切页/滚动前屏幕外旧坐标）写回
-                val liveBounds = lastCoordinates?.takeIf { it.isAttached }?.unclippedBoundsInRoot()
-                if (liveBounds != null) lastBounds = liveBounds
-                if (lastBounds.width > 1f && lastBounds.height > 1f) {
-                    registry.registerOrUpdate(
-                        key = key,
-                        boundsInRoot = lastBounds,
-                        cornerRadiusDp = cornerRadiusDp,
-                        surfaceColor = surfaceColor,
-                        accentColor = accentColor,
-                        graphicsLayer = snapshotLayer,
-                        viewportClipRect = viewportClipProvider?.invoke(),
-                        respectBottomOccludingBar = respectBottomOccludingBar,
-                        isDashedCard = isDashedCard,
-                        bottomOccludingInsetPx = bottomOccludingInsetPx,
-                        coordinates = lastCoordinates,
-                        viewportProvider = viewportClipProvider,
-                    )
-                }
-            }
+        drawContent()
+    }
+
+    override fun onDetach() {
+        registeredKey?.let { oldKey ->
+            registeredRegistry?.unregister(oldKey)
         }
+        registeredKey = null
+        registeredRegistry = null
+        lastCoordinates = null
+    }
 }

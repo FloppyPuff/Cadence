@@ -79,7 +79,7 @@ object ContainerMotionTokens {
     private val ElegantProfile = MotionSpeedProfile(
         preset = MotionSpeedPreset.ELEGANT,
         boundsSpring = spring(dampingRatio = 0.94f, stiffness = 230f, visibilityThreshold = 0.004f),
-        closeSpring = spring(dampingRatio = 0.96f, stiffness = 200f, visibilityThreshold = 0.004f),
+        closeSpring = spring(dampingRatio = 0.96f, stiffness = 235f, visibilityThreshold = 0.005f),
         openInitialVelocity = 2.2f,
         predictiveCancelSpring = spring(dampingRatio = 0.87f, stiffness = 195f, visibilityThreshold = 0.001f),
         predictiveCommitSpring = spring(dampingRatio = 0.85f, stiffness = 190f, visibilityThreshold = 0.001f),
@@ -96,7 +96,7 @@ object ContainerMotionTokens {
     private val SmoothProfile = MotionSpeedProfile(
         preset = MotionSpeedPreset.SMOOTH,
         boundsSpring = spring(dampingRatio = 0.95f, stiffness = 340f, visibilityThreshold = 0.003f),
-        closeSpring = spring(dampingRatio = 0.97f, stiffness = 300f, visibilityThreshold = 0.003f),
+        closeSpring = spring(dampingRatio = 0.97f, stiffness = 300f, visibilityThreshold = 0.005f),
         openInitialVelocity = 2.8f,
         predictiveCancelSpring = spring(dampingRatio = 0.88f, stiffness = 285f, visibilityThreshold = 0.001f),
         predictiveCommitSpring = spring(dampingRatio = 0.86f, stiffness = 280f, visibilityThreshold = 0.001f),
@@ -113,7 +113,7 @@ object ContainerMotionTokens {
     private val SnappyProfile = MotionSpeedProfile(
         preset = MotionSpeedPreset.SNAPPY,
         boundsSpring = spring(dampingRatio = 0.96f, stiffness = 480f, visibilityThreshold = 0.002f),
-        closeSpring = spring(dampingRatio = 0.98f, stiffness = 420f, visibilityThreshold = 0.002f),
+        closeSpring = spring(dampingRatio = 0.98f, stiffness = 420f, visibilityThreshold = 0.005f),
         openInitialVelocity = 3.2f,
         predictiveCancelSpring = spring(dampingRatio = 0.88f, stiffness = 420f, visibilityThreshold = 0.001f),
         predictiveCommitSpring = spring(dampingRatio = 0.86f, stiffness = 420f, visibilityThreshold = 0.001f),
@@ -166,8 +166,8 @@ object ContainerMotionTokens {
     /** Android 12+ 底层母页最大实时高斯模糊半径（dp） */
     const val DEPTH_MAX_BLUR_DP = 16f
 
-    /** 浅色 / 深色模式底层轻度压暗遮罩上限 */
-    const val DEPTH_SCRIM_ALPHA_LIGHT = 0.11f
+    /** 浅色 / 深色模式底层轻度压暗遮罩上限（浅色叠加 16dp 模糊后收敛至 0.07f 保持通透不发脏） */
+    const val DEPTH_SCRIM_ALPHA_LIGHT = 0.07f
     const val DEPTH_SCRIM_ALPHA_DARK = 0.32f
 
     /** 容器飞行中段饱满悬浮大圆角（dp） */
@@ -202,19 +202,37 @@ object ContainerMotionTokens {
 
     /**
      * 飞行容器实体底板透明度：
-     * - 有有效源锚点时，只要 `progress >= 0.06f`，或仍有目标页 / 源快照内容可见，底板严格 `alpha = 1f`；
-     * - 仅在最后贴合源槽位、且内容快照均已退净的极短收尾区间（`0.06f -> 0f`）平滑淡出交接；
+     * - 非虚线卡在存在有效锚点时，对 `p >= 0f` 全程死锁 `1f` 绝对不透明（避免 `p = 0f` 首帧门控或收起末段透出底层相邻卡片）；
+     * - 虚线卡在 `p >= 0.06f` 或内容可见时保持 `1f`，极末段平滑交接；
      * - 无有效锚点降级时（如删除/漂移），随进度平滑淡出。
      */
     fun computeContainerSurfaceAlpha(
         progress: Float,
         hasValidAnchor: Boolean,
         contentVisible: Boolean = false,
+        isDashedCard: Boolean = false,
     ): Float {
         val p = progress.coerceIn(0f, 1f)
         if (!hasValidAnchor) return p
+        if (!isDashedCard) return 1f
         if (p >= SURFACE_OPAQUE_FLOOR || contentVisible) return 1f
         return (p / SURFACE_OPAQUE_FLOOR).coerceIn(0f, 1f)
+    }
+
+    /**
+     * 小容器状态下的目标页顶部状态栏内边距向上抵消偏移（px，非正值）：
+     * - 满屏贴顶（`containerTopPx <= 0f` 或 `progress >= 1f`）返回 `0f`，完整保留全屏状态栏避让；
+     * - 容器缩在状态栏下方（`containerTopPx > 0f`）时，返回 `-min(containerTopPx, statusBarHeightPx) * (1f - progress)`，
+     *   消除目标页自带 `statusBarsPadding()` 造成的标题栏下沉压行现象。
+     */
+    fun computeTargetTopInsetCompensationPx(
+        containerTopPx: Float,
+        statusBarHeightPx: Float,
+        progress: Float,
+    ): Float {
+        val p = progress.coerceIn(0f, 1f)
+        if (containerTopPx <= 0f || statusBarHeightPx <= 0f || p >= 1f) return 0f
+        return -minOf(containerTopPx, statusBarHeightPx) * (1f - p)
     }
 
     /**
@@ -265,44 +283,44 @@ object ContainerMotionTokens {
     }
 
     /**
-     * 源卡片快照内容透明度（近原位极速错峰交接，彻底消除上下双标题叠影）：
-     * - 展开（isClosing = false）：`0.00f -> 0.16f` 快速淡出；
-     * - 收回（isClosing = true）：待目标页退净后在 `0.18f -> 0.04f` 迅速浮现。
+     * 源卡片快照内容透明度（清爽平衡交接，避免窄卡竖排与横排标题打架，收起末段提前清空目标残影）：
+     * - 展开（isClosing = false）：`0.04f -> 0.18f` 淡出（与 `0.06f -> 0.22f` 目标淡入交点约 `0.42f`）；
+     * - 收回（isClosing = true）：主体飞行 `1.00f -> 0.24f` 恒为 0 无重影，`0.24f -> 0.08f` 平滑浮现。
      */
     fun computeSourceContentAlpha(progress: Float, isClosing: Boolean): Float {
         val p = progress.coerceIn(0f, 1f)
         return if (!isClosing) {
-            (1f - inverseLerp(0.00f, 0.16f, p)).coerceIn(0f, 1f)
-        } else {
             (1f - inverseLerp(0.04f, 0.18f, p)).coerceIn(0f, 1f)
+        } else {
+            (1f - inverseLerp(0.08f, 0.24f, p)).coerceIn(0f, 1f)
         }
     }
 
     /**
-     * 源卡片主题色微柔底衬透明度（仅用于彩色课表块，与源快照同步错峰）：
-     * - 展开：`0.00f -> 0.14f` 快速退场；
-     * - 收回：`0.16f -> 0.04f` 柔和浮现。
+     * 源卡片主题色微柔底衬透明度（仅用于彩色课表块，与源快照同步交接）：
+     * - 展开：`0.04f -> 0.16f` 平滑退场；
+     * - 收回：`0.22f -> 0.08f` 柔和浮现。
      */
     fun computeSourceAccentAlpha(progress: Float, isClosing: Boolean): Float {
         val p = progress.coerceIn(0f, 1f)
         return if (!isClosing) {
-            (1f - inverseLerp(0.00f, 0.14f, p)).coerceIn(0f, 1f)
-        } else {
             (1f - inverseLerp(0.04f, 0.16f, p)).coerceIn(0f, 1f)
+        } else {
+            (1f - inverseLerp(0.08f, 0.22f, p)).coerceIn(0f, 1f)
         }
     }
 
     /**
-     * 目标页内容透明度（近原位极速错峰交接，把主体飞行时间留给清晰无重影的目标页）：
-     * - 展开：`0.14f -> 0.36f` 快速淡入；
-     * - 收回：`1.00f -> 0.30f` 保持 100% 清晰，集中在 `0.30f -> 0.16f` 快速淡出。
+     * 目标页内容透明度（展开清爽交接不发白、收起最后 14% 行程彻底清零残影）：
+     * - 展开：`0.06f -> 0.22f` 平滑淡入；
+     * - 收回：`1.00f -> 0.32f` 保持 100% 清晰，`0.32f -> 0.14f` 提早退净。
      */
     fun computeTargetContentAlpha(progress: Float, isClosing: Boolean): Float {
         val p = progress.coerceIn(0f, 1f)
         return if (!isClosing) {
-            inverseLerp(0.14f, 0.36f, p).coerceIn(0f, 1f)
+            inverseLerp(0.06f, 0.22f, p).coerceIn(0f, 1f)
         } else {
-            inverseLerp(0.16f, 0.30f, p).coerceIn(0f, 1f)
+            inverseLerp(0.14f, 0.32f, p).coerceIn(0f, 1f)
         }
     }
 
@@ -505,9 +523,11 @@ object ContainerMotionTokens {
         return (enter * (1f - backFade)).coerceIn(0f, 1f)
     }
 
-    // ===== 深色飞行中段受光描边 =====
+    // ===== 飞行中段轮廓线与浅色微投影 =====
 
     const val FLIGHT_RIM_PEAK_ALPHA = 0.10f
+    const val LIGHT_FLIGHT_RIM_PEAK_ALPHA = 0.06f
+    const val LIGHT_FLIGHT_SHADOW_PEAK_ALPHA = 0.08f
 
     /**
      * 深色飞行描边透明度：`p ∈ [0.10, 0.90]` 中段峰值 0.10，两端平滑归零；
@@ -521,6 +541,62 @@ object ContainerMotionTokens {
         val base = FLIGHT_RIM_PEAK_ALPHA * rampIn * rampOut
         val backBoost = FLIGHT_RIM_PEAK_ALPHA * easeInOutSmooth(((back - 0.02f) / 0.18f).coerceIn(0f, 1f))
         return maxOf(base, backBoost).coerceIn(0f, FLIGHT_RIM_PEAK_ALPHA)
+    }
+
+    /** 归一化飞行边缘强调强度（`0f..1f`）：在 `p=0` 与 `p=1 && pBack=0` 时严格归零 */
+    fun computeFlightRimStrength(progress: Float, predictiveProgress: Float): Float =
+        (computeFlightRimAlpha(progress, predictiveProgress) / FLIGHT_RIM_PEAK_ALPHA).coerceIn(0f, 1f)
+
+    /** 浅色模式极细内缩轮廓线透明度（峰值 `0.06f`） */
+    fun computeLightFlightRimAlpha(progress: Float, predictiveProgress: Float): Float =
+        LIGHT_FLIGHT_RIM_PEAK_ALPHA * computeFlightRimStrength(progress, predictiveProgress)
+
+    /** 浅色模式柔和环境投影总透明度（峰值 `0.08f`） */
+    fun computeLightFlightShadowAlpha(progress: Float, predictiveProgress: Float): Float =
+        LIGHT_FLIGHT_SHADOW_PEAK_ALPHA * computeFlightRimStrength(progress, predictiveProgress)
+
+    /**
+     * 预测性返回提交初速换算：
+     * 手势正向推进时 `predictiveVelocity > 0`，需取反并乘以 `0.6f` 收敛至 `[-4.5f, 0f]`，
+     * 既延续跟手滑行节奏，又避免 `ELEGANT` 档快甩松手时砸回源槽过猛；回拉或停稳时归 `0f`。
+     */
+    fun computePredictiveReleaseVelocity(predictiveVelocityPerSec: Float): Float {
+        if (predictiveVelocityPerSec <= 0f) return 0f
+        return (-predictiveVelocityPerSec * 0.6f).coerceIn(-4.5f, 0f)
+    }
+
+    /**
+     * 预测性拖拽实时悬窗矩形（拖拽绘制帧与松手提交回退计算共用同一纯函数，保证 < 0.5px 零跳变）：
+     * - 满屏侧滑（`flightProgress >= 0.99f`）：直接返回 2D 缩窗 `backRect`；
+     * - 展开半途侧滑（`flightProgress < 0.99f` 且 `dragStartRect != null`）：按双轴领先公式从 `dragStartRect` 混合至 `backRect`。
+     */
+    fun computePredictiveDragRect(
+        predictiveProgress: Float,
+        swipeEdge: Int,
+        touchYDeltaPx: Float,
+        rootWidthPx: Float,
+        rootHeightPx: Float,
+        flightBoundsProgress: Float,
+        openingAxisProgress: Float,
+        dragStartRect: Rect?,
+    ): Rect {
+        val backRect = computePredictiveBackRect(
+            progress = predictiveProgress,
+            swipeEdge = swipeEdge,
+            touchYDeltaPx = touchYDeltaPx,
+            rootWidthPx = rootWidthPx,
+            rootHeightPx = rootHeightPx,
+        )
+        return if (flightBoundsProgress >= 0.99f || dragStartRect == null) {
+            backRect
+        } else {
+            lerpRectAxis(
+                start = dragStartRect,
+                end = backRect,
+                widthProgress = computeAxisLeadProgress(openingAxisProgress, OPEN_WIDTH_LEAD),
+                heightProgress = openingAxisProgress,
+            )
+        }
     }
 
     /**

@@ -2,12 +2,13 @@ package app.cadence.android
 
 import android.content.Intent
 import android.os.Bundle
+import android.os.SystemClock
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.activity.viewModels
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.lifecycleScope
 import app.cadence.android.reminder.ReminderScheduler
@@ -16,12 +17,15 @@ import app.cadence.android.ui.navigation.CadenceRoot
 import app.cadence.android.ui.theme.LinenCobaltTheme
 import app.cadence.android.widget.WidgetDeepLinks
 import dagger.hilt.android.AndroidEntryPoint
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 
 @AndroidEntryPoint
 class MainActivity : ComponentActivity() {
 
+    private val viewModel: MainViewModel by viewModels()
     private val pendingDeepLink = mutableStateOf<DeepLinkRequest?>(null)
+    private var lastResumeSyncElapsedMs = 0L
 
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()
@@ -29,11 +33,11 @@ class MainActivity : ComponentActivity() {
         parseIntentDeepLink(intent)
 
         setContent {
-            val viewModel: MainViewModel = hiltViewModel()
             val uiState by viewModel.uiState.collectAsStateWithLifecycle()
 
             LinenCobaltTheme(
                 themeMode = uiState.preferences.themeMode,
+                colorScheme = uiState.preferences.colorScheme,
                 useDynamicColor = uiState.preferences.useDynamicColor,
                 hapticsEnabled = uiState.preferences.hapticsEnabled,
                 motionSpeed = uiState.preferences.motionSpeed,
@@ -63,9 +67,11 @@ class MainActivity : ComponentActivity() {
                     onRestoreJsonBackup = viewModel::restoreJsonBackup,
                     onBuildIcsContent = viewModel::buildIcsForActiveSchedule,
                     onThemeModeChange = viewModel::setThemeMode,
+                    onColorSchemeChange = viewModel::setColorScheme,
                     onDynamicColorChange = viewModel::setUseDynamicColor,
                     onHapticsEnabledChange = viewModel::setHapticsEnabled,
                     onMotionSpeedChange = viewModel::setMotionSpeed,
+                    onTodayLayoutStyleChange = viewModel::setTodayLayoutStyle,
                     onNotificationGuideCompleted = viewModel::markNotificationGuideCompleted,
                 )
             }
@@ -74,23 +80,31 @@ class MainActivity : ComponentActivity() {
 
     override fun onStart() {
         super.onStart()
-        // 前台标志：仅前台期间允许启动任务划掉兜底哨兵（含「先开 App -> 闹钟弹出流体云」场景）
-        ReminderScheduler.setAppInForeground(this, true)
+        // 前台标志与活跃窗口检查下沉到 IO 线程，避免冷启动首帧主线程触发 NotificationManager Binder IPC
+        val appCtx = applicationContext
+        lifecycleScope.launch(Dispatchers.IO) {
+            runCatching { ReminderScheduler.setAppInForeground(appCtx, true) }
+        }
     }
 
     override fun onStop() {
-        ReminderScheduler.setAppInForeground(this, false)
+        ReminderScheduler.setAppInForeground(applicationContext, false)
         super.onStop()
     }
 
     override fun onResume() {
         super.onResume()
-        // 回到前台时的轻量自愈：课前/上课中的实况胶囊若因系统冻结、闹钟丢失而不在，
-        // 补发一次（同一节课同一相位只补一次，用户手动划掉后不会再弹）。
-        lifecycleScope.launch {
+        val nowElapsed = SystemClock.elapsedRealtime()
+        if (lastResumeSyncElapsedMs != 0L && (nowElapsed - lastResumeSyncElapsedMs) < 3_000L) {
+            return
+        }
+        lastResumeSyncElapsedMs = nowElapsed
+        // 回到前台时的轻量自愈（严格在 IO 线程执行，零主线程 Binder/Canvas 阻塞）
+        val appCtx = applicationContext
+        lifecycleScope.launch(Dispatchers.IO) {
             runCatching {
                 ReminderScheduler.syncInProgressLiveUpdateIfNeeded(
-                    context = this@MainActivity,
+                    context = appCtx,
                     allowCatchUp = true,
                 )
             }

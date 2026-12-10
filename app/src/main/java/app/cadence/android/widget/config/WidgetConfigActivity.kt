@@ -86,6 +86,7 @@ import app.cadence.android.ui.theme.LinenCobaltRadius
 import app.cadence.android.ui.theme.LinenCobaltSpacing
 import app.cadence.android.ui.theme.LinenCobaltTheme
 import app.cadence.android.ui.theme.LinenCobaltTypography
+import app.cadence.android.ui.theme.LinenColorScheme
 import app.cadence.android.ui.theme.LinenThemeMode
 import app.cadence.android.ui.theme.LocalLinenColors
 import app.cadence.android.widget.DualDayWidget
@@ -143,6 +144,7 @@ class WidgetConfigActivity : ComponentActivity() {
 
         setContent {
             var appThemeMode by remember { mutableStateOf(LinenThemeMode.SYSTEM) }
+            var appColorScheme by remember { mutableStateOf(LinenColorScheme.WARM_PAPER) }
             var useDynamic by remember { mutableStateOf(false) }
             var hapticsEnabled by remember { mutableStateOf(true) }
             var schedules by remember { mutableStateOf<List<ScheduleTableEntity>>(emptyList()) }
@@ -151,6 +153,7 @@ class WidgetConfigActivity : ComponentActivity() {
             LaunchedEffect(appWidgetId) {
                 val prefs = userPrefs.preferencesFlow.first()
                 appThemeMode = prefs.themeMode
+                appColorScheme = prefs.colorScheme
                 useDynamic = prefs.useDynamicColor
                 hapticsEnabled = prefs.hapticsEnabled
                 schedules = database.scheduleTableDao().getAll()
@@ -165,6 +168,7 @@ class WidgetConfigActivity : ComponentActivity() {
 
             LinenCobaltTheme(
                 themeMode = appThemeMode,
+                colorScheme = appColorScheme,
                 useDynamicColor = useDynamic,
                 hapticsEnabled = hapticsEnabled,
             ) {

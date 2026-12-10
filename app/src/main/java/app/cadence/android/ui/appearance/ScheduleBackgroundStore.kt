@@ -10,9 +10,11 @@ import android.util.LruCache
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.io.FileOutputStream
+import kotlin.coroutines.coroutineContext
 import kotlin.math.max
 import kotlin.math.roundToInt
 
@@ -20,14 +22,37 @@ import kotlin.math.roundToInt
  * 课表背景图本地私有存储与静态模糊位图 LRU 缓存。
  *
  * - 选图后自动降采样（最大边 1600px）并保存到 App 私有目录，避免重启后 SAF URI 权限失效；
- * - 根据 `(path, roundedBlurRadius)` 缓存静态 `ImageBitmap`，翻周滑动零重算。
+ * - 按字节（12MB 上限）限制位图缓存并响应系统 `onTrimMemory`，杜绝后台常驻内存堆积；
+ * - 缓存单份 320px 降采样基础像素，拖动模糊滑块零重复磁盘解码。
  */
 object ScheduleBackgroundStore {
 
     private const val BG_DIR_NAME = "schedule_backgrounds"
     private const val MAX_STORED_EDGE_PX = 1600
+    private const val MAX_CACHE_KB = 12 * 1024
 
-    private val bitmapCache = object : LruCache<String, ImageBitmap>(6) {}
+    private data class DownsampledSource(
+        val path: String,
+        val width: Int,
+        val height: Int,
+        val pixels: IntArray,
+    )
+
+    private val bitmapCache = object : LruCache<String, ImageBitmap>(MAX_CACHE_KB) {
+        override fun sizeOf(key: String, value: ImageBitmap): Int {
+            return ((value.width.toLong() * value.height.toLong() * 4L) / 1024L)
+                .toInt()
+                .coerceAtLeast(1)
+        }
+    }
+
+    @Volatile
+    private var cachedBlurSource: DownsampledSource? = null
+
+    fun trimMemory() {
+        bitmapCache.evictAll()
+        cachedBlurSource = null
+    }
 
     suspend fun loadEditableBitmap(
         context: Context,
@@ -84,7 +109,7 @@ object ScheduleBackgroundStore {
         }
 
         deleteBackgroundFile(previousPath)
-        bitmapCache.evictAll()
+        trimMemory()
         outFile.absolutePath
     }
 
@@ -108,7 +133,7 @@ object ScheduleBackgroundStore {
 
         // 清理该课表旧背景文件，避免私有目录堆积
         deleteBackgroundFile(previousPath)
-        bitmapCache.evictAll()
+        trimMemory()
         outFile.absolutePath
     }
 
@@ -169,7 +194,7 @@ object ScheduleBackgroundStore {
                 file.delete()
             }
         }
-        bitmapCache.evictAll()
+        trimMemory()
     }
 
     suspend fun loadStaticBackground(
@@ -182,37 +207,50 @@ object ScheduleBackgroundStore {
         bitmapCache.get(cacheKey)?.let { return it }
 
         return withContext(Dispatchers.Default) {
+            coroutineContext.ensureActive()
             val file = File(path)
             if (!file.exists()) return@withContext null
 
-            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-            BitmapFactory.decodeFile(path, bounds)
-            if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return@withContext null
-
-            // 模糊时直接解码到 ~320px 降采样尺寸，既保证丝滑高斯质感，耗时 <15ms
-            val targetMaxEdge = if (quantizedRadius > 0) 320 else 1280
-            val sampleSize = computeInSampleSize(bounds.outWidth, bounds.outHeight, targetMaxEdge)
-            val rawBitmap = BitmapFactory.decodeFile(
-                path,
-                BitmapFactory.Options().apply {
-                    inSampleSize = sampleSize
-                    inPreferredConfig = Bitmap.Config.ARGB_8888
-                },
-            ) ?: return@withContext null
-
             val finalBitmap = if (quantizedRadius > 0) {
-                val w = rawBitmap.width
-                val h = rawBitmap.height
-                val pixels = IntArray(w * h)
-                rawBitmap.getPixels(pixels, 0, w, 0, 0, w, h)
-                rawBitmap.recycle()
-
+                val source = cachedBlurSource?.takeIf { it.path == path } ?: run {
+                    val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                    BitmapFactory.decodeFile(path, bounds)
+                    if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return@withContext null
+                    val sampleSize = computeInSampleSize(bounds.outWidth, bounds.outHeight, 320)
+                    val rawBitmap = BitmapFactory.decodeFile(
+                        path,
+                        BitmapFactory.Options().apply {
+                            inSampleSize = sampleSize
+                            inPreferredConfig = Bitmap.Config.ARGB_8888
+                        },
+                    ) ?: return@withContext null
+                    val w = rawBitmap.width
+                    val h = rawBitmap.height
+                    val pixels = IntArray(w * h)
+                    rawBitmap.getPixels(pixels, 0, w, 0, 0, w, h)
+                    rawBitmap.recycle()
+                    DownsampledSource(path = path, width = w, height = h, pixels = pixels).also {
+                        cachedBlurSource = it
+                    }
+                }
+                coroutineContext.ensureActive()
                 // 将 UI 0..25 滑块值映射到降采样像素半径 1..18
                 val pixelRadius = ((quantizedRadius * 0.72f).roundToInt()).coerceIn(1, 18)
-                val blurredPixels = FastBitmapBlur.blurArgbPixels(pixels, w, h, pixelRadius)
-                Bitmap.createBitmap(blurredPixels, w, h, Bitmap.Config.ARGB_8888)
+                val blurredPixels = FastBitmapBlur.blurArgbPixels(source.pixels, source.width, source.height, pixelRadius)
+                coroutineContext.ensureActive()
+                Bitmap.createBitmap(blurredPixels, source.width, source.height, Bitmap.Config.ARGB_8888)
             } else {
-                rawBitmap
+                val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                BitmapFactory.decodeFile(path, bounds)
+                if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return@withContext null
+                val sampleSize = computeInSampleSize(bounds.outWidth, bounds.outHeight, 1280)
+                BitmapFactory.decodeFile(
+                    path,
+                    BitmapFactory.Options().apply {
+                        inSampleSize = sampleSize
+                        inPreferredConfig = Bitmap.Config.ARGB_8888
+                    },
+                ) ?: return@withContext null
             }
 
             finalBitmap.asImageBitmap().also { img ->

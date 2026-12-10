@@ -4,6 +4,7 @@ import android.content.Context
 import android.media.AudioAttributes
 import android.os.Build
 import android.os.PowerManager
+import android.os.SystemClock
 import android.os.VibrationAttributes
 import android.os.VibrationEffect
 import android.os.Vibrator
@@ -59,6 +60,31 @@ fun rememberLinenHapticController(enabled: Boolean = true): LinenHapticControlle
  */
 object LinenHaptics {
 
+    private const val POLICY_CACHE_TTL_MS = 2_000L
+
+    @Volatile private var cachedVibratorResolved = false
+    @Volatile private var cachedVibrator: Vibrator? = null
+    @Volatile private var cachedHasVibrator = false
+
+    @Volatile private var cachedPolicyTimestampMs = 0L
+    @Volatile private var cachedPolicyAllowed = true
+
+    private val cachedEffects = arrayOfNulls<VibrationEffect>(LinenHapticType.entries.size)
+
+    private val cachedVibrationAttrs: Any? by lazy {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            VibrationAttributes.Builder()
+                .setUsage(VibrationAttributes.USAGE_TOUCH)
+                .build()
+        } else {
+            @Suppress("DEPRECATION")
+            AudioAttributes.Builder()
+                .setUsage(AudioAttributes.USAGE_ASSISTANCE_SONIFICATION)
+                .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                .build()
+        }
+    }
+
     fun perform(context: Context, type: LinenHapticType, enabled: Boolean = true) {
         if (!enabled) return
         trigger(context, type)
@@ -67,29 +93,25 @@ object LinenHaptics {
     fun trigger(context: Context, type: LinenHapticType) {
         val appContext = context.applicationContext ?: context
         if (!isSystemTouchHapticAllowed(appContext)) return
-        val vibrator = resolveVibrator(appContext) ?: return
-        if (!vibrator.hasVibrator()) return
+        val vibrator = resolveVibratorCached(appContext) ?: return
+        if (!cachedHasVibrator) return
 
-        val effect = buildEffect(vibrator, type)
+        val effect = resolveEffectCached(vibrator, type)
         runCatching {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                val attrs = VibrationAttributes.Builder()
-                    .setUsage(VibrationAttributes.USAGE_TOUCH)
-                    .build()
-                vibrator.vibrate(effect, attrs)
+                vibrator.vibrate(effect, cachedVibrationAttrs as VibrationAttributes)
             } else {
                 @Suppress("DEPRECATION")
-                val attrs = AudioAttributes.Builder()
-                    .setUsage(AudioAttributes.USAGE_ASSISTANCE_SONIFICATION)
-                    .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
-                    .build()
-                @Suppress("DEPRECATION")
-                vibrator.vibrate(effect, attrs)
+                vibrator.vibrate(effect, cachedVibrationAttrs as AudioAttributes)
             }
         }
     }
 
     private fun isSystemTouchHapticAllowed(context: Context): Boolean {
+        val now = SystemClock.elapsedRealtime()
+        if (cachedPolicyTimestampMs != 0L && (now - cachedPolicyTimestampMs) < POLICY_CACHE_TTL_MS) {
+            return cachedPolicyAllowed
+        }
         val touchEnabled = runCatching {
             @Suppress("DEPRECATION")
             Settings.System.getInt(
@@ -98,13 +120,35 @@ object LinenHaptics {
                 1,
             ) != 0
         }.getOrDefault(true)
-        if (!touchEnabled) return false
 
-        val powerSave = runCatching {
-            val pm = context.getSystemService(Context.POWER_SERVICE) as? PowerManager
-            pm?.isPowerSaveMode == true
-        }.getOrDefault(false)
-        return !powerSave
+        val allowed = if (!touchEnabled) {
+            false
+        } else {
+            val powerSave = runCatching {
+                val pm = context.getSystemService(Context.POWER_SERVICE) as? PowerManager
+                pm?.isPowerSaveMode == true
+            }.getOrDefault(false)
+            !powerSave
+        }
+        cachedPolicyAllowed = allowed
+        cachedPolicyTimestampMs = now
+        return allowed
+    }
+
+    private fun resolveVibratorCached(context: Context): Vibrator? {
+        if (cachedVibratorResolved) return cachedVibrator
+        val v = resolveVibrator(context)
+        val has = runCatching { v?.hasVibrator() == true }.getOrDefault(false)
+        cachedVibrator = v
+        cachedHasVibrator = has
+        cachedVibratorResolved = true
+        return v
+    }
+
+    private fun resolveEffectCached(vibrator: Vibrator, type: LinenHapticType): VibrationEffect {
+        val idx = type.ordinal
+        cachedEffects[idx]?.let { return it }
+        return buildEffect(vibrator, type).also { cachedEffects[idx] = it }
     }
 
     private fun resolveVibrator(context: Context): Vibrator? {

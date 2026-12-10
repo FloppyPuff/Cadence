@@ -16,7 +16,7 @@ import androidx.compose.ui.unit.dp
  */
 object CadenceNavIcons {
 
-    private const val STROKE = 1.75f
+    private const val STROKE = 1.5f
 
     /** 今日（未选中）：简洁圆角日历线框（1.75dp） */
     val TodayOutline: ImageVector by lazy {

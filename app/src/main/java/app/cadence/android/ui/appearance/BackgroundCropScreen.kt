@@ -254,9 +254,9 @@ fun BackgroundCropScreen(
         }
     }
 
-    val darkSurface = Color(0xFF0C0D10)
-    val dockSurface = Color(0xFF16181D)
-    val dockHairline = Color(0xFF2A2E37)
+    val darkSurface = Color(0xFF18191D)
+    val dockSurface = Color(0xFF1F2127)
+    val dockHairline = Color.White.copy(alpha = 0.08f)
 
     Column(
         modifier = Modifier
@@ -275,9 +275,14 @@ fun BackgroundCropScreen(
             val closeInteraction = remember { MutableInteractionSource() }
             Box(
                 modifier = Modifier
-                    .size(36.dp)
-                    .linenPressScale(closeInteraction, pressedScale = 0.92f)
-                    .background(Color(0xFF22252C), CircleShape)
+                    .size(38.dp)
+                    .linenPressScale(closeInteraction, pressedScale = 0.985f)
+                    .background(Color(0xFF262930), CircleShape)
+                    .border(
+                        app.cadence.android.ui.theme.LinenCobaltStroke.control,
+                        Color.White.copy(alpha = 0.14f),
+                        CircleShape,
+                    )
                     .clickable(
                         interactionSource = closeInteraction,
                         indication = null,
@@ -291,21 +296,21 @@ fun BackgroundCropScreen(
                 Icon(
                     imageVector = Icons.Rounded.Close,
                     contentDescription = "取消",
-                    tint = Color(0xFFF5F7FA),
-                    modifier = Modifier.size(19.dp),
+                    tint = Color(0xFFE2E4E9),
+                    modifier = Modifier.size(18.dp),
                 )
             }
             Spacer(Modifier.width(12.dp))
             Column(modifier = Modifier.weight(1f)) {
                 Text(
                     text = "调整背景构图",
-                    color = Color(0xFFF5F7FA),
+                    color = Color(0xFFE2E4E9),
                     style = LinenCobaltTypography.cardTitle,
                     maxLines = 1,
                 )
                 Text(
                     text = "单指拖动 · 双指缩放，自动贴合屏幕不留黑边",
-                    color = Color(0xFF9BA3B3),
+                    color = Color(0xFF9499A4),
                     style = LinenCobaltTypography.caption,
                     maxLines = 1,
                 )
@@ -313,7 +318,7 @@ fun BackgroundCropScreen(
             val applyInteraction = remember { MutableInteractionSource() }
             Box(
                 modifier = Modifier
-                    .linenPressScale(applyInteraction, pressedScale = 0.94f, enabled = !isSaving && editableBitmap != null)
+                    .linenPressScale(applyInteraction, pressedScale = 0.985f, enabled = !isSaving && editableBitmap != null)
                     .background(colors.cobaltFill, CircleShape)
                     .clickable(
                         interactionSource = applyInteraction,

@@ -25,24 +25,22 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.draw.dropShadow
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.graphics.shadow.Shadow
 import androidx.compose.ui.semantics.paneTitle
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.dp
 import app.cadence.android.ui.theme.LinenCobaltRadius
+import app.cadence.android.ui.theme.LinenCobaltStroke
 import app.cadence.android.ui.theme.LinenCobaltTypography
 import app.cadence.android.ui.theme.LinenMotion
 import app.cadence.android.ui.theme.LocalLinenColors
@@ -66,6 +64,13 @@ fun LinenModalDialog(
     confirmButton: @Composable () -> Unit,
     content: @Composable () -> Unit,
 ) {
+    // 冷启动未打开过弹窗时直接短路，避免预建 updateTransition 与 5 路动画状态槽
+    var hasEverOpened by remember { mutableStateOf(visible) }
+    if (visible && !hasEverOpened) {
+        hasEverOpened = true
+    }
+    if (!hasEverOpened) return
+
     val colors = LocalLinenColors.current
     val reducedMotion = rememberReducedMotion()
     val transition = updateTransition(targetState = visible, label = "linenModalDialog")
@@ -158,40 +163,8 @@ fun LinenModalDialog(
         }
     }
 
-    val maxScrimOpacity = if (colors.isDark) 0.56f else 0.30f
-
-    val dialogContainerColor = if (colors.isDark) Color(0xFF1F232E) else colors.floatingBar
-    val dialogBorderBrush = if (colors.isDark) {
-        Brush.verticalGradient(
-            colors = listOf(
-                Color.White.copy(alpha = 0.16f),
-                Color.White.copy(alpha = 0.06f),
-            ),
-        )
-    } else {
-        SolidColor(colors.hairline)
-    }
-    val dialogShadow = if (colors.isDark) {
-        Modifier.dropShadow(
-            shape = LinenCobaltRadius.CardShape,
-            shadow = Shadow(
-                radius = 24.dp,
-                color = Color.Black,
-                offset = DpOffset(0.dp, 10.dp),
-                alpha = 0.42f,
-            ),
-        )
-    } else {
-        Modifier.dropShadow(
-            shape = LinenCobaltRadius.CardShape,
-            shadow = Shadow(
-                radius = 22.dp,
-                color = colors.ink,
-                offset = DpOffset(0.dp, 8.dp),
-                alpha = 0.14f,
-            ),
-        )
-    }
+    val maxScrimOpacity = if (colors.isDark) 0.52f else 0.28f
+    val dialogContainerColor = colors.card
 
     Box(
         modifier = Modifier
@@ -218,10 +191,9 @@ fun LinenModalDialog(
                     translationY = cardOffsetDpState.value.dp.toPx()
                     alpha = cardAlphaState.value
                 }
-                .then(dialogShadow)
-                .clip(LinenCobaltRadius.CardShape)
+                .clip(LinenCobaltRadius.DialogShape)
                 .background(dialogContainerColor)
-                .border(1.dp, dialogBorderBrush, LinenCobaltRadius.CardShape)
+                .border(LinenCobaltStroke.control, colors.borderControl, LinenCobaltRadius.DialogShape)
                 .clickable(
                     interactionSource = remember { MutableInteractionSource() },
                     indication = null,

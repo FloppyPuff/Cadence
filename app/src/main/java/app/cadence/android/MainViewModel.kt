@@ -27,6 +27,8 @@ import app.cadence.android.domain.usecase.BuildWeekGridUseCase
 import app.cadence.android.domain.usecase.CalculateCurrentWeekUseCase
 import app.cadence.android.domain.usecase.GetDayCoursesUseCase
 import app.cadence.android.ui.motion.MotionSpeedPreset
+import app.cadence.android.ui.schedule.TodayLayoutStyle
+import app.cadence.android.ui.theme.LinenColorScheme
 import app.cadence.android.ui.theme.LinenThemeMode
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -35,6 +37,8 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.shareIn
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import java.time.LocalDate
@@ -72,44 +76,62 @@ class MainViewModel @Inject constructor(
         }
     }
 
-    private val activeScheduleFlow = repository.observeActiveSchedule()
+    private data class BaseScheduleState(
+        val prefs: UserPreferences,
+        val allSchedules: List<ScheduleTableEntity>,
+        val allTemplates: List<TimeTableTemplateWithSlots>,
+        val activeSchedule: ScheduleTableEntity?,
+    )
 
-    private val activeTemplateFlow = activeScheduleFlow.flatMapLatest { schedule ->
-        if (schedule == null) {
-            flowOf(null)
-        } else {
-            repository.observeTimeTableTemplate(schedule.timeTableTemplateId)
-        }
-    }
-
-    private val activeCoursesFlow = activeScheduleFlow.flatMapLatest { schedule ->
-        if (schedule == null) {
-            flowOf(emptyList())
-        } else {
-            repository.observeCoursesWithNodes(schedule.id)
-        }
-    }
-
-    private val activeSwapsFlow = activeScheduleFlow.flatMapLatest { schedule ->
-        if (schedule == null) {
-            flowOf(emptyList())
-        } else {
-            repository.observeSwaps(schedule.id)
-        }
-    }
-
-    private val collectionsFlow = combine(
+    // 单路共享上游：将原先 5 路重复的 Room/DataStore 订阅合并为 1 路
+    private val baseStateFlow = combine(
+        repository.userPreferences,
         repository.observeAllSchedules(),
         repository.observeTimeTableTemplates(),
-    ) { schedules, templates -> schedules to templates }
+    ) { prefs, schedules, templates ->
+        val active = schedules.firstOrNull { it.id == prefs.activeScheduleId } ?: schedules.firstOrNull()
+        BaseScheduleState(
+            prefs = prefs,
+            allSchedules = schedules,
+            allTemplates = templates,
+            activeSchedule = active,
+        )
+    }.shareIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5_000),
+        replay = 1,
+    )
+
+    // 仅在 activeScheduleId 真正切换时才重建课程/调休 Room 监听，外观与偏好微调零 SQLite 重查
+    private val activeScheduleIdFlow = baseStateFlow
+        .map { it.activeSchedule?.id }
+        .distinctUntilChanged()
+
+    private val activeCoursesFlow = activeScheduleIdFlow.flatMapLatest { scheduleId ->
+        if (scheduleId == null) {
+            flowOf(emptyList())
+        } else {
+            repository.observeCoursesWithNodes(scheduleId)
+        }
+    }
+
+    private val activeSwapsFlow = activeScheduleIdFlow.flatMapLatest { scheduleId ->
+        if (scheduleId == null) {
+            flowOf(emptyList())
+        } else {
+            repository.observeSwaps(scheduleId)
+        }
+    }
 
     val uiState: StateFlow<MainUiState> = combine(
-        repository.userPreferences,
-        collectionsFlow,
-        activeScheduleFlow,
-        activeTemplateFlow,
-        combine(activeCoursesFlow, activeSwapsFlow) { courses, swaps -> courses to swaps },
-    ) { prefs, (allSchedules, allTemplates), activeSchedule, activeTemplate, (courses, swaps) ->
+        baseStateFlow,
+        activeCoursesFlow,
+        activeSwapsFlow,
+    ) { base, courses, swaps ->
+        val activeSchedule = base.activeSchedule
+        val activeTemplate = activeSchedule?.let { sched ->
+            base.allTemplates.firstOrNull { it.template.id == sched.timeTableTemplateId }
+        }
         val today = LocalDate.now()
         val weekInfo = activeSchedule?.let { schedule ->
             runCatching { LocalDate.parse(schedule.startDate) }.getOrNull()?.let { startDate ->
@@ -123,11 +145,11 @@ class MainViewModel @Inject constructor(
 
         MainUiState(
             isReady = activeSchedule != null,
-            preferences = prefs,
+            preferences = base.prefs,
             activeSchedule = activeSchedule,
             activeTemplate = activeTemplate,
-            allSchedules = allSchedules,
-            allTemplates = allTemplates,
+            allSchedules = base.allSchedules,
+            allTemplates = base.allTemplates,
             courses = courses,
             swaps = swaps,
             currentWeekInfo = weekInfo,
@@ -208,9 +230,25 @@ class MainViewModel @Inject constructor(
         templateId: Long,
         onCompleted: () -> Unit = {},
     ) {
-        val current = uiState.value.activeSchedule ?: return
+        val state = uiState.value
+        val current = state.activeSchedule ?: return
+        val targetTpl = state.allTemplates.firstOrNull { it.template.id == templateId }
+        val maxCourseEndNode = state.courses
+            .flatMap { it.nodes }
+            .maxOfOrNull { it.startNode + it.step.coerceAtLeast(1) - 1 }
+            ?: 0
+        val syncedNodes = if (targetTpl != null && targetTpl.slots.isNotEmpty()) {
+            maxOf(targetTpl.slots.size, maxCourseEndNode).coerceIn(1, 16)
+        } else {
+            current.maxNodesPerDay
+        }
         viewModelScope.launch {
-            repository.updateSchedule(current.copy(timeTableTemplateId = templateId))
+            repository.updateSchedule(
+                current.copy(
+                    timeTableTemplateId = templateId,
+                    maxNodesPerDay = syncedNodes,
+                ),
+            )
             onCompleted()
         }
     }
@@ -309,6 +347,12 @@ class MainViewModel @Inject constructor(
         }
     }
 
+    fun setColorScheme(scheme: LinenColorScheme) {
+        viewModelScope.launch {
+            repository.setColorScheme(scheme)
+        }
+    }
+
     fun setUseDynamicColor(enabled: Boolean) {
         viewModelScope.launch {
             repository.setUseDynamicColor(enabled)
@@ -324,6 +368,12 @@ class MainViewModel @Inject constructor(
     fun setMotionSpeed(preset: MotionSpeedPreset) {
         viewModelScope.launch {
             repository.setMotionSpeed(preset)
+        }
+    }
+
+    fun setTodayLayoutStyle(style: TodayLayoutStyle) {
+        viewModelScope.launch {
+            repository.setTodayLayoutStyle(style)
         }
     }
 

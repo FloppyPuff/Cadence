@@ -54,6 +54,7 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import app.cadence.android.data.local.db.entity.ScheduleSwapEntity
@@ -81,6 +82,7 @@ import app.cadence.android.ui.components.linenPressScale
 import app.cadence.android.ui.haptics.LocalLinenHaptics
 import app.cadence.android.ui.theme.LinenCobaltRadius
 import app.cadence.android.ui.theme.LinenCobaltSpacing
+import app.cadence.android.ui.theme.LinenCobaltStroke
 import app.cadence.android.ui.theme.LinenCobaltTypography
 import app.cadence.android.ui.theme.LocalLinenColors
 import java.time.Instant
@@ -104,7 +106,7 @@ fun SwapScreen(
     val colors = LocalLinenColors.current
     val haptics = LocalLinenHaptics.current
     val scrollState = rememberScrollState()
-    val topHairline = colors.hairline.copy(alpha = 0.72f)
+    val topHairline = colors.hairline
     val startDate = remember(schedule.startDate) {
         runCatching { LocalDate.parse(schedule.startDate) }.getOrDefault(LocalDate.now())
     }
@@ -125,7 +127,7 @@ fun SwapScreen(
                     .zIndex(4f)
                     .drawBehind {
                         drawRect(colors.paper)
-                        val lineH = 0.5.dp.toPx()
+                        val lineH = LinenCobaltStroke.hairline.toPx()
                         drawRect(
                             color = topHairline,
                             topLeft = Offset(0f, size.height - lineH),
@@ -173,21 +175,32 @@ fun SwapScreen(
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
                 Column(modifier = Modifier.widthIn(max = 560.dp).fillMaxWidth()) {
-                    // 规则说明提示条
-                    Box(
+                    // 顶部提示条统一为 bgSubtle + 0.65dp borderHairline + 12dp 圆角 + 16dp 线性信息图标
+                    Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .background(colors.cobaltSoft, LinenCobaltRadius.FieldShape)
-                            .padding(horizontal = 14.dp, vertical = 11.dp),
+                            .background(colors.well, LinenCobaltRadius.BannerShape)
+                            .border(LinenCobaltStroke.hairline, colors.hairline, LinenCobaltRadius.BannerShape)
+                            .padding(horizontal = 12.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
                     ) {
+                        Icon(
+                            imageVector = CadenceLineIcons.Info,
+                            contentDescription = null,
+                            tint = colors.secondary,
+                            modifier = Modifier.size(16.dp),
+                        )
+                        Spacer(Modifier.width(8.dp))
                         Text(
-                            text = "调休与放假仅作临时覆盖，不影响原课表，删除即恢复。",
-                            color = colors.cobalt,
+                            text = "调休与放假仅临时覆盖，不影响原课表，删除即恢复。",
+                            color = colors.secondary,
                             style = LinenCobaltTypography.rowSub,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
                         )
                     }
 
-                    Spacer(Modifier.height(18.dp))
+                    Spacer(Modifier.height(LinenCobaltSpacing.sectionGap))
 
                     LinenRuledSectionHead(
                         title = "已生效调休记录",
@@ -199,33 +212,28 @@ fun SwapScreen(
                             Column(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .padding(horizontal = 20.dp, vertical = 28.dp),
+                                    .padding(horizontal = 24.dp, vertical = 28.dp),
                                 horizontalAlignment = Alignment.CenterHorizontally,
                             ) {
-                                Box(
-                                    modifier = Modifier
-                                        .size(44.dp)
-                                        .background(colors.well, CircleShape),
-                                    contentAlignment = Alignment.Center,
-                                ) {
-                                    Icon(
-                                        imageVector = CadenceLineIcons.CalendarClock,
-                                        contentDescription = null,
-                                        tint = colors.secondary,
-                                        modifier = Modifier.size(22.dp),
-                                    )
-                                }
-                                Spacer(Modifier.height(12.dp))
+                                Icon(
+                                    imageVector = CadenceLineIcons.CalendarClock,
+                                    contentDescription = null,
+                                    tint = colors.secondary,
+                                    modifier = Modifier.size(24.dp),
+                                )
+                                Spacer(Modifier.height(10.dp))
                                 Text(
                                     text = "暂无调休或放假记录",
                                     color = colors.ink,
                                     style = LinenCobaltTypography.cardTitle,
+                                    textAlign = TextAlign.Center,
                                 )
                                 Spacer(Modifier.height(4.dp))
                                 Text(
                                     text = "遇到国庆、五一或学校调课时，可在此一键设置停课或按另一天课表上课。",
                                     color = colors.secondary,
                                     style = LinenCobaltTypography.rowSub,
+                                    textAlign = TextAlign.Center,
                                 )
                                 Spacer(Modifier.height(16.dp))
                                 LinenPrimaryButton(
@@ -376,14 +384,15 @@ private fun SwapListRow(
             modifier = Modifier
                 .size(34.dp)
                 .background(colors.dangerSoft, CircleShape)
+                .border(LinenCobaltStroke.control, colors.dangerBorder, CircleShape)
                 .clickable(role = Role.Button, onClick = onRequestDelete),
             contentAlignment = Alignment.Center,
         ) {
             Icon(
-                imageVector = Icons.Rounded.DeleteOutline,
+                imageVector = CadenceLineIcons.Trash,
                 contentDescription = "删除调休",
                 tint = colors.danger,
-                modifier = Modifier.size(17.dp),
+                modifier = Modifier.size(16.dp),
             )
         }
     }
@@ -572,9 +581,9 @@ private fun DateFieldRow(
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Icon(
-            imageVector = Icons.Rounded.DateRange,
+            imageVector = CadenceLineIcons.CalendarGrid,
             contentDescription = null,
-            tint = colors.cobalt,
+            tint = colors.secondary,
             modifier = Modifier.size(18.dp),
         )
         Spacer(Modifier.width(10.dp))

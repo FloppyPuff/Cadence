@@ -10,12 +10,12 @@ import androidx.compose.ui.graphics.vector.path
 import androidx.compose.ui.unit.dp
 
 /**
- * 全应用统一 `1.75.dp` 圆头线性空心图标集（24×24 视口，与 [CadenceNavIcons] 同源线宽），
- * 用于拉平「设置」「外观与主题」「课表顶栏」「小组件」「今日空态」等跨页面图标视觉重量。
+ * 全应用统一 `1.5.dp` 细线性单色空心图标集（24×24 视口），
+ * 消除实心与线性混用，保证全站图标视觉重量一致、锐利克制。
  */
 object CadenceLineIcons {
 
-    private const val STROKE = 1.75f
+    private const val STROKE = 1.5f
 
     private inline fun lineIcon(
         name: String,
@@ -38,7 +38,7 @@ object CadenceLineIcons {
         )
     }
 
-    private fun ImageVector.Builder.dotPath(cx: Float, cy: Float, r: Float = 1.05f) {
+    private fun ImageVector.Builder.dotPath(cx: Float, cy: Float, r: Float = 0.95f) {
         path(fill = SolidColor(Color.Black)) {
             moveTo(cx, cy - r)
             arcTo(r, r, 0f, true, true, cx - 0.01f, cy - r)
@@ -59,7 +59,68 @@ object CadenceLineIcons {
         close()
     }
 
-    /** 通用圆头加号（1.75dp） */
+    /** 返回箭头（1.5dp） */
+    val ArrowBack: ImageVector by lazy {
+        lineIcon("CadenceLineArrowBack") {
+            strokePath {
+                moveTo(19f, 12f)
+                horizontalLineTo(5.5f)
+                moveTo(11.25f, 6.25f)
+                lineTo(5.5f, 12f)
+                lineTo(11.25f, 17.75f)
+            }
+        }
+    }
+
+    /** 左箭头（1.5dp） */
+    val ChevronLeft: ImageVector by lazy {
+        lineIcon("CadenceLineChevronLeft") {
+            strokePath {
+                moveTo(14.5f, 6.5f)
+                lineTo(9f, 12f)
+                lineTo(14.5f, 17.5f)
+            }
+        }
+    }
+
+    /** 右箭头（1.5dp） */
+    val ChevronRight: ImageVector by lazy {
+        lineIcon("CadenceLineChevronRight") {
+            strokePath {
+                moveTo(9.5f, 6.5f)
+                lineTo(15f, 12f)
+                lineTo(9.5f, 17.5f)
+            }
+        }
+    }
+
+    /** 下箭头（1.5dp） */
+    val ChevronDown: ImageVector by lazy {
+        lineIcon("CadenceLineChevronDown") {
+            strokePath {
+                moveTo(6.5f, 9.5f)
+                lineTo(12f, 15f)
+                lineTo(17.5f, 9.5f)
+            }
+        }
+    }
+
+    /** 信息提示图标（1.5dp，用于顶部提示条） */
+    val Info: ImageVector by lazy {
+        lineIcon("CadenceLineInfo") {
+            strokePath {
+                moveTo(20.25f, 12f)
+                arcTo(8.25f, 8.25f, 0f, true, true, 3.75f, 12f)
+                arcTo(8.25f, 8.25f, 0f, true, true, 20.25f, 12f)
+                close()
+                moveTo(12f, 11.2f)
+                verticalLineTo(16f)
+            }
+            dotPath(12f, 8.2f, 0.9f)
+        }
+    }
+
+    /** 通用圆头加号（1.5dp） */
     val Plus: ImageVector by lazy {
         lineIcon("CadenceLinePlus") {
             strokePath {
@@ -71,12 +132,22 @@ object CadenceLineIcons {
         }
     }
 
-    /** 主按钮加粗圆头加号（2.0dp 线宽，用于「+ 添加课程」等主胶囊按钮） */
+    /** 减号（1.5dp） */
+    val Minus: ImageVector by lazy {
+        lineIcon("CadenceLineMinus") {
+            strokePath {
+                moveTo(5.5f, 12f)
+                horizontalLineTo(18.5f)
+            }
+        }
+    }
+
+    /** 主按钮加号（1.75dp） */
     val PlusBold: ImageVector by lazy {
         lineIcon("CadenceLinePlusBold") {
             path(
                 stroke = SolidColor(Color.Black),
-                strokeLineWidth = 2.0f,
+                strokeLineWidth = 1.75f,
                 strokeLineCap = StrokeCap.Round,
                 strokeLineJoin = StrokeJoin.Round,
             ) {
@@ -88,7 +159,18 @@ object CadenceLineIcons {
         }
     }
 
-    /** 编辑（1.75dp 圆头线性画笔，用于课表/作息卡片操作胶囊） */
+    /** 勾选（1.5dp） */
+    val Check: ImageVector by lazy {
+        lineIcon("CadenceLineCheck") {
+            strokePath {
+                moveTo(5.25f, 12.5f)
+                lineTo(9.75f, 17f)
+                lineTo(18.75f, 7.5f)
+            }
+        }
+    }
+
+    /** 编辑（1.5dp 圆头线性画笔） */
     val Edit: ImageVector by lazy {
         lineIcon("CadenceLineEdit") {
             strokePath {
@@ -104,7 +186,7 @@ object CadenceLineIcons {
         }
     }
 
-    /** 复制（1.75dp 圆头线性双叠纸张，用于作息模板卡片操作胶囊） */
+    /** 复制（1.5dp 圆头线性双叠纸张） */
     val Copy: ImageVector by lazy {
         lineIcon("CadenceLineCopy") {
             strokePath {
@@ -133,11 +215,11 @@ object CadenceLineIcons {
                 moveTo(4.2f, 9.75f)
                 horizontalLineTo(19.8f)
             }
-            dotPath(8.5f, 13.5f, 0.95f)
-            dotPath(12f, 13.5f, 0.95f)
-            dotPath(15.5f, 13.5f, 0.95f)
-            dotPath(8.5f, 16.8f, 0.95f)
-            dotPath(12f, 16.8f, 0.95f)
+            dotPath(8.5f, 13.5f, 0.9f)
+            dotPath(12f, 13.5f, 0.9f)
+            dotPath(15.5f, 13.5f, 0.9f)
+            dotPath(8.5f, 16.8f, 0.9f)
+            dotPath(12f, 16.8f, 0.9f)
         }
     }
 
@@ -153,7 +235,25 @@ object CadenceLineIcons {
                 moveTo(4.2f, 9.75f)
                 horizontalLineTo(19.8f)
             }
-            dotPath(12f, 14.8f, 1.55f)
+            dotPath(12f, 14.8f, 1.45f)
+        }
+    }
+
+    /** 今日无课日历勾选（1.5dp 线性） */
+    val CalendarCheck: ImageVector by lazy {
+        lineIcon("CadenceLineCalendarCheck") {
+            strokePath {
+                roundedRect(3.75f, 5.25f, 20.25f, 20.25f, 2.8f)
+                moveTo(8.25f, 3.25f)
+                verticalLineTo(6f)
+                moveTo(15.75f, 3.25f)
+                verticalLineTo(6f)
+                moveTo(4.2f, 9.75f)
+                horizontalLineTo(19.8f)
+                moveTo(9.1f, 14.9f)
+                lineTo(11.1f, 16.9f)
+                lineTo(15.1f, 12.9f)
+            }
         }
     }
 
@@ -228,10 +328,10 @@ object CadenceLineIcons {
                 curveTo(20.25f, 6.55f, 16.55f, 3.75f, 12f, 3.75f)
                 close()
             }
-            dotPath(8.1f, 10.2f, 1.0f)
-            dotPath(10.6f, 7.5f, 1.0f)
-            dotPath(14.3f, 7.8f, 1.0f)
-            dotPath(16.4f, 10.4f, 1.0f)
+            dotPath(8.1f, 10.2f, 0.9f)
+            dotPath(10.6f, 7.5f, 0.9f)
+            dotPath(14.3f, 7.8f, 0.9f)
+            dotPath(16.4f, 10.4f, 0.9f)
         }
     }
 
@@ -270,6 +370,22 @@ object CadenceLineIcons {
         }
     }
 
+    /** 流体云实况胶囊图标（1.5dp 线性广播实况胶囊，全视口光学比例与 Bell/AlarmClock 严格等大） */
+    /** 流体云 / 实况胶囊（极简 1.5dp 描边胶囊轮廓 + 状态圆点 + 简洁进度短线） */
+    val LivePulse: ImageVector by lazy {
+        lineIcon("CadenceLineLivePulse") {
+            strokePath {
+                // 主体实况胶囊轮廓（与下方铃铛/闹钟同 1.5dp 统一描边粗细）
+                roundedRect(3.2f, 7.0f, 20.8f, 17.0f, 5.0f)
+                // 右侧简洁横向进度短线
+                moveTo(11.4f, 12.0f)
+                horizontalLineTo(16.8f)
+            }
+            // 左侧实况活跃状态小圆点
+            dotPath(7.8f, 12.0f, 1.35f)
+        }
+    }
+
     /** 触感反馈（手机震动波纹线性图标） */
     val Haptics: ImageVector by lazy {
         lineIcon("CadenceLineHaptics") {
@@ -298,7 +414,7 @@ object CadenceLineIcons {
                 lineTo(15.8f, 13.3f)
                 lineTo(19.6f, 17.1f)
             }
-            dotPath(8.7f, 8.8f, 1.1f)
+            dotPath(8.7f, 8.8f, 1.0f)
         }
     }
 
@@ -344,7 +460,7 @@ object CadenceLineIcons {
         }
     }
 
-    /** 显示周末（简洁双休太阳/窗格日历） */
+    /** 显示周末 */
     val Weekend: ImageVector by lazy {
         lineIcon("CadenceLineWeekend") {
             strokePath {
@@ -457,7 +573,128 @@ object CadenceLineIcons {
         }
     }
 
-    /** 调休与放假（1.75dp 线性日历 + 右下角小时钟，区分于「导入与备份」双箭头） */
+    /** 学分（1.5dp 线性学位帽） */
+    val School: ImageVector by lazy {
+        lineIcon("CadenceLineSchool") {
+            strokePath {
+                moveTo(2.75f, 9.6f)
+                lineTo(12f, 5.2f)
+                lineTo(21.25f, 9.6f)
+                lineTo(12f, 14f)
+                close()
+                moveTo(6.2f, 11.4f)
+                verticalLineTo(16.1f)
+                curveTo(6.2f, 17.5f, 8.8f, 18.8f, 12f, 18.8f)
+                curveTo(15.2f, 18.8f, 17.8f, 17.5f, 17.8f, 16.1f)
+                verticalLineTo(11.4f)
+                moveTo(20.2f, 10.2f)
+                verticalLineTo(15.4f)
+            }
+        }
+    }
+
+    /** 导出备份文件（1.5dp 细线性托盘向下箭头） */
+    val Download: ImageVector by lazy {
+        lineIcon("CadenceLineDownload") {
+            strokePath {
+                moveTo(12f, 4.25f)
+                verticalLineTo(14.75f)
+                moveTo(8.25f, 11.25f)
+                lineTo(12f, 15f)
+                lineTo(15.75f, 11.25f)
+                moveTo(4.75f, 15.5f)
+                verticalLineTo(17.75f)
+                curveTo(4.75f, 18.85f, 5.65f, 19.75f, 6.75f, 19.75f)
+                horizontalLineTo(17.25f)
+                curveTo(18.35f, 19.75f, 19.25f, 18.85f, 19.25f, 17.75f)
+                verticalLineTo(15.5f)
+            }
+        }
+    }
+
+    /** 恢复备份文件（1.5dp 细线性逆时针恢复箭头） */
+    val Restore: ImageVector by lazy {
+        lineIcon("CadenceLineRestore") {
+            strokePath {
+                moveTo(4.75f, 12f)
+                arcTo(7.25f, 7.25f, 0f, true, false, 6.85f, 6.9f)
+                moveTo(4.75f, 4.4f)
+                verticalLineTo(7.9f)
+                horizontalLineTo(8.25f)
+                moveTo(12f, 8.4f)
+                verticalLineTo(12.2f)
+                lineTo(14.8f, 13.8f)
+            }
+        }
+    }
+
+    /** PDF 文档（1.5dp 细线性折角文档） */
+    val DocumentPdf: ImageVector by lazy {
+        lineIcon("CadenceLineDocumentPdf") {
+            strokePath {
+                moveTo(6.5f, 3.75f)
+                horizontalLineTo(13.8f)
+                lineTo(18.5f, 8.45f)
+                verticalLineTo(18.25f)
+                curveTo(18.5f, 19.35f, 17.6f, 20.25f, 16.5f, 20.25f)
+                horizontalLineTo(6.5f)
+                curveTo(5.4f, 20.25f, 4.5f, 19.35f, 4.5f, 18.25f)
+                verticalLineTo(5.75f)
+                curveTo(4.5f, 4.65f, 5.4f, 3.75f, 6.5f, 3.75f)
+                close()
+                moveTo(13.6f, 3.95f)
+                verticalLineTo(8.6f)
+                horizontalLineTo(18.25f)
+                moveTo(8.2f, 12.6f)
+                horizontalLineTo(14.8f)
+                moveTo(8.2f, 15.9f)
+                horizontalLineTo(12.6f)
+            }
+        }
+    }
+
+    /** 上传 / 选择文件（1.5dp 细线性上传箭头） */
+    val UploadFile: ImageVector by lazy {
+        lineIcon("CadenceLineUploadFile") {
+            strokePath {
+                moveTo(12f, 15.25f)
+                verticalLineTo(5.25f)
+                moveTo(8.5f, 8.75f)
+                lineTo(12f, 5.25f)
+                lineTo(15.5f, 8.75f)
+                moveTo(4.75f, 15.5f)
+                verticalLineTo(17.75f)
+                curveTo(4.75f, 18.85f, 5.65f, 19.75f, 6.75f, 19.75f)
+                horizontalLineTo(17.25f)
+                curveTo(18.35f, 19.75f, 19.25f, 18.85f, 19.25f, 17.75f)
+                verticalLineTo(15.5f)
+            }
+        }
+    }
+
+    /** 样式微调滑块（1.5dp 细线性） */
+    val Tune: ImageVector by lazy {
+        lineIcon("CadenceLineTune") {
+            strokePath {
+                moveTo(4.25f, 7.5f)
+                horizontalLineTo(9.5f)
+                moveTo(13.5f, 7.5f)
+                horizontalLineTo(19.75f)
+                moveTo(13.5f, 7.5f)
+                arcTo(2f, 2f, 0f, true, true, 9.5f, 7.5f)
+                arcTo(2f, 2f, 0f, true, true, 13.5f, 7.5f)
+                moveTo(4.25f, 16.5f)
+                horizontalLineTo(12.5f)
+                moveTo(16.5f, 16.5f)
+                horizontalLineTo(19.75f)
+                moveTo(16.5f, 16.5f)
+                arcTo(2f, 2f, 0f, true, true, 12.5f, 16.5f)
+                arcTo(2f, 2f, 0f, true, true, 16.5f, 16.5f)
+            }
+        }
+    }
+
+    /** 调休与放假（1.5dp 线性日历 + 右下角小时钟） */
     val CalendarClock: ImageVector by lazy {
         lineIcon("CadenceLineCalendarClock") {
             strokePath {
@@ -467,7 +704,6 @@ object CadenceLineIcons {
                 verticalLineTo(5.9f)
                 moveTo(4.2f, 9.6f)
                 horizontalLineTo(19.8f)
-                // 日历左/上/右外框，右下为时钟留出呼吸空间
                 moveTo(11.4f, 19.8f)
                 horizontalLineTo(6.55f)
                 curveTo(5.0f, 19.8f, 3.75f, 18.55f, 3.75f, 17.0f)
@@ -476,7 +712,6 @@ object CadenceLineIcons {
                 horizontalLineTo(17.45f)
                 curveTo(19.0f, 5.25f, 20.25f, 6.5f, 20.25f, 8.05f)
                 verticalLineTo(11.2f)
-                // 右下角时钟圆与指针
                 moveTo(20.6f, 16.8f)
                 arcTo(3.8f, 3.8f, 0f, true, true, 13.0f, 16.8f)
                 arcTo(3.8f, 3.8f, 0f, true, true, 20.6f, 16.8f)
@@ -488,7 +723,7 @@ object CadenceLineIcons {
         }
     }
 
-    /** 流体云 / 实况通知权限（1.75dp 圆头线性响铃，两侧轻波纹） */
+    /** 流体云 / 实况通知权限（1.5dp 圆头线性响铃） */
     val BellRing: ImageVector by lazy {
         lineIcon("CadenceLineBellRing") {
             strokePath {
@@ -504,7 +739,6 @@ object CadenceLineIcons {
                 moveTo(10.1f, 18.2f)
                 curveTo(10.5f, 19.25f, 11.2f, 19.9f, 12f, 19.9f)
                 curveTo(12.8f, 19.9f, 13.5f, 19.25f, 13.9f, 18.2f)
-                // 两侧轻振波纹
                 moveTo(4.2f, 7.4f)
                 curveTo(3.45f, 8.6f, 3.05f, 9.95f, 3.05f, 11.4f)
                 moveTo(19.8f, 7.4f)
@@ -513,7 +747,7 @@ object CadenceLineIcons {
         }
     }
 
-    /** 精确闹钟权限（1.75dp 圆头线性闹钟） */
+    /** 精确闹钟权限（1.5dp 圆头线性闹钟） */
     val AlarmClock: ImageVector by lazy {
         lineIcon("CadenceLineAlarmClock") {
             strokePath {
@@ -524,7 +758,6 @@ object CadenceLineIcons {
                 moveTo(12f, 9.2f)
                 verticalLineTo(13.2f)
                 lineTo(14.8f, 14.8f)
-                // 顶部双耳
                 moveTo(5.1f, 4.6f)
                 lineTo(2.9f, 6.8f)
                 moveTo(18.9f, 4.6f)
@@ -533,7 +766,7 @@ object CadenceLineIcons {
         }
     }
 
-    /** 预览播放（1.75dp 圆头线性播放圆框） */
+    /** 预览播放（1.5dp 圆头线性播放圆框） */
     val PlayOutline: ImageVector by lazy {
         lineIcon("CadenceLinePlayOutline") {
             strokePath {
@@ -549,16 +782,14 @@ object CadenceLineIcons {
         }
     }
 
-    /** 动画速度（1.75dp 圆头线性动效圆球 + 流体速度尾迹） */
+    /** 动画速度（1.5dp 圆头线性动效圆球 + 流体速度尾迹） */
     val MotionSpeed: ImageVector by lazy {
         lineIcon("CadenceLineMotionSpeed") {
             strokePath {
-                // 右侧主体动效圆球
                 moveTo(20.1f, 12f)
                 arcTo(4.35f, 4.35f, 0f, true, true, 11.4f, 12f)
                 arcTo(4.35f, 4.35f, 0f, true, true, 20.1f, 12f)
                 close()
-                // 左侧三条错落流体速度线
                 moveTo(5.6f, 8.2f)
                 horizontalLineTo(9.4f)
                 moveTo(3.5f, 12f)
@@ -571,18 +802,27 @@ object CadenceLineIcons {
 
     /** 在后台线程预热所有常用矢量图标路径，消除冷启动首次切页时的 lazy 构建毛刺 */
     fun warmUp() {
+        ArrowBack
+        ChevronLeft
+        ChevronRight
+        ChevronDown
+        Info
         Plus
+        Minus
         PlusBold
+        Check
         Edit
         Copy
         CalendarGrid
         CalendarToday
+        CalendarCheck
         Clock
         SwapCalendar
         ArrowsSwap
         Palette
         Widgets
         Bell
+        LivePulse
         Haptics
         Image
         Crop
@@ -594,6 +834,12 @@ object CadenceLineIcons {
         Refresh
         LocationPin
         Note
+        School
+        Download
+        Restore
+        DocumentPdf
+        UploadFile
+        Tune
         CalendarClock
         BellRing
         AlarmClock

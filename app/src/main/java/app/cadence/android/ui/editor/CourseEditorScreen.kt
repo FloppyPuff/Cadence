@@ -60,6 +60,7 @@ import app.cadence.android.data.local.db.entity.CourseTimeNodeEntity
 import app.cadence.android.data.local.db.entity.CourseWithNodes
 import app.cadence.android.data.local.db.entity.ScheduleTableEntity
 import app.cadence.android.data.local.db.entity.TimeSlotEntity
+import app.cadence.android.domain.util.CourseNoteFormatter
 import app.cadence.android.domain.util.WeekRangeFormatter
 import app.cadence.android.ui.components.LinenBackButton
 import app.cadence.android.ui.components.LinenFormCaption
@@ -75,6 +76,7 @@ import app.cadence.android.ui.haptics.LocalLinenHaptics
 import app.cadence.android.ui.theme.DisplayFontFamily
 import app.cadence.android.ui.theme.LinenCobaltRadius
 import app.cadence.android.ui.theme.LinenCobaltSpacing
+import app.cadence.android.ui.theme.LinenCobaltStroke
 import app.cadence.android.ui.theme.LinenCobaltTypography
 import app.cadence.android.ui.theme.LinenCoursePalette
 import app.cadence.android.ui.theme.LinenUiFont
@@ -135,7 +137,9 @@ fun CourseEditorScreen(
             } ?: "",
         )
     }
-    var note by remember(existing?.course?.id) { mutableStateOf(existing?.course?.note ?: "") }
+    var note by remember(existing?.course?.id) {
+        mutableStateOf(CourseNoteFormatter.cleanNote(existing?.course?.note ?: ""))
+    }
 
     var nextDraftKey by remember { mutableIntStateOf(100) }
     val drafts = remember(existing?.course?.id, target.prefillDayOfWeek, target.prefillStartNode, target.prefillStep) {
@@ -177,7 +181,7 @@ fun CourseEditorScreen(
         }
     }
 
-    val topHairline = colors.hairline.copy(alpha = 0.72f)
+    val topHairline = colors.hairline
 
     fun attemptSave() {
         val trimmedName = name.trim()
@@ -240,7 +244,7 @@ fun CourseEditorScreen(
                 .zIndex(4f)
                 .drawBehind {
                     drawRect(colors.paper)
-                    val lineH = 0.5.dp.toPx()
+                    val lineH = LinenCobaltStroke.hairline.toPx()
                     drawRect(
                         color = topHairline,
                         topLeft = Offset(0f, size.height - lineH),
@@ -262,14 +266,14 @@ fun CourseEditorScreen(
             val saveInteraction = remember { MutableInteractionSource() }
             Box(
                 modifier = Modifier
-                    .linenPressScale(saveInteraction, pressedScale = 0.94f)
+                    .linenPressScale(saveInteraction, pressedScale = 0.985f)
                     .background(colors.cobaltFill, CircleShape)
                     .clickable(
                         interactionSource = saveInteraction,
                         indication = null,
                         role = Role.Button,
                     ) { attemptSave() }
-                    .padding(horizontal = 18.dp, vertical = 8.dp),
+                    .padding(horizontal = 16.dp, vertical = 8.dp),
                 contentAlignment = Alignment.Center,
             ) {
                 Text(
@@ -328,7 +332,7 @@ fun CourseEditorScreen(
                         }
 
                         Spacer(Modifier.height(16.dp))
-                        LinenFormCaption(text = "莫兰迪课程色板")
+                        LinenFormCaption(text = "低饱和矿物色板")
                         CourseColorPalettePicker(
                             selectedHex = colorHex,
                             customHexInput = customHexInput,
@@ -410,7 +414,7 @@ private fun CourseColorPalettePicker(
     onCustomHexChange: (String) -> Unit,
 ) {
     val colors = LocalLinenColors.current
-    val rows = remember { LinenCoursePalette.presetHexColors.chunked(8) }
+    val rows = remember { LinenCoursePalette.presetHexColors.chunked(6) }
     val previewStyle = LinenCoursePalette.resolveCardStyle(selectedHex, colors.isDark)
 
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -449,7 +453,7 @@ private fun CourseColorPalettePicker(
                             Icon(
                                 imageVector = Icons.Rounded.Check,
                                 contentDescription = null,
-                                tint = Color.White,
+                                tint = colors.onCobalt,
                                 modifier = Modifier.size(14.dp),
                             )
                         }
@@ -468,7 +472,7 @@ private fun CourseColorPalettePicker(
                 LinenTextInput(
                     value = customHexInput,
                     onValueChange = onCustomHexChange,
-                    placeholder = "#4E6AF0",
+                    placeholder = "#3B6FD4",
                     mono = true,
                 )
             }

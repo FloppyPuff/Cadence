@@ -1,5 +1,7 @@
 package app.cadence.android.widget
 
+import android.appwidget.AppWidgetManager
+import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
@@ -105,11 +107,41 @@ object WidgetDeepLinks {
 }
 
 object WidgetRefreshHelper {
+    private val allProviderClasses = arrayOf(
+        FocusNextWidgetReceiver::class.java,
+        TodayListWidgetReceiver::class.java,
+        DualDayWidgetReceiver::class.java,
+        WeekGridWidgetReceiver::class.java,
+    )
+
+    fun hasAnyPlacedWidgets(context: Context): Boolean {
+        val appContext = context.applicationContext
+        val mgr = AppWidgetManager.getInstance(appContext)
+        return allProviderClasses.any { cls ->
+            runCatching { mgr.getAppWidgetIds(ComponentName(appContext, cls)).isNotEmpty() }
+                .getOrDefault(false)
+        }
+    }
+
     suspend fun refreshAll(context: Context) {
         val appContext = context.applicationContext
-        runCatching { FocusNextWidget().updateAll(appContext) }
-        runCatching { TodayListWidget().updateAll(appContext) }
-        runCatching { DualDayWidget().updateAll(appContext) }
-        runCatching { WeekGridWidget().updateAll(appContext) }
+        val mgr = AppWidgetManager.getInstance(appContext)
+        if (hasInstances(mgr, appContext, FocusNextWidgetReceiver::class.java)) {
+            runCatching { FocusNextWidget().updateAll(appContext) }
+        }
+        if (hasInstances(mgr, appContext, TodayListWidgetReceiver::class.java)) {
+            runCatching { TodayListWidget().updateAll(appContext) }
+        }
+        if (hasInstances(mgr, appContext, DualDayWidgetReceiver::class.java)) {
+            runCatching { DualDayWidget().updateAll(appContext) }
+        }
+        if (hasInstances(mgr, appContext, WeekGridWidgetReceiver::class.java)) {
+            runCatching { WeekGridWidget().updateAll(appContext) }
+        }
+    }
+
+    private fun hasInstances(mgr: AppWidgetManager, context: Context, cls: Class<*>): Boolean {
+        return runCatching { mgr.getAppWidgetIds(ComponentName(context, cls)).isNotEmpty() }
+            .getOrDefault(false)
     }
 }

@@ -10,6 +10,7 @@ import app.cadence.android.domain.usecase.BuildWeekGridUseCase
 import app.cadence.android.domain.usecase.CalculateCurrentWeekUseCase
 import app.cadence.android.domain.usecase.GetDayCoursesUseCase
 import app.cadence.android.domain.usecase.WeekGridData
+import app.cadence.android.domain.util.CourseNoteFormatter
 import app.cadence.android.domain.util.TimeSlotHelper
 import app.cadence.android.domain.util.WeekRangeFormatter
 import java.time.Duration
@@ -64,6 +65,10 @@ data class NextUpcomingSummary(
     val courseName: String,
     val room: String,
     val colorHex: String = "#3B5BFD",
+    /** 实验课以课名末尾「实验」判定（旧 note 不再参与类型判断）。 */
+    val isLab: Boolean = false,
+    /** 节次范围，如 `01-02`；单节为 `03`。 */
+    val sectionRange: String = "",
 )
 
 data class WidgetDayProjection(
@@ -102,6 +107,8 @@ data class WidgetFocusProjection(
     val autoSwitchedToTomorrow: Boolean,
     val focusedCourse: WidgetCourseRowModel?,
     val nextUpcomingSummary: NextUpcomingSummary?,
+    /** 焦点日「尚未结束」的课程（已上完的自动剔除），供 2×2 静态光谱按真实时长画段。 */
+    val spectrumCourses: List<WidgetCourseRowModel> = emptyList(),
 )
 
 data class WidgetDualDayProjection(
@@ -265,6 +272,13 @@ class WidgetDataMapper @Inject constructor(
             else -> FocusResolution(FocusWidgetState.TODAY_EMPTY, null, today, false)
         }
 
+        // 已结束课程不再进入光谱：今天只看剩余课；今日完结并切到明日时看明日全天
+        val spectrumCourses = when {
+            focusDate == today -> todayRaw.rows.filter { it.status != WidgetCourseStatus.FINISHED }
+            focusDate == tomorrowDate -> tomorrowRaw.rows
+            else -> emptyList()
+        }
+
         return WidgetFocusProjection(
             scheduleId = schedule.id,
             weekBadge = "W${weekInfo.displayWeek}",
@@ -279,6 +293,7 @@ class WidgetDataMapper @Inject constructor(
             autoSwitchedToTomorrow = autoSwitched,
             focusedCourse = focusedCourse,
             nextUpcomingSummary = nextUpcoming,
+            spectrumCourses = spectrumCourses,
         )
     }
 
@@ -387,10 +402,19 @@ class WidgetDataMapper @Inject constructor(
                 courseName = next.name,
                 room = next.room,
                 colorHex = next.colorHex,
+                isLab = CourseNoteFormatter.isLabCourseName(next.name),
+                sectionRange = formatWidgetSectionRange(next.startNode, next.endNode),
             )
         }
         return null
     }
+
+    private fun formatWidgetSectionRange(startNode: Int, endNode: Int): String =
+        if (startNode == endNode) {
+            "%02d".format(startNode)
+        } else {
+            "%02d-%02d".format(startNode, endNode)
+        }
 
     private data class BuiltDayRows(
         val isDayOff: Boolean,

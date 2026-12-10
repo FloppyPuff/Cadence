@@ -9,9 +9,10 @@ import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -29,6 +30,7 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -44,16 +46,17 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.draw.dropShadow
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.shadow.Shadow
+import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.layout.ParentDataModifier
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.DpOffset
-import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
@@ -69,21 +72,24 @@ import app.cadence.android.domain.util.WeekRangeFormatter
 import app.cadence.android.ui.components.CadenceLineIcons
 import app.cadence.android.ui.components.CourseGridCard
 import app.cadence.android.ui.components.LinenBackButton
+import app.cadence.android.ui.components.LinenCardActionTone
 import app.cadence.android.ui.components.LinenGroupedCard
 import app.cadence.android.ui.components.LinenInsetDivider
 import app.cadence.android.ui.components.LinenListRow
-import app.cadence.android.ui.components.LinenPill
-import app.cadence.android.ui.components.LinenPillTone
 import app.cadence.android.ui.components.LinenRuledSectionHead
 import app.cadence.android.ui.components.LinenSegmentedPillRow
 import app.cadence.android.ui.components.LinenSliderRow
 import app.cadence.android.ui.components.LinenSwitchRow
+import app.cadence.android.ui.components.LinenTopBarTonalButton
 import app.cadence.android.ui.components.linenEdgeArrivalHaptics
+import app.cadence.android.ui.components.linenPressScale
 import app.cadence.android.ui.haptics.LocalLinenHaptics
 import app.cadence.android.ui.theme.DisplayFontFamily
 import app.cadence.android.ui.theme.LinenCobaltRadius
 import app.cadence.android.ui.theme.LinenCobaltSpacing
+import app.cadence.android.ui.theme.LinenCobaltStroke
 import app.cadence.android.ui.theme.LinenCobaltTypography
+import app.cadence.android.ui.theme.LinenColorScheme
 import app.cadence.android.ui.theme.LinenThemeMode
 import app.cadence.android.ui.theme.LinenUiFont
 import app.cadence.android.ui.theme.LocalLinenColors
@@ -100,10 +106,12 @@ fun AppearanceScreen(
     currentWeekInfo: CurrentWeekInfo?,
     buildWeekGrid: BuildWeekGridUseCase,
     themeMode: LinenThemeMode,
+    colorScheme: LinenColorScheme,
     useDynamicColor: Boolean,
     onBack: () -> Unit,
     onUpdateSchedule: (ScheduleTableEntity) -> Unit,
     onThemeModeChange: (LinenThemeMode) -> Unit,
+    onColorSchemeChange: (LinenColorScheme) -> Unit,
     onDynamicColorChange: (Boolean) -> Unit,
     onToast: (String, Boolean) -> Unit,
 ) {
@@ -115,7 +123,7 @@ fun AppearanceScreen(
     val haptics = LocalLinenHaptics.current
     val scope = rememberCoroutineScope()
     val scrollState = rememberScrollState()
-    val topHairline = colors.hairline.copy(alpha = 0.72f)
+    val topHairline = colors.hairline
 
     // 滑块与开关使用本地即时状态实现 120Hz 真实课表实时预览，松手或切换时统一持久化
     var bgPath by remember(schedule.id, schedule.appearance.backgroundUri) {
@@ -336,7 +344,7 @@ fun AppearanceScreen(
                 .zIndex(4f)
                 .drawBehind {
                     drawRect(colors.paper)
-                    val lineH = 0.5.dp.toPx()
+                    val lineH = LinenCobaltStroke.hairline.toPx()
                     drawRect(
                         color = topHairline,
                         topLeft = Offset(0f, size.height - lineH),
@@ -364,9 +372,11 @@ fun AppearanceScreen(
                     overflow = TextOverflow.Ellipsis,
                 )
             }
-            LinenPill(
+            LinenTopBarTonalButton(
                 text = "恢复默认",
-                tone = LinenPillTone.NEUTRAL,
+                leadingIcon = null,
+                tone = LinenCardActionTone.NEUTRAL,
+                hapticOnClick = false,
                 onClick = {
                     haptics.click()
                     val oldBg = bgPath
@@ -421,10 +431,21 @@ fun AppearanceScreen(
                 .padding(start = LinenCobaltSpacing.margin, end = LinenCobaltSpacing.margin, top = 12.dp, bottom = 6.dp),
             contentAlignment = Alignment.Center,
         ) {
+            val maxCourseNode = remember(courses) {
+                courses.flatMap { it.nodes }.maxOfOrNull { it.startNode + it.step.coerceAtLeast(1) - 1 } ?: 0
+            }
+            val effectiveMaxNodes = remember(schedule.maxNodesPerDay, timeSlots.size, maxCourseNode) {
+                val raw = schedule.maxNodesPerDay.coerceAtLeast(1)
+                if (timeSlots.isNotEmpty()) {
+                    minOf(raw, maxOf(timeSlots.size, maxCourseNode).coerceAtLeast(1))
+                } else {
+                    raw
+                }
+            }
             AppearanceLivePreviewCard(
                 weekGrid = previewWeekGrid,
                 slotMap = slotMap,
-                maxNodesPerDay = schedule.maxNodesPerDay.coerceAtLeast(1),
+                maxNodesPerDay = effectiveMaxNodes,
                 bgPath = bgPath,
                 blurRadius = blurRadius,
                 dimAlpha = dimAlpha,
@@ -480,8 +501,98 @@ fun AppearanceScreen(
                                 onSelect = { idx -> onThemeModeChange(themeModes[idx]) },
                             )
                         }
+                        LinenInsetDivider(startIndent = 16.dp)
+                        // 配色风格（3 套双主题内置预设，带双色预览圆点）
+                        Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp)) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Text(
+                                    text = "配色风格",
+                                    color = colors.secondary,
+                                    style = LinenCobaltTypography.rowSub,
+                                    modifier = Modifier.weight(1f),
+                                )
+                                if (useDynamicColor && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                                    Text(
+                                        text = "壁纸已覆盖点缀色",
+                                        color = colors.tertiary,
+                                        style = LinenCobaltTypography.caption,
+                                    )
+                                }
+                            }
+                            Spacer(Modifier.height(10.dp))
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                LinenColorScheme.entries.forEach { preset ->
+                                    val selected = preset == colorScheme
+                                    val itemInteraction = remember(preset) { MutableInteractionSource() }
+                                    val canvasDot = if (colors.isDark) preset.darkCanvasPreview else preset.lightCanvasPreview
+                                    val accentDot = if (colors.isDark) preset.darkAccentPreview else preset.lightAccentPreview
+                                    val itemBg = if (selected) colors.cobaltSoft else colors.well
+                                    val itemBorder = if (selected) colors.cobalt else colors.hairline
+                                    val itemBorderWidth = if (selected) 1.dp else LinenCobaltStroke.hairline
+
+                                    Column(
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .linenPressScale(itemInteraction, pressedScale = 0.97f)
+                                            .clip(LinenCobaltRadius.ButtonShape)
+                                            .background(itemBg)
+                                            .border(itemBorderWidth, itemBorder, LinenCobaltRadius.ButtonShape)
+                                            .clickable(
+                                                interactionSource = itemInteraction,
+                                                indication = null,
+                                                role = Role.RadioButton,
+                                            ) {
+                                                if (!selected) {
+                                                    haptics.tick()
+                                                    onColorSchemeChange(preset)
+                                                }
+                                            }
+                                            .padding(horizontal = 6.dp, vertical = 10.dp),
+                                        horizontalAlignment = Alignment.CenterHorizontally,
+                                        verticalArrangement = Arrangement.spacedBy(7.dp),
+                                    ) {
+                                        // 双色预览圆点（左：画布色温，右：点缀主色）
+                                        Row(
+                                            horizontalArrangement = Arrangement.Center,
+                                            verticalAlignment = Alignment.CenterVertically,
+                                        ) {
+                                            Box(
+                                                modifier = Modifier
+                                                    .size(15.dp)
+                                                    .background(canvasDot, CircleShape)
+                                                    .border(0.5.dp, colors.borderControl, CircleShape),
+                                            )
+                                            Box(
+                                                modifier = Modifier
+                                                    .offset(x = (-4).dp)
+                                                    .size(15.dp)
+                                                    .background(accentDot, CircleShape)
+                                                    .border(0.5.dp, colors.borderControl, CircleShape),
+                                            )
+                                        }
+                                        Text(
+                                            text = preset.label,
+                                            color = if (selected) colors.ink else colors.secondary,
+                                            style = LinenCobaltTypography.caption.copy(
+                                                fontSize = 12.5.sp,
+                                                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                                            ),
+                                            maxLines = 1,
+                                            softWrap = false,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                    }
+                                }
+                            }
+                        }
                         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                            LinenInsetDivider()
+                            LinenInsetDivider(startIndent = 16.dp)
                             LinenSwitchRow(
                                 icon = CadenceLineIcons.Palette,
                                 label = "跟随壁纸取色",
@@ -755,17 +866,22 @@ private fun AppearanceLivePreviewCard(
     modifier: Modifier = Modifier,
 ) {
     val colors = LocalLinenColors.current
-    val previewShadow = Modifier.dropShadow(
-        shape = LinenCobaltRadius.CardShape,
-        shadow = Shadow(
-            radius = 12.dp,
-            color = if (colors.isDark) Color.Black else Color(0xFF0F1115),
-            offset = DpOffset(0.dp, 4.dp),
-            alpha = if (colors.isDark) 0.28f else 0.08f,
-        ),
-    )
 
-    val gridLineColor = colors.hairline.copy(alpha = if (colors.isDark) 0.45f else 0.72f)
+    val gridLineColor = if (colors.isDark) {
+        Color.White.copy(alpha = 0.055f)
+    } else {
+        colors.ink.copy(alpha = 0.055f)
+    }
+    val bottomFadeBrush = remember(colors.card) {
+        Brush.verticalGradient(
+            colorStops = arrayOf(
+                0.00f to Color.Transparent,
+                0.45f to colors.card.copy(alpha = 0.74f),
+                0.82f to colors.card,
+                1.00f to colors.card,
+            ),
+        )
+    }
     val fixedPreviewViewportHeight = 166.dp
     val scaledRowHeight = (nodeHeightDp * 0.80f).coerceIn(34f, 68f).dp
     val cornerDp = cardCornerDp.coerceIn(4, 16).dp
@@ -774,7 +890,7 @@ private fun AppearanceLivePreviewCard(
     }
     val visibleDayCount = weekGrid.columns.size.coerceAtLeast(1)
     val timeAxisWidth = if (showTimeAxisTimes) 34.dp else 20.dp
-    val headerBg = colors.paper.copy(alpha = if (bgPath != null) 0.86f else 1f)
+    val headerBg = colors.card.copy(alpha = if (bgPath != null) 0.88f else 1f)
 
     // 计算真实预览的起始节次窗口（默认第 1-4 节；若前 4 节全空则自动对齐到最早一门课的起始节）
     val windowStartNode = remember(weekGrid, maxNodesPerDay, hasRealCourses) {
@@ -794,12 +910,12 @@ private fun AppearanceLivePreviewCard(
     val windowRowCount = minOf(4, (maxNodesPerDay - windowStartNode + 1).coerceAtLeast(1))
     val windowEndNode = windowStartNode + windowRowCount - 1
 
+    // 彻底零阴影：bgSurface + 0.65dp borderHairline + 10dp 圆角
     Box(
         modifier = modifier
-            .then(previewShadow)
             .clip(LinenCobaltRadius.CardShape)
             .background(colors.card)
-            .border(0.75.dp, colors.hairline, LinenCobaltRadius.CardShape),
+            .border(LinenCobaltStroke.hairline, colors.hairline, LinenCobaltRadius.CardShape),
     ) {
         // 底层静态背景图预览
         ScheduleBackgroundLayer(
@@ -815,7 +931,7 @@ private fun AppearanceLivePreviewCard(
                 modifier = Modifier
                     .fillMaxWidth()
                     .background(headerBg)
-                    .padding(horizontal = 12.dp, vertical = 5.dp),
+                    .padding(horizontal = 12.dp, vertical = 6.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text(
@@ -824,18 +940,18 @@ private fun AppearanceLivePreviewCard(
                     style = LinenCobaltTypography.caption,
                     modifier = Modifier.weight(1f),
                 )
-                // 只读状态小标签：降噪为低饱和中性灰，避免与下方可调蓝色参数值混淆
                 Box(
                     modifier = Modifier
-                        .background(colors.well, CircleShape)
-                        .padding(horizontal = 7.dp, vertical = 1.5.dp),
+                        .background(colors.well, LinenCobaltRadius.BadgeShape)
+                        .border(LinenCobaltStroke.hairline, colors.hairline, LinenCobaltRadius.BadgeShape)
+                        .padding(horizontal = 6.dp, vertical = 1.5.dp),
                     contentAlignment = Alignment.Center,
                 ) {
                     Text(
                         text = "$visibleDayCount 天视图",
                         color = colors.secondary,
                         style = LinenCobaltTypography.caption.copy(
-                            fontSize = 11.sp,
+                            fontSize = 10.5.sp,
                             fontWeight = FontWeight.Medium,
                         ),
                         maxLines = 1,
@@ -850,9 +966,9 @@ private fun AppearanceLivePreviewCard(
                         .fillMaxWidth()
                         .background(headerBg)
                         .drawBehind {
-                            val lineH = 0.5.dp.toPx()
+                            val lineH = LinenCobaltStroke.hairline.toPx()
                             drawRect(
-                                color = gridLineColor,
+                                color = colors.hairline,
                                 topLeft = Offset(0f, size.height - lineH),
                                 size = Size(size.width, lineH),
                             )
@@ -911,12 +1027,11 @@ private fun AppearanceLivePreviewCard(
                     }
                 }
 
-                // 真实课表前 4 节微网格（底部留出 12.dp 呼吸间距）
+                // 真实课表前 4 节微网格 + 底部 24dp 背景色平滑渐隐遮罩（消除第 3 节生硬截断）
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(fixedPreviewViewportHeight)
-                        .padding(bottom = 12.dp)
                         .clipToBounds(),
                 ) {
                     Row(
@@ -970,8 +1085,9 @@ private fun AppearanceLivePreviewCard(
                             }
                         }
 
-                        // 右侧真实课卡网格
-                        BoxWithConstraints(
+                        // 右侧真实课卡网格（自定义 Layout 消除 BoxWithConstraints 滑块拖动期子组合）
+                        val previewCardShape = remember(cornerDp) { RoundedCornerShape(cornerDp) }
+                        Layout(
                             modifier = Modifier
                                 .weight(1f)
                                 .fillMaxHeight()
@@ -995,66 +1111,94 @@ private fun AppearanceLivePreviewCard(
                                         }
                                     }
                                 },
-                        ) {
-                            val colWidthDp = maxWidth / visibleDayCount
-                            weekGrid.columns.forEachIndexed { colIndex, col ->
-                                val colOffsetX = colWidthDp * colIndex
-                                col.conflictGroups.forEach { group ->
-                                    val primary = group.primary
-                                    if (primary.endNode < windowStartNode || primary.startNode > windowEndNode) {
-                                        return@forEach
-                                    }
-                                    val clampedStart = primary.startNode.coerceIn(windowStartNode, windowEndNode)
-                                    val clampedEnd = primary.endNode.coerceIn(clampedStart, windowEndNode)
-                                    val span = (clampedEnd - clampedStart + 1).coerceAtLeast(1)
-                                    val topOffsetY = scaledRowHeight * (clampedStart - windowStartNode)
-                                    val blockHeight = scaledRowHeight * span
-                                    val showConflictBadge = group.hasConflict && (
-                                        primary.isCurrentWeek || group.allItems.map { it.course.id }.distinct().size > 1
-                                    )
+                            content = {
+                                val previewFontSizeSp = (fontSizeSp * 0.86f).roundToInt().coerceAtLeast(9)
+                                weekGrid.columns.forEachIndexed { colIndex, col ->
+                                    col.conflictGroups.forEach { group ->
+                                        val primary = group.primary
+                                        if (primary.endNode < windowStartNode || primary.startNode > windowEndNode) {
+                                            return@forEach
+                                        }
+                                        val clampedStart = primary.startNode.coerceIn(windowStartNode, windowEndNode)
+                                        val clampedEnd = primary.endNode.coerceIn(clampedStart, windowEndNode)
+                                        val span = (clampedEnd - clampedStart + 1).coerceAtLeast(1)
+                                        val blockHeight = scaledRowHeight * span
+                                        val showConflictBadge = group.hasConflict && (
+                                            primary.isCurrentWeek || group.allItems.map { it.course.id }.distinct().size > 1
+                                        )
 
-                                    // 预览卡片比主课表窄约 40dp，按微缩比例轻调字号使居中完整房号与主课表观感一致，避免 3A2... 截断
-                                    val previewFontSizeSp = (fontSizeSp * 0.86f).roundToInt().coerceAtLeast(9)
-                                    CourseGridCard(
-                                        title = primary.course.name,
-                                        room = primary.node.room,
-                                        teacher = primary.node.teacher,
-                                        note = primary.course.note,
-                                        colorHex = primary.course.colorHex,
-                                        isCurrentWeek = primary.isCurrentWeek,
-                                        cardCornerRadius = cornerDp,
-                                        cardAlpha = cardAlpha,
-                                        fontSizeSp = previewFontSizeSp,
-                                        showTeacher = showTeacher,
-                                        cardHeightDp = blockHeight,
-                                        showLocation = showLocation,
-                                        showNote = showNote,
-                                        centerText = centerCardText,
-                                        nonCurrentWeekAlpha = nonCurrentAlpha,
-                                        conflictBadgeCount = if (showConflictBadge) group.conflictCount else 0,
-                                        compactPadding = true,
-                                        modifier = Modifier
-                                            .offset {
-                                                IntOffset(
-                                                    x = colOffsetX.roundToPx(),
-                                                    y = topOffsetY.roundToPx(),
-                                                )
-                                            }
-                                            .size(width = colWidthDp, height = blockHeight)
-                                            .padding(horizontal = 2.dp, vertical = 2.dp),
-                                    )
+                                        // 预览卡片比主课表窄约 40dp，按微缩比例轻调字号使居中完整房号与主课表观感一致，避免 3A2... 截断
+                                        CourseGridCard(
+                                            title = primary.course.name,
+                                            room = primary.node.room,
+                                            teacher = primary.node.teacher,
+                                            note = primary.course.note,
+                                            colorHex = primary.course.colorHex,
+                                            isCurrentWeek = primary.isCurrentWeek,
+                                            cardCornerRadius = cornerDp,
+                                            sharedShape = previewCardShape,
+                                            cardAlpha = cardAlpha,
+                                            fontSizeSp = previewFontSizeSp,
+                                            showTeacher = showTeacher,
+                                            cardHeightDp = blockHeight,
+                                            showLocation = showLocation,
+                                            showNote = showNote,
+                                            centerText = centerCardText,
+                                            nonCurrentWeekAlpha = nonCurrentAlpha,
+                                            conflictBadgeCount = if (showConflictBadge) group.conflictCount else 0,
+                                            compactPadding = true,
+                                            modifier = PreviewGridSlotModifier(
+                                                colIndex = colIndex,
+                                                rowOffset = clampedStart - windowStartNode,
+                                                spanRows = span,
+                                            ).padding(horizontal = 2.dp, vertical = 2.dp),
+                                        )
+                                    }
+                                }
+                            },
+                        ) { measurables, constraints ->
+                            val totalW = constraints.maxWidth.coerceAtLeast(1)
+                            val rowHPx = scaledRowHeight.toPx()
+                            val totalH = constraints.maxHeight.coerceAtLeast((rowHPx * windowRowCount).roundToInt())
+                            val colW = totalW.toFloat() / visibleDayCount.coerceAtLeast(1)
+                            val placements = measurables.map { measurable ->
+                                val slot = measurable.parentData as? PreviewGridSlotData
+                                if (slot != null) {
+                                    val xStart = (colW * slot.colIndex).roundToInt()
+                                    val xEnd = (colW * (slot.colIndex + 1)).roundToInt()
+                                    val w = (xEnd - xStart).coerceAtLeast(1)
+                                    val yStart = (rowHPx * slot.rowOffset).roundToInt()
+                                    val yEnd = (rowHPx * (slot.rowOffset + slot.spanRows)).roundToInt()
+                                    val h = (yEnd - yStart).coerceAtLeast(1)
+                                    val placeable = measurable.measure(Constraints.fixed(w, h))
+                                    Triple(placeable, xStart, yStart)
+                                } else {
+                                    val placeable = measurable.measure(constraints.copy(minWidth = 0, minHeight = 0))
+                                    Triple(placeable, 0, 0)
+                                }
+                            }
+                            layout(totalW, totalH) {
+                                placements.forEach { (placeable, x, y) ->
+                                    placeable.placeRelative(x, y)
                                 }
                             }
                         }
                     }
+                    // 底部 56dp 背景色平滑渐隐遮罩，彻底遮净浅色下第 3 节底部微露字符
+                    Spacer(
+                        modifier = Modifier
+                            .align(Alignment.BottomCenter)
+                            .fillMaxWidth()
+                            .height(56.dp)
+                            .background(bottomFadeBrush),
+                    )
                 }
             } else {
-                // 空课表兜底：展示 3 列样板课，完整响应全部开关与滑块
+                // 空课表兜底：展示 3 列样板课，完整响应全部开关与滑块 + 底部 24dp 渐隐遮罩
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(fixedPreviewViewportHeight)
-                        .padding(bottom = 12.dp)
                         .clipToBounds(),
                 ) {
                     Row(
@@ -1087,7 +1231,7 @@ private fun AppearanceLivePreviewCard(
                                 room = "北3A203",
                                 teacher = "蒋巍巍",
                                 note = "带实验报告",
-                                colorHex = "#4E6AF0",
+                                colorHex = "#3B6FD4",
                                 isCurrentWeek = true,
                                 cardCornerRadius = cornerDp,
                                 cardAlpha = cardAlpha,
@@ -1110,7 +1254,7 @@ private fun AppearanceLivePreviewCard(
                                 room = "北3C403",
                                 teacher = "彭春",
                                 note = "双周上机",
-                                colorHex = "#0EA5A4",
+                                colorHex = "#2E855E",
                                 isCurrentWeek = true,
                                 cardCornerRadius = cornerDp,
                                 cardAlpha = cardAlpha,
@@ -1151,8 +1295,30 @@ private fun AppearanceLivePreviewCard(
                             }
                         }
                     }
+                    Spacer(
+                        modifier = Modifier
+                            .align(Alignment.BottomCenter)
+                            .fillMaxWidth()
+                            .height(56.dp)
+                            .background(bottomFadeBrush),
+                    )
                 }
             }
         }
     }
+}
+
+private data class PreviewGridSlotData(
+    val colIndex: Int,
+    val rowOffset: Int,
+    val spanRows: Int,
+)
+
+private class PreviewGridSlotModifier(
+    private val colIndex: Int,
+    private val rowOffset: Int,
+    private val spanRows: Int,
+) : ParentDataModifier {
+    override fun Density.modifyParentData(parentData: Any?): Any =
+        PreviewGridSlotData(colIndex = colIndex, rowOffset = rowOffset, spanRows = spanRows)
 }

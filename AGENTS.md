@@ -10,7 +10,7 @@
 - **应用标识**：
   - 工程名 / 显示名：`Cadence`
   - `namespace` / `applicationId`：`app.cadence.android`（DeepLink scheme：`cadence://`）
-  - 数据库 / 偏好文件：`cadence.db`（Room v2）/ `cadence_prefs`（DataStore）
+  - 数据库 / 偏好文件：`cadence.db`（Room v3，含 v2→v3 备注性质清理迁移）/ `cadence_prefs`（DataStore）
 - **仓库纯净原则**：
   - 严禁在 `d:\DesktopFolder\Code\Schedule` 根目录或源码树内写入临时脚本、截图、导出备份或交接草稿；临时产物统一放到会话 Artifact 的 `scratch/`。
   - 严禁提交 `signing.properties`、`*.jks`、个人课表 JSON/ICS 导出或私有测试 PDF。
@@ -55,7 +55,7 @@ adb shell am broadcast -a app.cadence.harness.SEED -n app.cadence.android.harnes
 
 | 包路径 | 职责 |
 | :--- | :--- |
-| `data/local/db/` | Room v2 数据库（`ScheduleDatabase`）、6 张核心表（`ScheduleEntities`）、DAO、`ScheduleTypeConverters`、`DefaultScheduleSeeder` |
+| `data/local/db/` | Room v3 数据库（`ScheduleDatabase`）、6 张核心表（`ScheduleEntities`）、DAO、`ScheduleTypeConverters`、`DefaultScheduleSeeder` |
 | `data/local/prefs/` | `UserPreferencesDataStore`（`activeScheduleId`、`themeMode`、`useDynamicColor`、`hapticsEnabled`、`motionSpeed`、`notificationGuideCompleted`） |
 | `data/parser/` | PDF 坐标级提取（`PdfScheduleExtractor`）、启发式文本/周次解析、JSON 备份序列化、标准 `.ics` 导出 |
 | `data/repository/` | `ScheduleRepository` / `ScheduleRepositoryImpl` 统一数据门面 |
@@ -107,8 +107,8 @@ adb shell am broadcast -a app.cadence.harness.SEED -n app.cadence.android.harnes
 - **严禁破坏的已验收 UI 资产**：
   - 7 列课表居中排版、紧凑房号无截断（含「外观与主题」7 天实时预览卡片 `2dp` 列距与 `compactPadding` 零 `3A2...` 截断）、非本周虚线框、冲突 `+1` 角标；
   - 去浊减法无脏阴影按钮体系（`CircleShape` 卡片/顶栏胶囊、收敛渐变 `LinenPrimaryButton`、无框纯色危险胶囊）；
-  - 底部悬浮横向展开液态 Tab 栏（3-Tab 平级轻切，不做容器变形）及课表页底部留白不遮挡晚课；
-  - 「今日」页右下角双态悬浮钮（`查看课表` / `回到今日`）、课表「回到本周」悬浮钮、两步空白格 `+`（含 `↑/↓` 节数步进）、`jellyTouch` 物理回弹。
+  - 底部「无界渐隐」Tab 栏（无外框、纸色渐隐承托、选中项紧致墨黑/反色胶囊丸 + 实心图标与标签，未选中仅图标；3-Tab 平级轻切、不做容器变形，保留跟手拖拽切页）及课表页底部留白不遮挡晚课；
+  - 「今日」页仅在浏览非今日日期时出现的「回到今日」悬浮钮（今日页不再提供「查看课表」入口，底部 Tab 栏已可直达课表）、课表「回到本周」悬浮钮、两步空白格 `+`（含 `↑/↓` 节数步进）、`jellyTouch` 物理回弹。
 
 ---
 

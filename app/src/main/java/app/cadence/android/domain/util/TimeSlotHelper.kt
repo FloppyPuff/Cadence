@@ -10,10 +10,11 @@ import java.time.format.DateTimeFormatter
 object TimeSlotHelper {
 
     private val hhmmFormatter: DateTimeFormatter = DateTimeFormatter.ofPattern("HH:mm")
+    private val hhmmRegex: Regex = Regex("^\\d{1,2}:\\d{2}$")
 
     fun parseTimeOrNull(raw: String): LocalTime? {
         val trimmed = raw.trim()
-        if (!Regex("^\\d{1,2}:\\d{2}$").matches(trimmed)) return null
+        if (!hhmmRegex.matches(trimmed)) return null
         val normalized = if (trimmed.length == 4) "0$trimmed" else trimmed
         return runCatching { LocalTime.parse(normalized, hhmmFormatter) }.getOrNull()
     }

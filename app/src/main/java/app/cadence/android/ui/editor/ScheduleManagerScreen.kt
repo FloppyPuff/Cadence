@@ -89,6 +89,7 @@ import app.cadence.android.ui.haptics.LocalLinenHaptics
 import app.cadence.android.ui.theme.DisplayFontFamily
 import app.cadence.android.ui.theme.LinenCobaltRadius
 import app.cadence.android.ui.theme.LinenCobaltSpacing
+import app.cadence.android.ui.theme.LinenCobaltStroke
 import app.cadence.android.ui.theme.LinenCobaltTypography
 import app.cadence.android.ui.theme.LocalLinenColors
 import java.time.DayOfWeek
@@ -143,19 +144,14 @@ fun QuickScheduleSwitchSheet(
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Box(
-                        modifier = Modifier
-                            .size(LinenCobaltSpacing.iconSlot)
-                            .background(
-                                if (isActive) colors.cobaltSoft else colors.well,
-                                CircleShape,
-                            ),
+                        modifier = Modifier.size(LinenCobaltSpacing.iconSlot),
                         contentAlignment = Alignment.Center,
                     ) {
                         Icon(
-                            imageVector = if (isActive) Icons.Rounded.Check else Icons.Rounded.CalendarMonth,
+                            imageVector = if (isActive) CadenceLineIcons.Check else CadenceLineIcons.CalendarGrid,
                             contentDescription = null,
                             tint = if (isActive) colors.cobalt else colors.secondary,
-                            modifier = Modifier.size(16.dp),
+                            modifier = Modifier.size(18.dp),
                         )
                     }
                     Spacer(Modifier.width(LinenCobaltSpacing.iconTextGap))
@@ -179,7 +175,7 @@ fun QuickScheduleSwitchSheet(
                         )
                     }
                     if (isActive) {
-                        LinenPill(text = "当前", tone = LinenPillTone.COBALT)
+                        LinenPill(text = "当前", tone = LinenPillTone.SUCCESS)
                     }
                 }
                 if (idx < schedules.lastIndex) {
@@ -225,7 +221,7 @@ fun ScheduleManagerScreen(
     var isCreatingNew by remember { mutableStateOf(false) }
     var pendingDelete by remember { mutableStateOf<ScheduleTableEntity?>(null) }
 
-    val topHairline = colors.hairline.copy(alpha = 0.72f)
+    val topHairline = colors.hairline
 
     Box(
         modifier = Modifier
@@ -240,7 +236,7 @@ fun ScheduleManagerScreen(
                     .zIndex(4f)
                     .drawBehind {
                         drawRect(colors.paper)
-                        val lineH = 0.5.dp.toPx()
+                        val lineH = LinenCobaltStroke.hairline.toPx()
                         drawRect(
                             color = topHairline,
                             topLeft = Offset(0f, size.height - lineH),
@@ -325,8 +321,8 @@ fun ScheduleManagerScreen(
                                 Box(
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .height(0.5.dp)
-                                        .background(colors.hairline.copy(alpha = 0.65f)),
+                                        .height(LinenCobaltStroke.hairline)
+                                        .background(colors.cardDivider),
                                 )
                                 Spacer(Modifier.height(11.dp))
                                 Row(
@@ -370,6 +366,12 @@ fun ScheduleManagerScreen(
                             }
                         }
                     }
+                    Text(
+                        text = "支持创建多套课表，方便不同学期快速切换。",
+                        color = colors.tertiary,
+                        style = LinenCobaltTypography.caption,
+                        modifier = Modifier.padding(horizontal = 4.dp),
+                    )
                 }
                 Spacer(Modifier.navigationBarsPadding().height(32.dp))
             }
@@ -612,6 +614,9 @@ private fun ScheduleEditorBottomSheet(
                                     .clickable(role = Role.RadioButton) {
                                         haptics.tick()
                                         selectedTemplateId = tpl.template.id
+                                        if (tpl.slots.isNotEmpty()) {
+                                            maxNodes = tpl.slots.size.coerceIn(6, 16)
+                                        }
                                     }
                                     .padding(horizontal = 14.dp, vertical = 11.dp),
                                 verticalAlignment = Alignment.CenterVertically,
@@ -765,16 +770,21 @@ private fun CompactNumberStepper(
         ) {
             Box(
                 modifier = Modifier
-                    .size(30.dp)
+                    .size(28.dp)
                     .background(if (canDec) colors.well else Color.Transparent, CircleShape)
+                    .border(
+                        width = if (canDec) LinenCobaltStroke.hairline else 0.dp,
+                        color = if (canDec) colors.hairline else Color.Transparent,
+                        shape = CircleShape,
+                    )
                     .clickable(enabled = canDec, role = Role.Button, onClick = onDec),
                 contentAlignment = Alignment.Center,
             ) {
                 Icon(
-                    imageVector = Icons.Rounded.Remove,
+                    imageVector = CadenceLineIcons.Minus,
                     contentDescription = "减少",
                     tint = if (canDec) colors.ink else colors.tertiary,
-                    modifier = Modifier.size(16.dp),
+                    modifier = Modifier.size(15.dp),
                 )
             }
             Text(
@@ -789,16 +799,21 @@ private fun CompactNumberStepper(
             )
             Box(
                 modifier = Modifier
-                    .size(30.dp)
+                    .size(28.dp)
                     .background(if (canInc) colors.well else Color.Transparent, CircleShape)
+                    .border(
+                        width = if (canInc) LinenCobaltStroke.hairline else 0.dp,
+                        color = if (canInc) colors.hairline else Color.Transparent,
+                        shape = CircleShape,
+                    )
                     .clickable(enabled = canInc, role = Role.Button, onClick = onInc),
                 contentAlignment = Alignment.Center,
             ) {
                 Icon(
-                    imageVector = Icons.Rounded.Add,
+                    imageVector = CadenceLineIcons.Plus,
                     contentDescription = "增加",
                     tint = if (canInc) colors.ink else colors.tertiary,
-                    modifier = Modifier.size(16.dp),
+                    modifier = Modifier.size(15.dp),
                 )
             }
         }

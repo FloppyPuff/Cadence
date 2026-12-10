@@ -59,8 +59,8 @@ fun LinenSliderRow(
 
     val trackBg = colors.well
     val activeTrack = colors.cobaltFill
-    val thumbFill = if (colors.isDark) Color(0xFFF5F7FA) else Color.White
-    val thumbRim = if (colors.isDark) colors.cobaltFill else colors.cobaltFill.copy(alpha = 0.72f)
+    val thumbFill = if (colors.isDark) colors.ink else Color.White
+    val thumbRim = colors.cobaltFill
 
     Column(
         modifier = modifier
@@ -157,12 +157,7 @@ fun LinenSliderRow(
                 )
             }
 
-            // 极简微立体圆滑块（轻偏移柔影，无系统光晕且不越界）
-            drawCircle(
-                color = colors.switchThumbShadowColor.copy(alpha = colors.switchThumbShadowAlpha * 0.45f),
-                radius = thumbRadius + 0.5.dp.toPx(),
-                center = Offset(thumbCenterX, centerY + 1.2.dp.toPx()),
-            )
+            // 零阴影纯平滑块
             drawCircle(
                 color = thumbFill,
                 radius = thumbRadius,
@@ -170,9 +165,9 @@ fun LinenSliderRow(
             )
             drawCircle(
                 color = thumbRim,
-                radius = thumbRadius - 1.dp.toPx(),
+                radius = thumbRadius - 0.85.dp.toPx(),
                 center = Offset(thumbCenterX, centerY),
-                style = Stroke(width = 1.75.dp.toPx()),
+                style = Stroke(width = 1.5.dp.toPx()),
             )
         }
     }

@@ -1,6 +1,7 @@
 package app.cadence.android.data.parser
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -104,6 +105,7 @@ class ScheduleTextParserTest {
         assertEquals(listOf(12, 14), satPractice.weeks)
         assertEquals(6, satPractice.startNode)
         assertEquals(9, satPractice.endNode)
-        assertTrue(satPractice.note.contains("实践"))
+        assertEquals("实践", satPractice.natureTag)
+        assertFalse("课程性质不得再污染备注", satPractice.note.contains("实践"))
     }
 }

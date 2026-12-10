@@ -38,17 +38,16 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.dropShadow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.graphics.shadow.Shadow
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
-import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import app.cadence.android.ui.theme.LinenCobaltRadius
+import app.cadence.android.ui.theme.LinenCobaltStroke
 import app.cadence.android.ui.theme.LinenCobaltTypography
 import app.cadence.android.ui.theme.LinenMotion
 import app.cadence.android.ui.theme.LinenUiFont
@@ -90,6 +89,7 @@ fun LinenToastOverlay(
             delay(toast.durationMs)
             visible = false
             delay(180L)
+            renderedToast = null
             onDismiss()
         } else {
             visible = false
@@ -97,15 +97,9 @@ fun LinenToastOverlay(
     }
 
     val current = renderedToast ?: return
-    val toastBg = (if (colors.isDark) colors.floatingBar else Color.White).copy(
-        alpha = if (colors.isDark) 0.96f else 0.97f,
-    )
-    val toastInk = if (colors.isDark) Color(0xFFF8FAFC) else Color(0xFF1E293B)
-    val toastBorder = when {
-        current.isError -> colors.danger.copy(alpha = if (colors.isDark) 0.36f else 0.24f)
-        colors.isDark -> Color.White.copy(alpha = 0.16f)
-        else -> Color(0x14000000)
-    }
+    val toastBg = colors.card
+    val toastInk = colors.ink
+    val toastBorder = if (current.isError) colors.dangerBorder else colors.borderControl
     val badgeColor = if (current.isError) colors.danger else colors.success
 
     val badgePop = remember(current.id) { Animatable(if (reducedMotion) 1f else 0.6f) }
@@ -116,28 +110,6 @@ fun LinenToastOverlay(
         } else {
             badgePop.snapTo(1f)
         }
-    }
-
-    val toastShadow = if (!colors.isDark) {
-        Modifier.dropShadow(
-            shape = CircleShape,
-            shadow = Shadow(
-                radius = 12.dp,
-                color = Color(0xFF0F1115),
-                offset = DpOffset(0.dp, 4.dp),
-                alpha = 0.10f,
-            ),
-        )
-    } else {
-        Modifier.dropShadow(
-            shape = CircleShape,
-            shadow = Shadow(
-                radius = 12.dp,
-                color = Color.Black,
-                offset = DpOffset(0.dp, 4.dp),
-                alpha = 0.28f,
-            ),
-        )
     }
 
     AnimatedVisibility(
@@ -179,11 +151,10 @@ fun LinenToastOverlay(
             Row(
                 modifier = Modifier
                     .widthIn(max = 310.dp)
-                    .defaultMinSize(minHeight = 36.dp)
-                    .then(toastShadow)
-                    .background(toastBg, CircleShape)
-                    .border(1.dp, toastBorder, CircleShape)
-                    .padding(horizontal = 13.dp, vertical = 7.dp),
+                    .defaultMinSize(minHeight = 38.dp)
+                    .background(toastBg, LinenCobaltRadius.PillShape)
+                    .border(LinenCobaltStroke.control, toastBorder, LinenCobaltRadius.PillShape)
+                    .padding(horizontal = 14.dp, vertical = 7.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Box(
@@ -200,7 +171,7 @@ fun LinenToastOverlay(
                     Icon(
                         imageVector = if (current.isError) Icons.Rounded.Close else Icons.Rounded.Check,
                         contentDescription = null,
-                        tint = Color.White,
+                        tint = if (colors.isDark) colors.paper else Color.White,
                         modifier = Modifier.size(11.dp),
                     )
                 }

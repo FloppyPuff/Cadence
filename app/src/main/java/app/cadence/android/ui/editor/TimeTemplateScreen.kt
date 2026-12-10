@@ -45,6 +45,7 @@ import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.zIndex
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
@@ -79,6 +80,7 @@ import app.cadence.android.ui.haptics.LocalLinenHaptics
 import app.cadence.android.ui.theme.DisplayFontFamily
 import app.cadence.android.ui.theme.LinenCobaltRadius
 import app.cadence.android.ui.theme.LinenCobaltSpacing
+import app.cadence.android.ui.theme.LinenCobaltStroke
 import app.cadence.android.ui.theme.LinenCobaltTypography
 import app.cadence.android.ui.theme.LocalLinenColors
 
@@ -130,7 +132,7 @@ fun TimeTemplateScreen(
     val colors = LocalLinenColors.current
     val haptics = LocalLinenHaptics.current
     val scrollState = rememberScrollState()
-    val topHairline = colors.hairline.copy(alpha = 0.72f)
+    val topHairline = colors.hairline
     val usageByTemplate = remember(allSchedules) {
         allSchedules.groupingBy { it.timeTableTemplateId }.eachCount()
     }
@@ -148,7 +150,7 @@ fun TimeTemplateScreen(
                     .zIndex(4f)
                     .drawBehind {
                         drawRect(colors.paper)
-                        val lineH = 0.5.dp.toPx()
+                        val lineH = LinenCobaltStroke.hairline.toPx()
                         drawRect(
                             color = topHairline,
                             topLeft = Offset(0f, size.height - lineH),
@@ -205,7 +207,7 @@ fun TimeTemplateScreen(
                         val firstStart = sorted.firstOrNull()?.startTime ?: "--:--"
                         val lastEnd = sorted.lastOrNull()?.endTime ?: "--:--"
 
-                        LinenGroupedCard(clipContent = false) {
+                        LinenGroupedCard {
                             Column(modifier = Modifier.padding(LinenCobaltSpacing.cardPadding)) {
                                 Row(
                                     modifier = Modifier.fillMaxWidth(),
@@ -234,8 +236,8 @@ fun TimeTemplateScreen(
                                 Box(
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .height(0.5.dp)
-                                        .background(colors.hairline.copy(alpha = 0.65f)),
+                                        .height(LinenCobaltStroke.hairline)
+                                        .background(colors.cardDivider),
                                 )
                                 Spacer(Modifier.height(11.dp))
                                 Row(
@@ -301,10 +303,19 @@ fun TimeTemplateScreen(
                             }
                         }
                     }
+                    Text(
+                        text = "支持自定义多套作息模板并绑定至不同课表。",
+                        color = colors.tertiary,
+                        style = LinenCobaltTypography.caption,
+                        modifier = Modifier.padding(horizontal = 4.dp),
+                    )
                 }
                 Spacer(Modifier.navigationBarsPadding().height(32.dp))
             }
         }
+
+        // 系统手势条底部纯净遮罩：确保多套作息卡片或滚近底边时不会在手势条下方露出极淡圆弧描边
+        TimeTemplateBottomSafeScrim(modifier = Modifier.align(Alignment.BottomCenter))
 
         val toDelete = pendingDelete
         LinenModalDialog(
@@ -365,7 +376,7 @@ private fun TimeTemplateEditorView(
     val colors = LocalLinenColors.current
     val haptics = LocalLinenHaptics.current
     val scrollState = rememberScrollState()
-    val topHairline = colors.hairline.copy(alpha = 0.72f)
+    val topHairline = colors.hairline
 
     var name by remember(seed) { mutableStateOf(seed.initialName) }
     var activePick by remember { mutableStateOf<ActiveSlotTimePick?>(null) }
@@ -427,7 +438,7 @@ private fun TimeTemplateEditorView(
                 .zIndex(4f)
                 .drawBehind {
                     drawRect(colors.paper)
-                    val lineH = 0.5.dp.toPx()
+                    val lineH = LinenCobaltStroke.hairline.toPx()
                     drawRect(
                         color = topHairline,
                         topLeft = Offset(0f, size.height - lineH),
@@ -449,14 +460,14 @@ private fun TimeTemplateEditorView(
             val saveInteraction = remember { MutableInteractionSource() }
             Box(
                 modifier = Modifier
-                    .linenPressScale(saveInteraction, pressedScale = 0.94f)
+                    .linenPressScale(saveInteraction, pressedScale = 0.985f)
                     .background(colors.cobaltFill, CircleShape)
                     .clickable(
                         interactionSource = saveInteraction,
                         indication = null,
                         role = Role.Button,
                     ) { attemptSave() }
-                    .padding(horizontal = 18.dp, vertical = 8.dp),
+                    .padding(horizontal = 16.dp, vertical = 8.dp),
                 contentAlignment = Alignment.Center,
             ) {
                 Text(
@@ -529,7 +540,7 @@ private fun TimeTemplateEditorView(
                                     .size(width = 40.dp, height = 30.dp)
                                     .background(
                                         if (isValid) colors.cobaltSoft else colors.dangerSoft,
-                                        LinenCobaltRadius.FieldShape,
+                                        CircleShape,
                                     ),
                                 contentAlignment = Alignment.Center,
                             ) {
@@ -632,6 +643,9 @@ private fun TimeTemplateEditorView(
         }
         }
 
+        // 编辑态长列表同样覆盖系统手势条底部，杜绝第 12 节卡片/胶囊圆弧在手势条下方露头
+        TimeTemplateBottomSafeScrim(modifier = Modifier.align(Alignment.BottomCenter))
+
         // 双滚轮时间选择弹窗
         val pick = activePick
         LinenWheelTimePickerDialog(
@@ -716,6 +730,35 @@ private fun TimeSlotPickerPill(
             fontWeight = FontWeight.SemiBold,
             style = LinenCobaltTypography.countPill,
             textAlign = TextAlign.Center,
+        )
+    }
+}
+
+@Composable
+private fun TimeTemplateBottomSafeScrim(
+    modifier: Modifier = Modifier,
+) {
+    val colors = LocalLinenColors.current
+    val fadeBrush = remember(colors.paper) {
+        Brush.verticalGradient(
+            colorStops = arrayOf(
+                0.0f to colors.paper.copy(alpha = 0f),
+                1.0f to colors.paper,
+            ),
+        )
+    }
+    Column(modifier = modifier.fillMaxWidth()) {
+        Spacer(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(16.dp)
+                .background(fadeBrush),
+        )
+        Spacer(
+            modifier = Modifier
+                .fillMaxWidth()
+                .background(colors.paper)
+                .navigationBarsPadding(),
         )
     }
 }

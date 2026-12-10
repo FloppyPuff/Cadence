@@ -12,17 +12,48 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontVariation
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
 import app.cadence.android.R
 
 /**
- * Linen Cobalt 统一设计令牌（Single Source of Truth）
+ * Cadence 柔润极简扁平风设计令牌（Single Source of Truth）
  *
- * 字体体系：
- * - [DisplayFontFamily] (SpaceGrotesk)：展示标题、周次/日期/节次等宽数字与品牌微标
- * - [LinenUiFont] (FontFamily.SansSerif)：系统默认无衬线中文与正文
- * - [LinenMonoFont] (FontFamily.Monospace)：HEX 色值、JSON/ICS 路径或等宽代码展示
+ * 内置三套双主题配色预设（默认：暖纸刊物）：
+ * - [LinenColorScheme.WARM_PAPER]：暖纸刊物（护眼米白 / 暖炭灰 + 砖红点缀）
+ * - [LinenColorScheme.MINIMAL_MONO]：极简墨灰（中性白 / 平静暗灰 + 纯墨/柔白点缀）
+ * - [LinenColorScheme.SAGE_QUIET]：鼠尾草绿（清浅冷绿纸 / 深苔灰 + 鼠尾草点缀）
  */
+enum class LinenColorScheme(
+    val label: String,
+    val lightCanvasPreview: Color,
+    val lightAccentPreview: Color,
+    val darkCanvasPreview: Color,
+    val darkAccentPreview: Color,
+) {
+    WARM_PAPER(
+        label = "暖纸刊物",
+        lightCanvasPreview = Color(0xFFFAF9F6),
+        lightAccentPreview = Color(0xFFC85A32),
+        darkCanvasPreview = Color(0xFF1A1918),
+        darkAccentPreview = Color(0xFFDC7A54),
+    ),
+    MINIMAL_MONO(
+        label = "极简墨灰",
+        lightCanvasPreview = Color(0xFFFAFAFA),
+        lightAccentPreview = Color(0xFF18181B),
+        darkCanvasPreview = Color(0xFF191919),
+        darkAccentPreview = Color(0xFFE4E4E7),
+    ),
+    SAGE_QUIET(
+        label = "鼠尾草绿",
+        lightCanvasPreview = Color(0xFFF9FAF8),
+        lightAccentPreview = Color(0xFF3B6E5C),
+        darkCanvasPreview = Color(0xFF171918),
+        darkAccentPreview = Color(0xFF5DA38B),
+    ),
+}
+
 @OptIn(ExperimentalTextApi::class)
 val DisplayFontFamily = FontFamily(
     Font(
@@ -49,30 +80,61 @@ val LinenMonoFont: FontFamily = FontFamily.Monospace
 @Immutable
 data class LinenCobaltColors(
     val isDark: Boolean,
+    /** 页面画布 bgCanvas */
     val paper: Color,
+    /** 一级卡片面 bgSurface */
     val card: Color,
+    /** 抽屉与展开面板底 */
     val drawer: Color,
+    /** 弹窗/Toast 浮层表面 */
     val floatingBar: Color,
+    /** 次要按钮、分段轨道、提示条 bgSubtle */
     val well: Color,
+    /** 按压瞬时反馈 bgPressed */
+    val bgPressed: Color,
+    /** 精密超细结构线 borderHairline (0.65dp) */
     val hairline: Color,
+    /** 分组卡片内部水平分割线（深色提亮至 10% 保证清晰可辨） */
+    val cardDivider: Color,
+    /** 交互控件边界线 borderControl (0.75dp) */
+    val borderControl: Color,
+    /** Switch 关闭态滑块色 */
+    val switchOffThumb: Color,
+    /** 主墨色 inkPrimary */
     val ink: Color,
+    /** 正文文字 */
     val text: Color,
+    /** 次要文字 inkSecondary */
     val secondary: Color,
+    /** 弱化/分组标题文字 inkMuted */
     val tertiary: Color,
-    /** 文字、图标、链接、未填充描边与 Tab 选中态（严禁用于大面积白字实底按钮） */
+    /** 反色悬浮按钮底 invertedBg */
+    val invertedBg: Color,
+    /** 反色悬浮按钮字 invertedInk */
+    val invertedInk: Color,
+    /** 核心点缀色 accent（开启壁纸取色时仅替换此族） */
     val cobalt: Color,
-    /** 实底主按钮与开关选中轨道，固定配白字 [onCobalt] */
+    /** 主按钮与开关激活底（纯平单色，零渐变） */
     val cobaltFill: Color,
+    /** 点缀色微透明底 accentTint */
     val cobaltSoft: Color,
+    /** 点缀色微透明超细边 */
     val cobaltRest: Color,
+    /** 点缀色背景上的前景文字 onAccent（严格适配深浅明度对比） */
     val onCobalt: Color,
+    /** 危险语义色 */
     val danger: Color,
     val dangerSoft: Color,
+    val dangerBorder: Color,
+    /** 成功/生效语义色 */
     val success: Color,
     val successSoft: Color,
+    val successBorder: Color,
+    /** 警告/待授权语义色 */
     val warning: Color,
     val warningSoft: Color,
-    // 极简锐利按钮表面与微光令牌（深浅色完整分离，去浊减法）
+    val warningBorder: Color,
+    // 兼容既有按钮与底栏引用（全部严格收口为零阴影纯平色）
     val primaryGradientTop: Color,
     val primaryGradientBottom: Color,
     val primaryRimTop: Color,
@@ -107,14 +169,12 @@ data class LinenCobaltColors(
     val switchThumbShadowAlpha: Float,
     val pressOverlayColor: Color,
     val pressOverlayAlpha: Float,
-    // 液态果冻按压光学提亮 & 悬浮底栏液态玻璃高光令牌
     val primaryLuminousOverlay: Color,
     val surfaceLuminousOverlay: Color,
     val surfaceLuminousRim: Color,
     val tabCapsuleRimTop: Color,
     val tabCapsuleRimBottom: Color,
     val tabCapsuleGlow: Color,
-    // 方案 B 底部悬浮导航栏（高透玻璃外框 + 横向展开液态胶囊）深浅色专属令牌
     val tabBarSurfaceTop: Color,
     val tabBarSurfaceBottom: Color,
     val tabBarRimTop: Color,
@@ -123,227 +183,361 @@ data class LinenCobaltColors(
     val tabCapsuleBottom: Color,
     val tabSelectedFg: Color,
     val tabUnselectedFg: Color,
+    /** 分段控件内部选中块背景 */
+    val segmentedThumbBg: Color,
 )
 
-val LightLinenCobaltColors = LinenCobaltColors(
+private fun buildLinenPalette(
+    isDark: Boolean,
+    bgCanvas: Color,
+    bgSurface: Color,
+    bgSubtle: Color,
+    bgPressed: Color,
+    borderHairline: Color,
+    cardDivider: Color,
+    borderControl: Color,
+    inkPrimary: Color,
+    inkSecondary: Color,
+    inkMuted: Color,
+    accent: Color,
+    onAccent: Color,
+    accentTint: Color,
+    accentBorder: Color,
+    invertedBg: Color,
+    invertedInk: Color,
+    dockSurface: Color,
+    tabSelectedFg: Color,
+    segmentedThumbBg: Color,
+): LinenCobaltColors {
+    val danger = if (isDark) Color(0xFFE87A7A) else Color(0xFFDC2626)
+    val success = if (isDark) Color(0xFF4AC99B) else Color(0xFF059669)
+    val warning = if (isDark) Color(0xFFE5A94C) else Color(0xFFD97706)
+    val switchOffThumb = if (isDark) Color(0xFF8B909A) else Color.White
+    val tabCapsuleRim = accent.copy(alpha = 0.18f)
+
+    return LinenCobaltColors(
+        isDark = isDark,
+        paper = bgCanvas,
+        card = bgSurface,
+        drawer = bgSurface,
+        floatingBar = bgSurface,
+        well = bgSubtle,
+        bgPressed = bgPressed,
+        hairline = borderHairline,
+        cardDivider = cardDivider,
+        borderControl = borderControl,
+        switchOffThumb = switchOffThumb,
+        ink = inkPrimary,
+        text = inkPrimary,
+        secondary = inkSecondary,
+        tertiary = inkMuted,
+        invertedBg = invertedBg,
+        invertedInk = invertedInk,
+        cobalt = accent,
+        cobaltFill = accent,
+        cobaltSoft = accentTint,
+        cobaltRest = accentBorder,
+        onCobalt = onAccent,
+        danger = danger,
+        dangerSoft = danger.copy(alpha = 0.08f),
+        dangerBorder = danger.copy(alpha = 0.20f),
+        success = success,
+        successSoft = success.copy(alpha = 0.08f),
+        successBorder = success.copy(alpha = 0.20f),
+        warning = warning,
+        warningSoft = warning.copy(alpha = 0.08f),
+        warningBorder = warning.copy(alpha = 0.20f),
+        primaryGradientTop = accent,
+        primaryGradientBottom = accent,
+        primaryRimTop = Color.Transparent,
+        primaryRimBottom = Color.Transparent,
+        primaryGlowColor = Color.Transparent,
+        primaryGlowAlpha = 0f,
+        primaryContactShadowColor = Color.Transparent,
+        primaryContactShadowAlpha = 0f,
+        tonalAccentBg = accentTint,
+        tonalAccentFg = accent,
+        tonalAccentTop = accentTint,
+        tonalAccentBottom = accentTint,
+        tonalAccentBorder = accentBorder,
+        neutralBtnBg = bgSubtle,
+        neutralBtnTop = bgSubtle,
+        neutralBtnBottom = bgSubtle,
+        neutralBtnBorder = borderControl,
+        neutralBtnShadowColor = Color.Transparent,
+        neutralBtnShadowAlpha = 0f,
+        dangerBtnBg = danger.copy(alpha = 0.08f),
+        dangerBtnFg = danger,
+        dangerBtnTop = danger.copy(alpha = 0.08f),
+        dangerBtnBottom = danger.copy(alpha = 0.08f),
+        dangerBtnBorder = danger.copy(alpha = 0.20f),
+        floatingSurfaceTop = bgSubtle,
+        floatingSurfaceBottom = bgSubtle,
+        floatingRimTop = borderHairline,
+        floatingRimBottom = borderHairline,
+        floatingShadowColor = Color.Transparent,
+        floatingShadowAlpha = 0f,
+        switchThumbShadowColor = Color.Transparent,
+        switchThumbShadowAlpha = 0f,
+        pressOverlayColor = inkPrimary,
+        pressOverlayAlpha = 0.06f,
+        primaryLuminousOverlay = if (isDark) Color(0x1A000000) else Color(0x14000000),
+        surfaceLuminousOverlay = bgPressed.copy(alpha = if (isDark) 0.65f else 0.55f),
+        surfaceLuminousRim = borderControl,
+        tabCapsuleRimTop = tabCapsuleRim,
+        tabCapsuleRimBottom = tabCapsuleRim,
+        tabCapsuleGlow = Color.Transparent,
+        tabBarSurfaceTop = dockSurface,
+        tabBarSurfaceBottom = dockSurface,
+        tabBarRimTop = borderControl,
+        tabBarRimBottom = borderControl,
+        tabCapsuleTop = accentTint,
+        tabCapsuleBottom = accentTint,
+        tabSelectedFg = tabSelectedFg,
+        tabUnselectedFg = inkSecondary,
+        segmentedThumbBg = segmentedThumbBg,
+    )
+}
+
+// ── 方案 A：暖纸刊物（Warm Paper — 默认） ────────────────────────────────────
+
+val WarmPaperLightColors = buildLinenPalette(
     isDark = false,
-    paper = Color(0xFFF2F4F8),
-    card = Color(0xFFFFFFFF),
-    drawer = Color(0xFFF6F8FB),
-    floatingBar = Color(0xFFFFFFFF),
-    well = Color(0xFFEEF1F6),
-    hairline = Color(0xFFE2E6EF),
-    ink = Color(0xFF0F1115),
-    text = Color(0xFF2C313A),
-    secondary = Color(0xFF68707D),
-    tertiary = Color(0xFF9AA1AE),
-    cobalt = Color(0xFF3B5BFD),
-    cobaltFill = Color(0xFF3B5BFD),
-    cobaltSoft = Color(0x143B5BFD),
-    cobaltRest = Color(0x383B5BFD),
-    onCobalt = Color(0xFFFFFFFF),
-    danger = Color(0xFFDC2626),
-    dangerSoft = Color(0x14DC2626),
-    success = Color(0xFF059669),
-    successSoft = Color(0x14059669),
-    warning = Color(0xFFD97706),
-    warningSoft = Color(0x1AD97706),
-    primaryGradientTop = Color(0xFF3B5BFF),
-    primaryGradientBottom = Color(0xFF2F4EE8),
-    primaryRimTop = Color(0x38FFFFFF),
-    primaryRimBottom = Color(0x00FFFFFF),
-    primaryGlowColor = Color(0xFF0F172A),
-    primaryGlowAlpha = 0.10f,
-    primaryContactShadowColor = Color(0xFF0F172A),
-    primaryContactShadowAlpha = 0.09f,
-    tonalAccentBg = Color(0xFFEEF2FF),
-    tonalAccentFg = Color(0xFF2F4EE8),
-    tonalAccentTop = Color(0xFFEEF2FF),
-    tonalAccentBottom = Color(0xFFEEF2FF),
-    tonalAccentBorder = Color(0x142F4EE8),
-    neutralBtnBg = Color(0xFFF8FAFC),
-    neutralBtnTop = Color(0xFFF8FAFC),
-    neutralBtnBottom = Color(0xFFF8FAFC),
-    neutralBtnBorder = Color(0x140F172A),
-    neutralBtnShadowColor = Color(0xFF0F1115),
-    neutralBtnShadowAlpha = 0.0f,
-    dangerBtnBg = Color(0xFFFFF1F2),
-    dangerBtnFg = Color(0xFFE11D48),
-    dangerBtnTop = Color(0xFFFFF1F2),
-    dangerBtnBottom = Color(0xFFFFF1F2),
-    dangerBtnBorder = Color.Transparent,
-    floatingSurfaceTop = Color(0xFFFFFFFF),
-    floatingSurfaceBottom = Color(0xFFF6F8FC),
-    floatingRimTop = Color(0xD9FFFFFF),
-    floatingRimBottom = Color(0xCCD8DFEC),
-    floatingShadowColor = Color(0xFF0F1115),
-    floatingShadowAlpha = 0.11f,
-    switchThumbShadowColor = Color(0xFF0F1115),
-    switchThumbShadowAlpha = 0.16f,
-    pressOverlayColor = Color(0xFF0F1115),
-    pressOverlayAlpha = 0.08f,
-    primaryLuminousOverlay = Color(0x429EF4FF),
-    surfaceLuminousOverlay = Color(0x52FFFFFF),
-    surfaceLuminousRim = Color(0x99FFFFFF),
-    tabCapsuleRimTop = Color(0xBFFFFFFF),
-    tabCapsuleRimBottom = Color(0x1F3553E8),
-    tabCapsuleGlow = Color(0x243553E8),
-    tabBarSurfaceTop = Color(0xEBFFFFFF),
-    tabBarSurfaceBottom = Color(0xE0F8FAFF),
-    tabBarRimTop = Color(0xF2FFFFFF),
-    tabBarRimBottom = Color(0x47CBD5E1),
-    tabCapsuleTop = Color(0xFFEEF3FF),
-    tabCapsuleBottom = Color(0xFFDFE8FF),
-    tabSelectedFg = Color(0xFF3553E8),
-    tabUnselectedFg = Color(0xB864748B),
+    bgCanvas = Color(0xFFFAF9F6),
+    bgSurface = Color(0xFFFFFFFF),
+    bgSubtle = Color(0xFFF2EFE9),
+    bgPressed = Color(0xFFE8E4DC),
+    borderHairline = Color(0xFFE7E2D9),
+    cardDivider = Color(0xFFE7E2D9),
+    borderControl = Color(0xFFD6CFC3),
+    inkPrimary = Color(0xFF1C1917),
+    inkSecondary = Color(0xFF635D55),
+    inkMuted = Color(0xFF979086),
+    accent = Color(0xFFC85A32),
+    onAccent = Color(0xFFFFFFFF),
+    accentTint = Color(0xFFC85A32).copy(alpha = 0.12f),
+    accentBorder = Color(0xFFC85A32).copy(alpha = 0.22f),
+    invertedBg = Color(0xFF221E1B),
+    invertedInk = Color(0xFFFAF9F6),
+    dockSurface = Color(0xFFFFFFFF),
+    tabSelectedFg = Color(0xFFC85A32),
+    segmentedThumbBg = Color(0xFFFFFFFF),
 )
 
-val DarkLinenCobaltColors = LinenCobaltColors(
+val WarmPaperDarkColors = buildLinenPalette(
     isDark = true,
-    paper = Color(0xFF0C0D10),
-    card = Color(0xFF16181D),
-    drawer = Color(0xFF121419),
-    floatingBar = Color(0xFF1E2128),
-    well = Color(0xFF22252C),
-    hairline = Color(0xFF2A2E37),
-    ink = Color(0xFFF5F7FA),
-    text = Color(0xFFD5D9E2),
-    secondary = Color(0xFF9BA3B3),
-    tertiary = Color(0xFF768092),
-    cobalt = Color(0xFF8BA2FF),
-    cobaltFill = Color(0xFF4C62F5),
-    cobaltSoft = Color(0x268BA2FF),
-    cobaltRest = Color(0x524C62F5),
-    onCobalt = Color(0xFFFFFFFF),
-    danger = Color(0xFFF87171),
-    dangerSoft = Color(0x24F87171),
-    success = Color(0xFF34D399),
-    successSoft = Color(0x2434D399),
-    warning = Color(0xFFFBBF24),
-    warningSoft = Color(0x26FBBF24),
-    primaryGradientTop = Color(0xFF546EFF),
-    primaryGradientBottom = Color(0xFF465FE8),
-    primaryRimTop = Color(0x2EFFFFFF),
-    primaryRimBottom = Color(0x00FFFFFF),
-    primaryGlowColor = Color(0xFF000000),
-    primaryGlowAlpha = 0.24f,
-    primaryContactShadowColor = Color(0xFF000000),
-    primaryContactShadowAlpha = 0.20f,
-    tonalAccentBg = Color(0x298BA2FF),
-    tonalAccentFg = Color(0xFF9BB3FF),
-    tonalAccentTop = Color(0x298BA2FF),
-    tonalAccentBottom = Color(0x298BA2FF),
-    tonalAccentBorder = Color.Transparent,
-    neutralBtnBg = Color(0x0FFFFFFF),
-    neutralBtnTop = Color(0x0FFFFFFF),
-    neutralBtnBottom = Color(0x0FFFFFFF),
-    neutralBtnBorder = Color(0x1AFFFFFF),
-    neutralBtnShadowColor = Color(0xFF000000),
-    neutralBtnShadowAlpha = 0.0f,
-    dangerBtnBg = Color(0x2EFB7185),
-    dangerBtnFg = Color(0xFFFFB4BE),
-    dangerBtnTop = Color(0x2EFB7185),
-    dangerBtnBottom = Color(0x2EFB7185),
-    dangerBtnBorder = Color.Transparent,
-    floatingSurfaceTop = Color(0xFF252933),
-    floatingSurfaceBottom = Color(0xFF1C1F27),
-    floatingRimTop = Color(0x3DFFFFFF),
-    floatingRimBottom = Color(0x0DFFFFFF),
-    floatingShadowColor = Color(0xFF000000),
-    floatingShadowAlpha = 0.40f,
-    switchThumbShadowColor = Color(0xFF000000),
-    switchThumbShadowAlpha = 0.36f,
-    pressOverlayColor = Color(0xFF000000),
-    pressOverlayAlpha = 0.16f,
-    primaryLuminousOverlay = Color(0x3686E8FF),
-    surfaceLuminousOverlay = Color(0x1EFFFFFF),
-    surfaceLuminousRim = Color(0x47FFFFFF),
-    tabCapsuleRimTop = Color(0x4D9BB3FF),
-    tabCapsuleRimBottom = Color(0x0AFFFFFF),
-    tabCapsuleGlow = Color(0x309BB3FF),
-    tabBarSurfaceTop = Color(0xEB1F2430),
-    tabBarSurfaceBottom = Color(0xE0181C26),
-    tabBarRimTop = Color(0x33FFFFFF),
-    tabBarRimBottom = Color(0x08FFFFFF),
-    tabCapsuleTop = Color(0xFF333E5E),
-    tabCapsuleBottom = Color(0xFF27304B),
-    tabSelectedFg = Color(0xFF9BB3FF),
-    tabUnselectedFg = Color(0x75FFFFFF),
+    bgCanvas = Color(0xFF1A1918),
+    bgSurface = Color(0xFF22211F),
+    bgSubtle = Color(0xFF2B2926),
+    bgPressed = Color(0xFF34322E),
+    borderHairline = Color(0xFFFFFAF2).copy(alpha = 0.09f),
+    cardDivider = Color(0xFFFFFAF2).copy(alpha = 0.10f),
+    borderControl = Color(0xFFFFFAF2).copy(alpha = 0.15f),
+    inkPrimary = Color(0xFFE8E4DD),
+    inkSecondary = Color(0xFF9B958C),
+    inkMuted = Color(0xFF69645C),
+    accent = Color(0xFFDC7A54),
+    onAccent = Color(0xFF1A1918),
+    accentTint = Color(0xFFDC7A54).copy(alpha = 0.16f),
+    accentBorder = Color(0xFFDC7A54).copy(alpha = 0.26f),
+    invertedBg = Color(0xFFE2DDD5),
+    invertedInk = Color(0xFF1A1918),
+    dockSurface = Color(0xFF272522),
+    tabSelectedFg = Color(0xFFDC7A54),
+    segmentedThumbBg = Color(0xFF363330),
 )
+
+// ── 方案 B：极简墨灰（Minimal Monochrome） ──────────────────────────────────
+
+val MinimalMonoLightColors = buildLinenPalette(
+    isDark = false,
+    bgCanvas = Color(0xFFFAFAFA),
+    bgSurface = Color(0xFFFFFFFF),
+    bgSubtle = Color(0xFFF2F2F4),
+    bgPressed = Color(0xFFE8E8EC),
+    borderHairline = Color(0xFFE6E6EA),
+    cardDivider = Color(0xFFE6E6EA),
+    borderControl = Color(0xFFD1D1D8),
+    inkPrimary = Color(0xFF111113),
+    inkSecondary = Color(0xFF5E5E66),
+    inkMuted = Color(0xFF93939D),
+    accent = Color(0xFF18181B),
+    onAccent = Color(0xFFFFFFFF),
+    accentTint = Color(0xFF18181B).copy(alpha = 0.08f),
+    accentBorder = Color(0xFF18181B).copy(alpha = 0.18f),
+    invertedBg = Color(0xFF18181B),
+    invertedInk = Color(0xFFFAFAFA),
+    dockSurface = Color(0xFFFFFFFF),
+    tabSelectedFg = Color(0xFF111113),
+    segmentedThumbBg = Color(0xFFFFFFFF),
+)
+
+val MinimalMonoDarkColors = buildLinenPalette(
+    isDark = true,
+    bgCanvas = Color(0xFF191919),
+    bgSurface = Color(0xFF212122),
+    bgSubtle = Color(0xFF2A2A2C),
+    bgPressed = Color(0xFF333336),
+    borderHairline = Color.White.copy(alpha = 0.09f),
+    cardDivider = Color.White.copy(alpha = 0.10f),
+    borderControl = Color.White.copy(alpha = 0.15f),
+    inkPrimary = Color(0xFFE6E6E8),
+    inkSecondary = Color(0xFF92929A),
+    inkMuted = Color(0xFF606068),
+    accent = Color(0xFFE4E4E7),
+    onAccent = Color(0xFF18181B),
+    accentTint = Color(0xFFE4E4E7).copy(alpha = 0.14f),
+    accentBorder = Color(0xFFE4E4E7).copy(alpha = 0.24f),
+    invertedBg = Color(0xFFE4E4E7),
+    invertedInk = Color(0xFF18181B),
+    dockSurface = Color(0xFF262629),
+    tabSelectedFg = Color(0xFFE6E6E8),
+    segmentedThumbBg = Color(0xFF353539),
+)
+
+// ── 方案 C：鼠尾草绿（Sage Quiet） ──────────────────────────────────────────
+
+val SageQuietLightColors = buildLinenPalette(
+    isDark = false,
+    bgCanvas = Color(0xFFF9FAF8),
+    bgSurface = Color(0xFFFFFFFF),
+    bgSubtle = Color(0xFFEFF3F0),
+    bgPressed = Color(0xFFE4EAE5),
+    borderHairline = Color(0xFFE1E7E2),
+    cardDivider = Color(0xFFE1E7E2),
+    borderControl = Color(0xFFCBD4CD),
+    inkPrimary = Color(0xFF141C18),
+    inkSecondary = Color(0xFF54635B),
+    inkMuted = Color(0xFF88968F),
+    accent = Color(0xFF3B6E5C),
+    onAccent = Color(0xFFFFFFFF),
+    accentTint = Color(0xFF3B6E5C).copy(alpha = 0.12f),
+    accentBorder = Color(0xFF3B6E5C).copy(alpha = 0.22f),
+    invertedBg = Color(0xFF18231E),
+    invertedInk = Color(0xFFF4F7F5),
+    dockSurface = Color(0xFFFFFFFF),
+    tabSelectedFg = Color(0xFF3B6E5C),
+    segmentedThumbBg = Color(0xFFFFFFFF),
+)
+
+val SageQuietDarkColors = buildLinenPalette(
+    isDark = true,
+    bgCanvas = Color(0xFF171918),
+    bgSurface = Color(0xFF1F2220),
+    bgSubtle = Color(0xFF272B29),
+    bgPressed = Color(0xFF313633),
+    borderHairline = Color(0xFFEBF5F0).copy(alpha = 0.09f),
+    cardDivider = Color(0xFFEBF5F0).copy(alpha = 0.10f),
+    borderControl = Color(0xFFEBF5F0).copy(alpha = 0.15f),
+    inkPrimary = Color(0xFFE1E7E3),
+    inkSecondary = Color(0xFF8E9C94),
+    inkMuted = Color(0xFF5E6B64),
+    accent = Color(0xFF5DA38B),
+    onAccent = Color(0xFF111A16),
+    accentTint = Color(0xFF5DA38B).copy(alpha = 0.16f),
+    accentBorder = Color(0xFF5DA38B).copy(alpha = 0.26f),
+    invertedBg = Color(0xFFD9E4DE),
+    invertedInk = Color(0xFF171918),
+    dockSurface = Color(0xFF242826),
+    tabSelectedFg = Color(0xFF5DA38B),
+    segmentedThumbBg = Color(0xFF323835),
+)
+
+fun resolveLinenColors(
+    scheme: LinenColorScheme,
+    isDark: Boolean,
+): LinenCobaltColors = when (scheme) {
+    LinenColorScheme.WARM_PAPER -> if (isDark) WarmPaperDarkColors else WarmPaperLightColors
+    LinenColorScheme.MINIMAL_MONO -> if (isDark) MinimalMonoDarkColors else MinimalMonoLightColors
+    LinenColorScheme.SAGE_QUIET -> if (isDark) SageQuietDarkColors else SageQuietLightColors
+}
+
+/** 兼容默认全局色板引用（指向默认预设：暖纸刊物） */
+val LightLinenCobaltColors: LinenCobaltColors = WarmPaperLightColors
+val DarkLinenCobaltColors: LinenCobaltColors = WarmPaperDarkColors
 
 object LinenCobaltTypography {
     val largeTitle = TextStyle(
         fontFamily = DisplayFontFamily,
-        fontSize = 29.sp,
+        fontSize = 28.sp,
         fontWeight = FontWeight.SemiBold,
-        lineHeight = 35.sp,
-        letterSpacing = (-0.5).sp,
+        lineHeight = 34.sp,
+        letterSpacing = (-0.02).em,
+        fontFeatureSettings = "tnum",
     )
     val heroFigure = TextStyle(
         fontFamily = DisplayFontFamily,
         fontSize = 40.sp,
-        fontWeight = FontWeight.Bold,
+        fontWeight = FontWeight.SemiBold,
         lineHeight = 40.sp,
-        letterSpacing = (-1).sp,
+        letterSpacing = (-0.02).em,
         fontFeatureSettings = "tnum",
     )
     val statFigure = TextStyle(
         fontFamily = DisplayFontFamily,
         fontSize = 26.sp,
-        fontWeight = FontWeight.Bold,
+        fontWeight = FontWeight.SemiBold,
         lineHeight = 28.6.sp,
-        letterSpacing = (-0.5).sp,
+        letterSpacing = (-0.02).em,
         fontFeatureSettings = "tnum",
     )
     val sectionHead = TextStyle(
         fontFamily = DisplayFontFamily,
-        fontSize = 20.sp,
-        fontWeight = FontWeight.Bold,
-        lineHeight = 25.sp,
-        letterSpacing = (-0.3).sp,
+        fontSize = 18.sp,
+        fontWeight = FontWeight.SemiBold,
+        lineHeight = 24.sp,
+        letterSpacing = (-0.015).em,
         fontFeatureSettings = "tnum",
     )
     val field = TextStyle(
         fontFamily = LinenUiFont,
-        fontSize = 18.sp,
+        fontSize = 16.sp,
         fontWeight = FontWeight.Normal,
         lineHeight = 22.sp,
+        fontFeatureSettings = "tnum",
     )
     val cardTitle = TextStyle(
         fontFamily = LinenUiFont,
-        fontSize = 17.5.sp,
+        fontSize = 16.5.sp,
         fontWeight = FontWeight.SemiBold,
         lineHeight = 22.sp,
+        letterSpacing = (-0.01).em,
+        fontFeatureSettings = "tnum",
     )
     val rowLabel = TextStyle(
         fontFamily = LinenUiFont,
-        fontSize = 15.5.sp,
+        fontSize = 15.sp,
         fontWeight = FontWeight.Normal,
         lineHeight = 21.sp,
+        fontFeatureSettings = "tnum",
     )
     val optionTitle = TextStyle(
         fontFamily = LinenUiFont,
-        fontSize = 15.5.sp,
+        fontSize = 15.sp,
         fontWeight = FontWeight.SemiBold,
         lineHeight = 21.sp,
+        fontFeatureSettings = "tnum",
     )
     val body = TextStyle(
         fontFamily = LinenUiFont,
-        fontSize = 15.sp,
+        fontSize = 14.5.sp,
         fontWeight = FontWeight.Normal,
-        lineHeight = 22.sp,
+        lineHeight = 21.sp,
+        fontFeatureSettings = "tnum",
     )
     val action = TextStyle(
         fontFamily = LinenUiFont,
-        fontSize = 14.5.sp,
-        fontWeight = FontWeight.SemiBold,
+        fontSize = 14.sp,
+        fontWeight = FontWeight.Medium,
         lineHeight = 18.sp,
+        fontFeatureSettings = "tnum",
     )
     val optionDesc = TextStyle(
         fontFamily = LinenUiFont,
-        fontSize = 14.sp,
+        fontSize = 13.5.sp,
         fontWeight = FontWeight.Normal,
         lineHeight = 19.sp,
+        fontFeatureSettings = "tnum",
     )
     val rowSub = TextStyle(
         fontFamily = LinenUiFont,
@@ -354,29 +548,29 @@ object LinenCobaltTypography {
     )
     val countPill = TextStyle(
         fontFamily = DisplayFontFamily,
-        fontSize = 12.5.sp,
-        fontWeight = FontWeight.SemiBold,
+        fontSize = 12.sp,
+        fontWeight = FontWeight.Medium,
         lineHeight = 14.sp,
         fontFeatureSettings = "tnum",
     )
     val caption = TextStyle(
         fontFamily = LinenUiFont,
-        fontSize = 12.5.sp,
+        fontSize = 12.sp,
         fontWeight = FontWeight.Medium,
-        lineHeight = 17.sp,
-        letterSpacing = 0.3.sp,
+        lineHeight = 16.sp,
+        letterSpacing = 0.1.sp,
         fontFeatureSettings = "tnum",
     )
     val chartLabel = TextStyle(
         fontFamily = DisplayFontFamily,
-        fontSize = 12.5.sp,
+        fontSize = 12.sp,
         fontWeight = FontWeight.Normal,
         lineHeight = 15.sp,
         fontFeatureSettings = "tnum",
     )
     val mono = TextStyle(
         fontFamily = LinenMonoFont,
-        fontSize = 14.sp,
+        fontSize = 13.5.sp,
         fontWeight = FontWeight.Medium,
         lineHeight = 18.sp,
         fontFeatureSettings = "tnum",
@@ -393,32 +587,67 @@ object LinenCobaltTypography {
         fontSize = 11.sp,
         fontWeight = FontWeight.SemiBold,
         lineHeight = 14.sp,
-        letterSpacing = 1.6.sp,
+        letterSpacing = 1.4.sp,
     )
 }
 
+object LinenCobaltStroke {
+    /** 卡片外框、顶栏线、列表分割线 */
+    val hairline = 0.65.dp
+    /** 按钮、菜单、分段选中项、顶栏正圆按键外框 */
+    val control = 0.75.dp
+    /** 悬浮胶囊底栏外描边 */
+    val dock = 0.8.dp
+}
+
 object LinenCobaltRadius {
-    val bar = 5.dp
-    val field = 11.dp
+    /** 周课表默认课程块圆角（兼顾温润与窄列单行汉字容量） */
+    const val defaultCourseCardDp = 9
+    /** 全圆角胶囊（中小操作按钮、状态徽章、标签、分段控件） */
+    val badge = 9999.dp
+    val bar = 9999.dp
+    /** 卡片内通栏主/次大按钮、顶部提示条、表单输入控件 */
+    val button = 12.dp
+    val banner = 12.dp
+    val control = 12.dp
+    val field = 12.dp
+    /** 大卡片、分组容器、预览框 */
     val card = 16.dp
+    /** 模态弹窗与底部抽屉 */
+    val dialog = 18.dp
     val full = 9999.dp
 
     val CardShape = RoundedCornerShape(card)
+    val DialogShape = RoundedCornerShape(dialog)
+    val ButtonShape = RoundedCornerShape(button)
+    val BannerShape = RoundedCornerShape(banner)
+    val ControlShape = RoundedCornerShape(control)
     val FieldShape = RoundedCornerShape(field)
+    val BadgeShape = CircleShape
     val PillShape = CircleShape
 }
 
 object LinenCobaltSpacing {
-    val margin = 20.dp
+    val margin = 16.dp
     val cardPadding = 16.dp
-    val rowHeight = 62.dp
-    val rowHeightCompact = 50.dp
-    val iconSlot = 30.dp
+    val rowHeight = 54.dp
+    val rowHeightCompact = 52.dp
+    /** 裸露 18dp 细线性图标槽位 */
+    val iconSlot = 18.dp
     val iconTextGap = 12.dp
-    val sectionGap = 24.dp
-    val headToCard = 12.dp
+    /** 分组标题上方间距 20dp，下方间距 8dp */
+    val sectionGap = 20.dp
+    val headToCard = 8.dp
     val formGroupGap = 20.dp
-    val insetDividerStart = 58.dp
+    /** 与文字左边缘严格对齐的细分割线起始缩进（16dp 行距 + 18dp 裸露图标 + 12dp 间距） */
+    val insetDividerStart = 46.dp
+    /** 底部紧凑悬浮胶囊导航栏高度与安全底距 */
+    val bottomNavHeight = 54.dp
+    val floatingDockBottomMargin = 12.dp
+    /** 底部悬浮底栏后方纯画布色渐变遮罩高度（底部 40% 保持 100% 不透明，防滚动内容穿帮） */
+    val floatingDockScrimHeight = 104.dp
+    /** 带悬浮底栏页面滚动区底部留白（确保末项与设置页脚完整露出） */
+    val bottomScrollClearance = 132.dp
 }
 
 val LocalLinenColors = staticCompositionLocalOf { LightLinenCobaltColors }
