@@ -644,10 +644,10 @@ object LinenCobaltSpacing {
     /** 底部紧凑悬浮胶囊导航栏高度与安全底距 */
     val bottomNavHeight = 54.dp
     val floatingDockBottomMargin = 12.dp
-    /** 底部悬浮底栏后方纯画布色渐变遮罩高度（底部 40% 保持 100% 不透明，防滚动内容穿帮） */
+    /** 底部悬浮底栏后方纯画布色渐变遮罩高度（上缘柔和渐隐，底栏区域严格 100% 不透明，防滚动内容穿帮） */
     val floatingDockScrimHeight = 104.dp
-    /** 带悬浮底栏页面滚动区底部留白（确保末项与设置页脚完整露出） */
-    val bottomScrollClearance = 132.dp
+    /** 带悬浮底栏页面滚动区底部留白：渐隐遮罩高度（104dp）+ 28dp 呼吸，确保末项完整露出 */
+    val bottomScrollClearance = floatingDockScrimHeight + 28.dp
 }
 
 val LocalLinenColors = staticCompositionLocalOf { LightLinenCobaltColors }

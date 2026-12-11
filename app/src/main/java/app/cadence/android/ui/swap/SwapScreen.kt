@@ -155,14 +155,12 @@ fun SwapScreen(
                         overflow = TextOverflow.Ellipsis,
                     )
                 }
-                // 空态时中央已展示「添加第一条调休」大号主按钮，隐藏右上角添加钮避免双主视觉打架
-                if (swaps.isNotEmpty()) {
-                    LinenTopBarTonalButton(
-                        text = "添加",
-                        leadingIcon = CadenceLineIcons.Plus,
-                        onClick = { showCreateSheet = true },
-                    )
-                }
+                // 与「课表管理」「作息时间」一致：无论是否有记录都保留稳定入口，形成肌肉记忆
+                LinenTopBarTonalButton(
+                    text = "新建",
+                    leadingIcon = CadenceLineIcons.Plus,
+                    onClick = { showCreateSheet = true },
+                )
             }
 
             Column(

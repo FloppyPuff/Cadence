@@ -70,6 +70,7 @@ import app.cadence.android.domain.usecase.GetDayCoursesUseCase
 import app.cadence.android.ui.components.CadenceLineIcons
 import app.cadence.android.ui.components.JellyInteractive
 import app.cadence.android.ui.components.JellyTouchSpec
+import app.cadence.android.ui.components.LinenBottomDockContentSpacer
 import app.cadence.android.ui.components.LinenBottomDockScrim
 import app.cadence.android.ui.components.linenEdgeArrivalHaptics
 import app.cadence.android.ui.haptics.LocalLinenHaptics
@@ -573,6 +574,6 @@ private fun DaySchedulePageContent(
             }
         }
 
-        Spacer(Modifier.navigationBarsPadding().height(LinenCobaltSpacing.bottomScrollClearance))
+        LinenBottomDockContentSpacer()
     }
 }

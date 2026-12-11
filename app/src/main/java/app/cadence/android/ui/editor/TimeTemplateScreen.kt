@@ -72,6 +72,7 @@ import app.cadence.android.ui.components.LinenPillTone
 import app.cadence.android.ui.components.LinenRuledSectionHead
 import app.cadence.android.ui.components.LinenSecondaryButton
 import app.cadence.android.ui.components.LinenStatusBadge
+import app.cadence.android.ui.components.LinenTopBarPrimaryButton
 import app.cadence.android.ui.components.LinenTopBarTonalButton
 import app.cadence.android.ui.components.LinenWheelTimePickerDialog
 import app.cadence.android.ui.components.linenEdgeArrivalHaptics
@@ -457,25 +458,10 @@ private fun TimeTemplateEditorView(
                 style = LinenCobaltTypography.sectionHead,
                 modifier = Modifier.weight(1f),
             )
-            val saveInteraction = remember { MutableInteractionSource() }
-            Box(
-                modifier = Modifier
-                    .linenPressScale(saveInteraction, pressedScale = 0.985f)
-                    .background(colors.cobaltFill, CircleShape)
-                    .clickable(
-                        interactionSource = saveInteraction,
-                        indication = null,
-                        role = Role.Button,
-                    ) { attemptSave() }
-                    .padding(horizontal = 16.dp, vertical = 8.dp),
-                contentAlignment = Alignment.Center,
-            ) {
-                Text(
-                    text = "保存",
-                    color = colors.onCobalt,
-                    style = LinenCobaltTypography.action,
-                )
-            }
+            LinenTopBarPrimaryButton(
+                text = "保存",
+                onClick = { attemptSave() },
+            )
         }
 
         Column(

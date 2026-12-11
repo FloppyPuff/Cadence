@@ -306,6 +306,7 @@ fun PdfImportReviewScreen(
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
+                verticalAlignment = Alignment.CenterVertically,
             ) {
                 LinenSecondaryButton(
                     text = "导入到当前课表",

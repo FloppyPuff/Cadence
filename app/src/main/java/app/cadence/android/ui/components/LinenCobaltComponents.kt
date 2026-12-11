@@ -1701,20 +1701,20 @@ internal object FloatingTabBarMath {
  * - 模式 B（点击非相邻直跳 `0 ↔ 2`）：由单一 `jumpProgress ∈ [0, 1]` 同步驱动，中间项展开度恒为 `0f`，绝不闪出残字；
  * - 文本始终以完整宽度测量，配合 `e > 0.58` 延迟阈值与 `4dp` 轻位移渐显，彻底消灭水平裁切残字；
  * - 拖拽采用 1:1 绝对坐标映射 + `Animatable.snapTo()` 零延迟跟手、`VelocityTracker` 速度吸附（`±400 dp/s`）、跨档触感反馈与动画速度档位联动；
- * - 后方叠放 `104dp` 纯画布色渐变遮罩（底部 40% 区间保持 100% 不透明）彻底杜绝底部穿帮。
+ * - 后方叠放 `104dp` 纯画布色渐变遮罩（上缘柔和渐隐，底栏区域严格 100% 不透明）彻底杜绝底部穿帮。
  */
 @Composable
 fun LinenBottomDockScrim(
     modifier: Modifier = Modifier,
 ) {
     val colors = LocalLinenColors.current
-    // 底部 104dp 纯画布色渐变遮罩：底部 40% 区间严格保持 100% 不透明，彻底遮挡胶囊下方与左右穿帮内容（不拦截触摸）
+    // 底部 104dp 纯画布色渐变遮罩：上缘柔和渐隐，底栏下方（约 63% 起）严格 100% 不透明，杜绝胶囊下方与左右穿帮（不拦截触摸）
     val scrimBrush = remember(colors.paper) {
         Brush.verticalGradient(
             colorStops = arrayOf(
                 0.00f to colors.paper.copy(alpha = 0f),
-                0.35f to colors.paper.copy(alpha = 0.65f),
-                0.60f to colors.paper,
+                0.30f to colors.paper.copy(alpha = 0.50f),
+                0.63f to colors.paper,
                 1.00f to colors.paper,
             ),
         )
@@ -1733,6 +1733,20 @@ fun LinenBottomDockScrim(
                 .navigationBarsPadding(),
         )
     }
+}
+
+/**
+ * 带悬浮底栏的一级页面滚动区底部留白（今日 / 课表 / 设置统一入口）：
+ * - 高度 = 渐隐遮罩 [LinenCobaltSpacing.bottomScrollClearance] + 导航栏安全区，确保末项完整滑出至底栏与遮罩之上；
+ * - 收敛到单一组件，避免各页面散落 `navigationBarsPadding().height(...)` 硬编码。
+ */
+@Composable
+fun LinenBottomDockContentSpacer(modifier: Modifier = Modifier) {
+    Spacer(
+        modifier = modifier
+            .navigationBarsPadding()
+            .height(LinenCobaltSpacing.bottomScrollClearance),
+    )
 }
 
 @Composable

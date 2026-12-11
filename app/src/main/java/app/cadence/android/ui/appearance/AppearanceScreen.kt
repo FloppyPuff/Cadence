@@ -97,6 +97,25 @@ import kotlinx.coroutines.launch
 import java.time.LocalDate
 import kotlin.math.roundToInt
 
+/** 单节行高以持久层默认值（56dp）为 100% 基准：仅改展示，底层 dp 计算与存储保持不变。 */
+private val defaultNodeHeightDp: Int = ScheduleAppearance().nodeHeightDp
+
+/** 卡片圆角档位文案：对用户隐藏内部 dp 数值，滑块仍保持连续调节。 */
+private fun cornerRadiusLabel(radiusDp: Int): String = when {
+    radiusDp <= 6 -> "方正"
+    radiusDp <= 9 -> "微圆"
+    radiusDp <= 12 -> "柔和"
+    else -> "圆润"
+}
+
+/** 字号档位文案：对用户隐藏内部 sp 数值，滑块仍保持连续调节。 */
+private fun fontSizeLabel(sizeSp: Int): String = when {
+    sizeSp <= 10 -> "紧凑"
+    sizeSp <= 12 -> "标准"
+    sizeSp <= 14 -> "偏大"
+    else -> "特大"
+}
+
 @Composable
 fun AppearanceScreen(
     schedule: ScheduleTableEntity,
@@ -671,7 +690,7 @@ fun AppearanceScreen(
                     LinenGroupedCard {
                         LinenSliderRow(
                             label = "单节行高",
-                            valueText = "$nodeHeightDp dp",
+                            valueText = "${(nodeHeightDp * 100f / defaultNodeHeightDp).roundToInt()}%",
                             value = nodeHeightDp.toFloat(),
                             valueRange = 42f..84f,
                             hapticBucketCount = 21,
@@ -681,7 +700,7 @@ fun AppearanceScreen(
                         LinenInsetDivider()
                         LinenSliderRow(
                             label = "卡片圆角",
-                            valueText = "$cardCornerDp dp",
+                            valueText = cornerRadiusLabel(cardCornerDp),
                             value = cardCornerDp.toFloat(),
                             valueRange = 4f..16f,
                             hapticBucketCount = 12,
@@ -711,7 +730,7 @@ fun AppearanceScreen(
                         LinenInsetDivider()
                         LinenSliderRow(
                             label = "文字大小",
-                            valueText = "$fontSizeSp sp",
+                            valueText = fontSizeLabel(fontSizeSp),
                             value = fontSizeSp.toFloat(),
                             valueRange = 10f..15f,
                             hapticBucketCount = 5,

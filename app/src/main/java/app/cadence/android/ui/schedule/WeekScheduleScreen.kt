@@ -108,6 +108,7 @@ import app.cadence.android.ui.components.CadenceLineIcons
 import app.cadence.android.ui.components.CourseGridCard
 import app.cadence.android.ui.components.JellyInteractive
 import app.cadence.android.ui.components.JellyTouchSpec
+import app.cadence.android.ui.components.LinenBottomDockContentSpacer
 import app.cadence.android.ui.components.LinenBottomDockScrim
 import app.cadence.android.ui.components.LinenTopBarIconButton
 import app.cadence.android.ui.components.linenEdgeArrivalHaptics
@@ -1288,7 +1289,7 @@ private fun WeekGridPage(
             }
 
             // 底部安全留白（确保最末节晚课滑到底时完全露出在悬浮胶囊底栏与渐隐遮罩之上）
-            Spacer(Modifier.navigationBarsPadding().height(LinenCobaltSpacing.bottomScrollClearance))
+            LinenBottomDockContentSpacer()
         }
     }
 }

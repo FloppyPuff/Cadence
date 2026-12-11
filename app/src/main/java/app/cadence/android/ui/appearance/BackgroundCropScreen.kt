@@ -75,6 +75,7 @@ import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.cadence.android.domain.util.CourseCardFormatter
+import app.cadence.android.ui.components.LinenTopBarPrimaryButton
 import app.cadence.android.ui.components.linenPressScale
 import app.cadence.android.ui.haptics.LocalLinenHaptics
 import app.cadence.android.ui.theme.LinenCobaltTypography
@@ -315,76 +316,63 @@ fun BackgroundCropScreen(
                     maxLines = 1,
                 )
             }
-            val applyInteraction = remember { MutableInteractionSource() }
-            Box(
-                modifier = Modifier
-                    .linenPressScale(applyInteraction, pressedScale = 0.985f, enabled = !isSaving && editableBitmap != null)
-                    .background(colors.cobaltFill, CircleShape)
-                    .clickable(
-                        interactionSource = applyInteraction,
-                        indication = null,
-                        enabled = !isSaving && editableBitmap != null,
-                        role = Role.Button,
-                    ) {
-                        val bmp = editableBitmap ?: return@clickable
-                        if (cropRect.isEmpty || viewportSize.width <= 0 || viewportSize.height <= 0) return@clickable
-                        isSaving = true
-                        scope.launch {
-                            // 保存前强制夹紧到图片有效边界，杜绝任何黑边
-                            val finalScale = scaleAnim.value.coerceIn(minCoverScale, maxScale)
-                            val bounds = CropMath.computePanBounds(
-                                bitmapWidth = bmp.width,
-                                bitmapHeight = bmp.height,
-                                viewportWidth = viewportSize.width.toFloat(),
-                                viewportHeight = viewportSize.height.toFloat(),
-                                userScale = finalScale,
-                                cropLeft = cropRect.left,
-                                cropTop = cropRect.top,
-                                cropRight = cropRect.right,
-                                cropBottom = cropRect.bottom,
-                            )
-                            val finalPanX = panXAnim.value.coerceIn(bounds.minX, bounds.maxX)
-                            val finalPanY = panYAnim.value.coerceIn(bounds.minY, bounds.maxY)
+            LinenTopBarPrimaryButton(
+                text = if (isSaving) "保存中…" else "应用",
+                enabled = !isSaving && editableBitmap != null,
+                onClick = {
+                    val bmp = editableBitmap ?: return@LinenTopBarPrimaryButton
+                    if (cropRect.isEmpty || viewportSize.width <= 0 || viewportSize.height <= 0) {
+                        return@LinenTopBarPrimaryButton
+                    }
+                    isSaving = true
+                    scope.launch {
+                        // 保存前强制夹紧到图片有效边界，杜绝任何黑边
+                        val finalScale = scaleAnim.value.coerceIn(minCoverScale, maxScale)
+                        val bounds = CropMath.computePanBounds(
+                            bitmapWidth = bmp.width,
+                            bitmapHeight = bmp.height,
+                            viewportWidth = viewportSize.width.toFloat(),
+                            viewportHeight = viewportSize.height.toFloat(),
+                            userScale = finalScale,
+                            cropLeft = cropRect.left,
+                            cropTop = cropRect.top,
+                            cropRight = cropRect.right,
+                            cropBottom = cropRect.bottom,
+                        )
+                        val finalPanX = panXAnim.value.coerceIn(bounds.minX, bounds.maxX)
+                        val finalPanY = panYAnim.value.coerceIn(bounds.minY, bounds.maxY)
 
-                            val srcCrop = CropMath.mapViewportCropToBitmapRect(
-                                bitmapWidth = bmp.width,
-                                bitmapHeight = bmp.height,
-                                viewportWidth = viewportSize.width.toFloat(),
-                                viewportHeight = viewportSize.height.toFloat(),
-                                userScale = finalScale,
-                                panX = finalPanX,
-                                panY = finalPanY,
-                                cropLeft = cropRect.left,
-                                cropTop = cropRect.top,
-                                cropRight = cropRect.right,
-                                cropBottom = cropRect.bottom,
-                            )
-                            val saved = ScheduleBackgroundStore.saveCroppedBitmap(
-                                context = context,
-                                source = bmp,
-                                cropRect = srcCrop,
-                                scheduleId = scheduleId,
-                                previousPath = previousPath,
-                            )
-                            isSaving = false
-                            if (saved != null) {
-                                haptics.confirm()
-                                onCroppedSaved(saved)
-                            } else {
-                                haptics.reject()
-                                onError("裁切保存失败，请重试")
-                            }
+                        val srcCrop = CropMath.mapViewportCropToBitmapRect(
+                            bitmapWidth = bmp.width,
+                            bitmapHeight = bmp.height,
+                            viewportWidth = viewportSize.width.toFloat(),
+                            viewportHeight = viewportSize.height.toFloat(),
+                            userScale = finalScale,
+                            panX = finalPanX,
+                            panY = finalPanY,
+                            cropLeft = cropRect.left,
+                            cropTop = cropRect.top,
+                            cropRight = cropRect.right,
+                            cropBottom = cropRect.bottom,
+                        )
+                        val saved = ScheduleBackgroundStore.saveCroppedBitmap(
+                            context = context,
+                            source = bmp,
+                            cropRect = srcCrop,
+                            scheduleId = scheduleId,
+                            previousPath = previousPath,
+                        )
+                        isSaving = false
+                        if (saved != null) {
+                            haptics.confirm()
+                            onCroppedSaved(saved)
+                        } else {
+                            haptics.reject()
+                            onError("裁切保存失败，请重试")
                         }
                     }
-                    .padding(horizontal = 18.dp, vertical = 8.dp),
-                contentAlignment = Alignment.Center,
-            ) {
-                Text(
-                    text = if (isSaving) "保存中…" else "应用",
-                    color = colors.onCobalt,
-                    style = LinenCobaltTypography.action,
-                )
-            }
+                },
+            )
         }
 
         // 中央纯背景交互画布（固定居中屏幕比例课表框 + 仅拖放背景图）

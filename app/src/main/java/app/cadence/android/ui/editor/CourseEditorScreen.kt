@@ -70,6 +70,7 @@ import app.cadence.android.ui.components.LinenPill
 import app.cadence.android.ui.components.LinenPillTone
 import app.cadence.android.ui.components.LinenRuledSectionHead
 import app.cadence.android.ui.components.LinenSecondaryButton
+import app.cadence.android.ui.components.LinenTopBarPrimaryButton
 import app.cadence.android.ui.components.linenEdgeArrivalHaptics
 import app.cadence.android.ui.components.linenPressScale
 import app.cadence.android.ui.haptics.LocalLinenHaptics
@@ -263,25 +264,10 @@ fun CourseEditorScreen(
                 style = LinenCobaltTypography.sectionHead,
                 modifier = Modifier.weight(1f),
             )
-            val saveInteraction = remember { MutableInteractionSource() }
-            Box(
-                modifier = Modifier
-                    .linenPressScale(saveInteraction, pressedScale = 0.985f)
-                    .background(colors.cobaltFill, CircleShape)
-                    .clickable(
-                        interactionSource = saveInteraction,
-                        indication = null,
-                        role = Role.Button,
-                    ) { attemptSave() }
-                    .padding(horizontal = 16.dp, vertical = 8.dp),
-                contentAlignment = Alignment.Center,
-            ) {
-                Text(
-                    text = "保存",
-                    color = colors.onCobalt,
-                    style = LinenCobaltTypography.action,
-                )
-            }
+            LinenTopBarPrimaryButton(
+                text = "保存",
+                onClick = { attemptSave() },
+            )
         }
 
         Column(

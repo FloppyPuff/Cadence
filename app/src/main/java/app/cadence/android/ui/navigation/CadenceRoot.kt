@@ -30,7 +30,6 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -95,6 +94,7 @@ import app.cadence.android.ui.appearance.AppearanceScreen
 import app.cadence.android.ui.components.CadenceLineIcons
 import app.cadence.android.ui.components.CadenceNavIcons
 import app.cadence.android.ui.components.ConfettiBurstOverlay
+import app.cadence.android.ui.components.LinenBottomDockContentSpacer
 import app.cadence.android.ui.components.LinenBottomDockScrim
 import app.cadence.android.ui.components.LinenCollapsingTopBar
 import app.cadence.android.ui.components.LinenFloatingTabBar
@@ -1561,7 +1561,7 @@ private fun SettingsTab(
                     )
                     LinenInsetDivider()
                     val todayLayoutOptions = remember { TodayLayoutStyle.entries }
-                    val todayLayoutLabels = remember { todayLayoutOptions.map { it.shortLabel } }
+                    val todayLayoutLabels = remember { todayLayoutOptions.map { it.label } }
                     val selectedTodayLayoutIndex = todayLayoutOptions
                         .indexOf(uiState.preferences.todayLayoutStyle)
                         .coerceAtLeast(0)
@@ -1728,8 +1728,8 @@ private fun SettingsTab(
                     )
                 }
             }
-            // 在悬浮胶囊底栏与渐隐遮罩上方留出充足底部空间（132dp），确保「动画速度」与页脚完整露出绝不穿帮
-            Spacer(Modifier.navigationBarsPadding().height(LinenCobaltSpacing.bottomScrollClearance))
+            // 在悬浮胶囊底栏与渐隐遮罩上方留出充足底部空间，确保「动画速度」与页脚完整露出绝不穿帮
+            LinenBottomDockContentSpacer()
         }
 
         LinenBottomDockScrim(modifier = Modifier.align(Alignment.BottomCenter))

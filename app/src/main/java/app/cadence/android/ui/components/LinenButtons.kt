@@ -27,7 +27,7 @@ import app.cadence.android.ui.theme.LinenCobaltTypography
 import app.cadence.android.ui.theme.LocalLinenColors
 
 enum class LinenPrimaryButtonStyle {
-    /** 通栏宽主按钮 / 弹窗底栏主按钮：44dp 高，12dp 圆角 */
+    /** 通栏宽主按钮 / 弹窗底栏主按钮：48dp 高，全圆角胶囊 */
     WIDE,
     /** 独立居中主按钮（如「添加课程」「添加第一条调休」）：42dp 高，全圆角胶囊 */
     PILL,
@@ -42,7 +42,7 @@ enum class LinenPrimaryButtonTone {
 
 /**
  * 一级主按钮（Primary CTA — 纯平零阴影）：
- * - 通栏大按钮采用 12dp 圆角，独立紧凑按钮采用全圆角胶囊；
+ * - 全站统一为全圆角胶囊：通栏 48dp、独立紧凑 42dp，杜绝矩形黑块与胶囊语言割裂；
  * - 纯 `accent` (`cobaltFill`) 底 + 柔白字 (`onCobalt`)，禁止渐变、阴影与外发光；
  * - 按压时切入轻量 `0.985f` 弹簧微缩与极克制压暗反馈，配合触感反馈。
  */
@@ -59,12 +59,12 @@ fun LinenPrimaryButton(
 ) {
     val colors = LocalLinenColors.current
     val isCompact = style == LinenPrimaryButtonStyle.PILL
-    val shape = if (isCompact) LinenCobaltRadius.PillShape else LinenCobaltRadius.ButtonShape
-    val minHeight = if (isCompact) 42.dp else 44.dp
+    val shape = LinenCobaltRadius.PillShape
+    val minHeight = if (isCompact) 42.dp else 48.dp
     val contentPadding = if (isCompact) {
         PaddingValues(horizontal = 20.dp, vertical = 10.dp)
     } else {
-        PaddingValues(horizontal = 18.dp, vertical = 11.dp)
+        PaddingValues(horizontal = 22.dp, vertical = 12.dp)
     }
     val iconSize = if (isCompact) 16.dp else 17.dp
     val iconGap = 6.dp
@@ -218,8 +218,9 @@ fun LinenSecondaryButton(
 }
 
 /**
- * 顶栏右侧操作胶囊（如「+ 新建」「+ 添加」「恢复默认」）：
- * - 全圆角胶囊、统一 `35dp` 高、`0.75dp` 细描边，完全零阴影，与 `26–28dp` 纯展示状态标签明确分层。
+ * 顶栏右侧「新增 / 次级工具」操作胶囊（如「+ 新建」「恢复默认」— Tonal Outlined Pill）：
+ * - 默认 `NEUTRAL` 浅灰底 + `0.75dp` 细描边，与实心主操作胶囊明确分层；
+ * - 全圆角胶囊、统一 `35dp` 高，完全零阴影，与 `26–28dp` 纯展示状态标签明确分层。
  */
 @Composable
 fun LinenTopBarTonalButton(
@@ -227,7 +228,7 @@ fun LinenTopBarTonalButton(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     leadingIcon: ImageVector? = CadenceLineIcons.Plus,
-    tone: LinenCardActionTone = LinenCardActionTone.ACCENT,
+    tone: LinenCardActionTone = LinenCardActionTone.NEUTRAL,
     hapticOnClick: Boolean = true,
 ) {
     val colors = LocalLinenColors.current
@@ -298,6 +299,60 @@ fun LinenTopBarTonalButton(
                 maxLines = 1,
             )
         }
+    }
+}
+
+/**
+ * 顶栏右侧「强确认 / 提交」主操作胶囊（如「保存」「应用」— Filled Primary Pill）：
+ * - 实心 `cobaltFill` 底 + `onCobalt` 字，与 [LinenTopBarTonalButton] 同 `35dp` 高、同内边距 / 字号 / 按压弹性；
+ * - 仅以填充色区分主次层级，禁用渐变、阴影与外发光。
+ */
+@Composable
+fun LinenTopBarPrimaryButton(
+    text: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+    hapticOnClick: Boolean = true,
+) {
+    val colors = LocalLinenColors.current
+    val shape = LinenCobaltRadius.PillShape
+    val bg = if (enabled) colors.cobaltFill else colors.well
+    val fg = if (enabled) colors.onCobalt else colors.tertiary
+
+    val surfaceModifier = Modifier
+        .clip(shape)
+        .background(bg)
+        .then(
+            if (enabled) {
+                Modifier
+            } else {
+                Modifier.border(LinenCobaltStroke.control, colors.hairline, shape)
+            },
+        )
+
+    JellyInteractive(
+        spec = JellyTouchSpec.TopBarCapsule,
+        shape = shape,
+        luminousOverlayColor = if (enabled) colors.primaryLuminousOverlay else Color.Transparent,
+        luminousRimColor = Color.Unspecified,
+        onClick = onClick,
+        modifier = modifier.defaultMinSize(minHeight = 35.dp),
+        surfaceModifier = surfaceModifier,
+        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp),
+        enabled = enabled,
+        hapticOnPress = hapticOnClick,
+        hapticOnClick = hapticOnClick,
+    ) {
+        Text(
+            text = text,
+            color = fg,
+            style = LinenCobaltTypography.action.copy(
+                fontSize = 13.5.sp,
+                fontWeight = FontWeight.Medium,
+            ),
+            maxLines = 1,
+        )
     }
 }
 

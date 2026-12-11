@@ -1,9 +1,50 @@
 # Current Status
 
-## 当前目标
+## 交接快照（2026-12-11 · 分支 `feat/ui-polish`）
+
+### 当前位置
+- 本轮 Design System Polish 已提交为单个 commit（14 个 UI 源文件 + 本文档），基于 `ba65c12`；工作区干净、未 push。
+- 验证结果：`compileDebugKotlin` 通过；`testDebugUnitTest` **149 tests / 0 failures**；`assembleRelease`（R8）通过。
+- **尚未真机验收**：交接时 `adb devices` 无连接设备，改动未安装到 PMW110。
+
+### 本轮已完成（四项 UI 细节统一）
+1. **主 CTA 胶囊化**：`LinenPrimaryButton` 的 `WIDE` 由 `44dp / 12dp 圆角` 改为 `48dp / CircleShape`（`PILL` 保持 42dp）；课程详情页移除 `heightIn(52dp)` 覆盖；PDF 核对页并排主/次按钮补垂直居中。
+2. **悬浮底栏**：新增 `LinenBottomDockContentSpacer()` 统一今日 / 课表 / 设置三页底部留白；`LinenBottomDockScrim` 渐变改为 `0% → 50%@30% → 100%@63%`；`bottomScrollClearance` 收口为 `floatingDockScrimHeight + 28.dp`（仍 132dp）。底栏遮罩与留白在 `ba65c12` 已存在，本轮为共享化与渐变微调。
+3. **文案去技术化**：`TodayLayoutStyle` 删除 `shortLabel`，不再出现 `B · / C ·`；`单节行高` 显示相对默认 56dp 的百分比；`卡片圆角` → 方正 / 微圆 / 柔和 / 圆润；`文字大小` → 紧凑 / 标准 / 偏大 / 特大；底层 dp/sp 计算与 Preference Key 未变。
+4. **顶栏分级**：新增 `LinenTopBarPrimaryButton`（实心 `cobaltFill`、35dp）替换课程编辑 / 作息模板 / 背景裁切三处手写「保存 / 应用」；`LinenTopBarTonalButton` 默认 tone 改为 `NEUTRAL`，课表管理 / 作息时间 / 调休 / 外观统一浅灰细描边；调休页右上角改为常驻「+ 新建」。
+
+### 下一 Agent 待办
+1. **PMW110 真机验收（优先）**：浅色 / 深色 × 极简墨灰 / 暖纸刊物 / 鼠尾草绿 / 动态取色，四档动画速度 + 系统「移除动画」，重点核对：
+   - 课程详情页 48dp 胶囊「编辑课程」与下方「删除课程」的视觉节奏；
+   - 导入与备份页卡片内「选择 PDF 文件」、PDF 核对页并排主/次按钮；
+   - 今日 / 课表 / 设置滚到底时末项是否完整露出、渐隐是否柔和（尤其设置页「触感反馈」所在卡片）；
+   - 今日页样式分段器无 `B · / C ·`，外观与主题页滑块无 `dp / sp`；
+   - 课程编辑 / 作息模板 / 背景裁切顶栏为实心胶囊，课表管理 / 作息时间 / 调休 / 外观为浅灰胶囊；调休页空态与有记录均有「+ 新建」。
+2. **设计取舍确认（用户）**：`单节行高` 采用「相对默认 56dp 的百分比」、圆角 / 字号采用语义档位；若需调整，只改 `AppearanceScreen.kt` 展示层。
+3. 真机通过后按既有习惯 `assembleRelease` 覆盖安装，并把验收结论追加到本文档。
+4. 已知范围边界：`LinenSecondaryButton` 仍为 `44dp / 12dp 圆角`（非主 CTA，本轮未统一）；两级顶栏按钮规范仅写在组件 KDoc，未写入 AGENTS.md（用户决定不改守则）。
+
+### 验证命令（Windows PowerShell / pwsh）
+```powershell
+$env:JAVA_HOME = "D:\Software\Tool\AndroidStudio\jbr"
+.\gradlew.bat testDebugUnitTest --no-daemon
+.\gradlew.bat assembleRelease --no-daemon
+adb install -r app\build\outputs\apk\release\app-release.apk
+```
+
+### 交接红线
+- 先读 `AGENTS.md` 全文；不改数据库 Schema / Preference Key / 路由参数。
+- 未经用户确认不 push、不重置分支历史、不更换签名配置。
+- 仓库不写临时脚本 / 截图 / 交接草稿，临时产物放会话 `scratch/`。
+
+---
+
+> 以下为历史记录（按时间正序），仅供追溯；当前状态以上方「交接快照」为准。
+
+## 历史：流体云最小前台服务架构（2026-12-09）
 - 流体云「最小前台服务」架构已通过主包真机验收：仅在活跃提醒期间以同一个实况通知 `startForeground` 保住进程与通知；划掉任务不消失，非活跃期零常驻。
 
-## 刚刚完成（真机实测驱动）
+## 历史：实现与真机实测（2026-12-09）
 - **推翻零常驻 Alarm 方案**：PMW110 实测证明 ColorOS 划掉任务会杀掉进程并**取消该包全部 Alarm**（`dumpsys alarm` 中该包闹钟归零），700ms/1500ms 恢复闹钟结构上不可行；`onTaskRemoved` 本身能执行，但闹钟被系统清掉。
 - `reminder/LiveReminderTaskGuardService.kt` 改为**最小前台服务**：
   - 仅在 `hasActiveLiveWindow` 且已有缓存的实况通知时启动；`ContextCompat.startForegroundService` + `startForeground(61900, 同一个通知)`，**不增加任何额外通知**；
@@ -21,7 +62,7 @@
 - harness：`HarnessSeedReceiver` 新增 `future_class=true`（2 分钟后开课、lead 0），用于验证真实后台闹钟能否拉起 FGS。
 - 测试：全量 **130 tests / 0 failures**，`assembleRelease`（R8）通过，APK 22:55；已安装主包到 PMW110。
 
-## 真机已验证
+## 历史：真机已验证（2026-12-09）
 1. 前台服务启动时 `isForeground=true foregroundId=61900`，通知 flags 含 `FOREGROUND_SERVICE|PROMOTED_ONGOING|NO_CLEAR`，无额外通知。
 2. 划掉任务：`onTaskRemoved` 执行 → 700ms 后 `sync live update forced restore` → `live update posted`；进程 PID 存活、通知保持、无 `process killed` 日志。
 3. 关闭提醒开关：通知消失、`dumpsys activity services` 中前台服务消失（非活跃期零常驻）。
@@ -39,15 +80,15 @@
   - 清理后 `pidof` 为空、活动 61900 消失；闹钟**未被清零**，23:29:35 由 `ClassReminderReceiver` 脉冲冷启动（pid 6522）并补回通知 —— 但实况通知出现 **79 秒空窗**（23:28:16 → 23:29:35）。
 - 结论：隐藏多任务卡片不能阻止 ColorOS 一键清理杀进程；仅靠闹钟冷启动存在可见空窗，不满足流体云连续可见要求。**维持最小 FGS 方案**，实验代码已全部还原，临时课表已 CLEANUP。
 
-## 未完成 / 可选复验
+## 历史：未完成 / 可选复验（2026-12-09）
 - 课中 5 分钟脉冲推进、Chronometer 倒计时、背靠背交棒、下课准时收回尚未逐项单独复验（不阻塞本次存档）。
 - 代码已提交 `e6d6359`；本 STATUS.md 随存档提交。
 
-## 下一步行动（Next Step）
+## 历史：下一步行动（Next Step，2026-12-09）
 1. 可选：按课中 10 分钟 → 下课 → 背靠背顺序补一次逐项观察。
 2. 后续如需合入 `main`，**必须再次征得用户明确确认**。
 
-## 已锁定决策（禁止反复修改）
+## 历史：已锁定决策（禁止反复修改）
 - ColorOS 划掉任务会取消全部 Alarm：禁止再设计任何「靠进程内 Alarm 在划掉后恢复」的方案。
 - 流体云活跃期必须由前台服务保活；复用同一个实况通知，禁止额外 FGS 通知；非活跃期立即 stopService。
 - 划掉恢复只在存活 FGS 进程内 700ms 静默补发；不新增恢复闹钟。
@@ -126,3 +167,11 @@
 - 验证：**149 tests / 0 failures**；`assembleRelease` 通过并已覆盖安装 PMW110。
 - PMW110 真机验收：DB v2→v3 迁移后冷启动无崩溃；`计算机体系结构` 详情页只剩「本周有课」胶囊（无「实验」）；`计算机网络实验` 详情页只显示课名派生的「实验」类型胶囊，无备注行；2×2 空态显示新三行卡（`下节 · 周二 08:30` / `人工智能导论` / `北2A217` + `01-02`），无重复「今日已完」、无副标题、无内层灰盒；浅色/深色均正常，深色为柔和炭灰非纯黑；点击整卡正常拉起主应用。
 - 已提交。
+
+## UI 细节统一：主 CTA 胶囊化、底栏留白与文案去技术化（2026-12-11）
+- **主 CTA 统一胶囊**：`LinenPrimaryButton` 的 `WIDE` 从 `44dp / 12dp 圆角` 改为 `48dp 全圆角胶囊`（水平 22dp / 垂直 12dp），`PILL` 保持 42dp；「课程详情」移除 `heightIn(52dp)` 局部覆盖，「选择 PDF 文件」「保存修改」等所有通栏主按钮自动对齐。
+- **顶栏操作分级固化**：新增 `LinenTopBarPrimaryButton`（实心 `cobaltFill`、35dp、水平 14dp、13.5sp、与浅灰胶囊同按压弹性），替换「新建/编辑课程」「新建/编辑作息模板」「背景裁切」三处手写实心按钮；`LinenTopBarTonalButton` 默认 tone 改为 `NEUTRAL`，课表管理 / 作息时间 / 调休 / 外观「恢复默认」统一浅灰底细描边。
+- **调休与放假**：右上角改为常驻「+ 新建」（空态不再隐藏，文案由「添加」统一为「新建」），空态卡片内「添加第一条调休」保留。
+- **底栏渐隐与留白**：`LinenBottomDockScrim` 渐变改为 `0% → 30%/50% → 63%/100%` 更柔和的上缘过渡（底栏区域仍严格不透明）；新增 `LinenBottomDockContentSpacer()` 收口今日 / 课表 / 设置三页的 `navigationBarsPadding + bottomScrollClearance`；留白 Token 改为 `floatingDockScrimHeight + 28.dp`（仍为 132dp）。底栏遮罩与留白在上一提交已落地，本轮只做共享化与渐变微调。
+- **文案去技术化**：`TodayLayoutStyle` 删除 `shortLabel`，分段器与描述不再出现 `B · / C ·` 编号；「单节行高」改为相对默认 `56dp` 的百分比（如 `100%`），「卡片圆角」改为 `方正 / 微圆 / 柔和 / 圆润`，「文字大小」改为 `紧凑 / 标准 / 偏大 / 特大`；底层 `dp/sp` 计算、持久化 Key 与滑块范围全部不变。
+- 验证：`compileDebugKotlin` 通过；**149 tests / 0 failures**；`assembleRelease`（R8）通过。
