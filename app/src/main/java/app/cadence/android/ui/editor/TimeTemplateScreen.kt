@@ -1,7 +1,18 @@
 package app.cadence.android.ui.editor
 
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.PredictiveBackHandler
 import app.cadence.android.ui.motion.LocalContainerHandlesBack
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -23,6 +34,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -34,10 +46,12 @@ import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -47,6 +61,8 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -78,12 +94,18 @@ import app.cadence.android.ui.components.LinenWheelTimePickerDialog
 import app.cadence.android.ui.components.linenEdgeArrivalHaptics
 import app.cadence.android.ui.components.linenPressScale
 import app.cadence.android.ui.haptics.LocalLinenHaptics
+import app.cadence.android.ui.motion.MotionSpeedPreset
+import app.cadence.android.ui.motion.rememberEffectiveMotionSpeed
 import app.cadence.android.ui.theme.DisplayFontFamily
 import app.cadence.android.ui.theme.LinenCobaltRadius
 import app.cadence.android.ui.theme.LinenCobaltSpacing
 import app.cadence.android.ui.theme.LinenCobaltStroke
 import app.cadence.android.ui.theme.LinenCobaltTypography
+import app.cadence.android.ui.theme.LinenMotion
 import app.cadence.android.ui.theme.LocalLinenColors
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.launch
+import kotlin.math.roundToInt
 
 private data class TemplateEditorSeed(
     val templateId: Long = 0L,
@@ -103,31 +125,48 @@ fun TimeTemplateScreen(
     onValidationError: (String) -> Unit,
 ) {
     var editorSeed by remember { mutableStateOf<TemplateEditorSeed?>(null) }
+    var renderedSeed by remember { mutableStateOf<TemplateEditorSeed?>(null) }
     var pendingDelete by remember { mutableStateOf<TimeTableTemplateEntity?>(null) }
-
-    val handledByContainer = LocalContainerHandlesBack.current
-    if (editorSeed != null || !handledByContainer) {
-        BackHandler {
-            if (editorSeed != null) {
-                editorSeed = null
-            } else {
-                onBack()
-            }
-        }
+    val backProgress = remember { Animatable(0f) }
+    val backScope = rememberCoroutineScope()
+    val speed = rememberEffectiveMotionSpeed()
+    val motionScale = when (speed) {
+        MotionSpeedPreset.ELEGANT -> 1f
+        MotionSpeedPreset.SMOOTH -> 1.25f
+        MotionSpeedPreset.SNAPPY -> 0.75f
+        MotionSpeedPreset.OFF -> 0f
     }
-
+    val enterMs = (300f * motionScale).roundToInt()
+    val exitMs = (240f * motionScale).roundToInt()
+    val density = LocalDensity.current
+    val enterOffsetPx = with(density) { 28.dp.roundToPx() }
+    val backShiftPx = with(density) { 36.dp.toPx() }
+    val editorShape = remember { RoundedCornerShape(20.dp) }
+    val overlayInteraction = remember { MutableInteractionSource() }
+    val handledByContainer = LocalContainerHandlesBack.current
     val currentSeed = editorSeed
     if (currentSeed != null) {
-        TimeTemplateEditorView(
-            seed = currentSeed,
-            onBack = { editorSeed = null },
-            onValidationError = onValidationError,
-            onSave = { entity, slots ->
-                onSaveTemplate(entity, slots)
+        renderedSeed = currentSeed
+        PredictiveBackHandler { backEvents ->
+            try {
+                backEvents.collect { event ->
+                    backProgress.snapTo(event.progress.coerceIn(0f, 1f))
+                }
                 editorSeed = null
-            },
-        )
-        return
+            } catch (_: CancellationException) {
+                backScope.launch {
+                    backProgress.animateTo(
+                        targetValue = 0f,
+                        animationSpec = spring(dampingRatio = 0.82f, stiffness = 380f),
+                    )
+                }
+            }
+        }
+    } else if (!handledByContainer) {
+        BackHandler(onBack = onBack)
+    }
+    LaunchedEffect(currentSeed) {
+        if (currentSeed != null) backProgress.snapTo(0f)
     }
 
     val colors = LocalLinenColors.current
@@ -349,6 +388,54 @@ fun TimeTemplateScreen(
                     color = colors.secondary,
                     style = LinenCobaltTypography.body,
                 )
+            }
+        }
+
+        AnimatedVisibility(
+            visible = currentSeed != null,
+            enter = fadeIn(tween(enterMs, easing = LinenMotion.EmphasizedEasing)) +
+                slideInHorizontally(tween(enterMs, easing = LinenMotion.EmphasizedEasing)) {
+                    enterOffsetPx
+                } +
+                scaleIn(tween(enterMs, easing = LinenMotion.EmphasizedEasing), initialScale = 0.985f),
+            exit = fadeOut(tween(exitMs, easing = LinenMotion.EmphasizedEasing)) +
+                slideOutHorizontally(tween(exitMs, easing = LinenMotion.EmphasizedEasing)) {
+                    enterOffsetPx
+                } +
+                scaleOut(tween(exitMs, easing = LinenMotion.EmphasizedEasing), targetScale = 0.985f),
+            modifier = Modifier.fillMaxSize(),
+        ) {
+            val seed = renderedSeed
+            if (seed != null) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .graphicsLayer {
+                            val p = backProgress.value
+                            translationX = backShiftPx * p
+                            val s = 1f - 0.04f * p
+                            scaleX = s
+                            scaleY = s
+                            shape = editorShape
+                            clip = p > 0.001f
+                        }
+                        .background(colors.paper)
+                        .clickable(
+                            interactionSource = overlayInteraction,
+                            indication = null,
+                            onClick = {},
+                        ),
+                ) {
+                    TimeTemplateEditorView(
+                        seed = seed,
+                        onBack = { editorSeed = null },
+                        onValidationError = onValidationError,
+                        onSave = { entity, slots ->
+                            onSaveTemplate(entity, slots)
+                            editorSeed = null
+                        },
+                    )
+                }
             }
         }
     }

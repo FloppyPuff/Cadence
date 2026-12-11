@@ -64,10 +64,10 @@ import app.cadence.android.domain.usecase.CalculateCurrentWeekUseCase
 import app.cadence.android.domain.util.WeekRangeFormatter
 import app.cadence.android.ui.components.CadenceLineIcons
 import app.cadence.android.ui.components.LinenBackButton
-import app.cadence.android.ui.components.LinenBottomSheet
 import app.cadence.android.ui.components.LinenFormCaption
 import app.cadence.android.ui.components.LinenGroupedCard
 import app.cadence.android.ui.components.LinenInsetDivider
+import app.cadence.android.ui.components.LinenModalBottomSheet
 import app.cadence.android.ui.components.LinenModalDialog
 import app.cadence.android.ui.components.LinenPill
 import app.cadence.android.ui.components.LinenPillTone
@@ -79,6 +79,8 @@ import app.cadence.android.ui.components.LinenSegmentedPillRow
 import app.cadence.android.ui.components.LinenTopBarTonalButton
 import app.cadence.android.ui.components.linenEdgeArrivalHaptics
 import app.cadence.android.ui.components.linenPressScale
+import app.cadence.android.ui.components.linenSheetDepth
+import app.cadence.android.ui.components.rememberLinenSheetDepthState
 import app.cadence.android.ui.haptics.LocalLinenHaptics
 import app.cadence.android.ui.theme.LinenCobaltRadius
 import app.cadence.android.ui.theme.LinenCobaltSpacing
@@ -98,6 +100,7 @@ fun SwapScreen(
     onSaveSwap: (ScheduleSwapEntity) -> Unit,
     onDeleteSwap: (Long) -> Unit,
     onValidationError: (String) -> Unit,
+    onDismissToast: () -> Unit,
 ) {
     if (!LocalContainerHandlesBack.current) {
         BackHandler(onBack = onBack)
@@ -112,13 +115,20 @@ fun SwapScreen(
     }
 
     var showCreateSheet by remember { mutableStateOf(false) }
+    var sheetSession by remember { mutableIntStateOf(0) }
     var pendingDelete by remember { mutableStateOf<ScheduleSwapEntity?>(null) }
+    val sheetDepth = rememberLinenSheetDepthState()
 
     Box(
         modifier = Modifier
             .fillMaxSize()
             .background(colors.paper),
     ) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .linenSheetDepth(sheetDepth),
+        ) {
         Column(modifier = Modifier.fillMaxSize()) {
             // 顶部纯色栏
             Row(
@@ -159,7 +169,11 @@ fun SwapScreen(
                 LinenTopBarTonalButton(
                     text = "新建",
                     leadingIcon = CadenceLineIcons.Plus,
-                    onClick = { showCreateSheet = true },
+                    onClick = {
+                        onDismissToast()
+                        sheetSession++
+                        showCreateSheet = true
+                    },
                 )
             }
 
@@ -238,7 +252,11 @@ fun SwapScreen(
                                     text = "添加第一条调休",
                                     leadingIcon = CadenceLineIcons.CalendarClock,
                                     style = LinenPrimaryButtonStyle.PILL,
-                                    onClick = { showCreateSheet = true },
+                                    onClick = {
+                        onDismissToast()
+                        sheetSession++
+                        showCreateSheet = true
+                    },
                                 )
                             }
                         }
@@ -265,19 +283,23 @@ fun SwapScreen(
             }
         }
 
-        if (showCreateSheet) {
-            SwapEditorBottomSheet(
-                scheduleId = schedule.id,
-                startDate = startDate,
-                calculateCurrentWeek = calculateCurrentWeek,
-                onDismiss = { showCreateSheet = false },
-                onValidationError = onValidationError,
-                onSave = { entity ->
-                    onSaveSwap(entity)
-                    showCreateSheet = false
-                },
-            )
         }
+
+        SwapEditorBottomSheet(
+            visible = showCreateSheet,
+            sessionId = sheetSession,
+            scheduleId = schedule.id,
+            startDate = startDate,
+            calculateCurrentWeek = calculateCurrentWeek,
+            onDismiss = { showCreateSheet = false },
+            onDismissFinished = { },
+            onValidationError = onValidationError,
+            onSave = { entity ->
+                onSaveSwap(entity)
+                showCreateSheet = false
+            },
+            depthState = sheetDepth,
+        )
 
         val toDelete = pendingDelete
         LinenModalDialog(
@@ -399,26 +421,35 @@ private fun SwapListRow(
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 private fun SwapEditorBottomSheet(
+    visible: Boolean,
+    sessionId: Int,
     scheduleId: Long,
     startDate: LocalDate,
     calculateCurrentWeek: CalculateCurrentWeekUseCase,
     onDismiss: () -> Unit,
+    onDismissFinished: () -> Unit,
     onValidationError: (String) -> Unit,
     onSave: (ScheduleSwapEntity) -> Unit,
+    depthState: app.cadence.android.ui.components.LinenSheetDepthState,
 ) {
     val colors = LocalLinenColors.current
     val haptics = LocalLinenHaptics.current
-    val today = remember { LocalDate.now() }
+    val today = remember(sessionId) { LocalDate.now() }
 
-    var typeIndex by remember { mutableIntStateOf(0) } // 0=DAY_OFF, 1=REPLACE_WITH_DATE
-    var targetDate by remember { mutableStateOf(today) }
-    var sourceDate by remember { mutableStateOf(today.minusDays(1)) }
-    var reason by remember { mutableStateOf("") }
-    var pickingField by remember { mutableStateOf<String?>(null) } // "target" | "source"
+    var typeIndex by remember(sessionId) { mutableIntStateOf(0) } // 0=DAY_OFF, 1=REPLACE_WITH_DATE
+    var targetDate by remember(sessionId) { mutableStateOf(today) }
+    var sourceDate by remember(sessionId) { mutableStateOf(today.minusDays(1)) }
+    var reason by remember(sessionId) { mutableStateOf("") }
+    var pickingField by remember(sessionId) { mutableStateOf<String?>(null) } // "target" | "source"
 
     val reasonPresets = remember { listOf("国庆放假", "五一调休", "清明放假", "端午放假", "运动会停课") }
 
-    LinenBottomSheet(onDismissRequest = onDismiss) {
+    LinenModalBottomSheet(
+        visible = visible,
+        onDismissRequest = onDismiss,
+        onDismissFinished = onDismissFinished,
+        depthState = depthState,
+    ) {
         Text(
             text = "添加临时调休 / 放假",
             color = colors.ink,
@@ -504,6 +535,7 @@ private fun SwapEditorBottomSheet(
 
         LinenPrimaryButton(
             text = "保存调休规则",
+            style = LinenPrimaryButtonStyle.WIDE,
             onClick = {
                 if (typeIndex == 1 && sourceDate == targetDate) {
                     haptics.reject()

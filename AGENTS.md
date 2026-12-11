@@ -36,16 +36,26 @@
 # 统一使用 Android Studio 内置 JBR 21
 $env:JAVA_HOME = "D:\Software\Tool\AndroidStudio\jbr"
 
-# 全量单元测试（19 个测试类）+ R8 Release 打包
-.\gradlew.bat testDebugUnitTest assembleRelease --no-daemon
+# 日常增量编译：保留 Gradle/Kotlin daemon + configuration cache，避免单次 daemon 启动税
+.\gradlew.bat compileDebugKotlin
+
+# 全量单元测试（25 个测试类）+ R8 Release 打包
+.\gradlew.bat testDebugUnitTest assembleRelease
 
 # 仅运行动效、提醒与小组件核心单元测试
-.\gradlew.bat testDebugUnitTest --tests "app.cadence.android.ui.motion.*" --tests "app.cadence.android.reminder.*" --tests "app.cadence.android.widget.*" --no-daemon
+.\gradlew.bat testDebugUnitTest --tests "app.cadence.android.ui.motion.*" --tests "app.cadence.android.reminder.*" --tests "app.cadence.android.widget.*"
 
 # 构建 harness 测试包并现场播种「正在上课」流体云数据
-.\gradlew.bat assembleHarness --no-daemon
+.\gradlew.bat assembleHarness
 adb shell am broadcast -a app.cadence.harness.SEED -n app.cadence.android.harness/app.cadence.android.harness.HarnessSeedReceiver
 ```
+> 日常开发不要再加 `--no-daemon`：该参数会为每次构建 fork 一次性 daemon，配置/启动开销显著。仅在 CI 或需要完全冷启动复现时临时追加。
+
+### 2.4 局域网发版（用户固定要求）
+- **每次完成代码修改并构建通过后，自动将最新 Release APK 重新发布到局域网**，无需用户再次提醒。
+- 若本轮只运行了 `compileDebugKotlin` / `testDebugUnitTest` 而未重建 release，先补 `assembleRelease`，再分发；不要分享过期 APK。
+- 复用现有临时分享服务：`%TEMP%\opencode\cadence-lan-share`（端口 `8080`，页面 token `hlutnrn3qi`，绑定 `0.0.0.0`）。重启服务以加载新 APK，并回报下载页、直链和 SHA-256。
+- 分享脚本、页面与 APK 副本只放临时目录，不写入仓库；不得提交 token、临时产物或个人课表导出。
 
 ---
 

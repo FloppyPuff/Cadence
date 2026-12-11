@@ -76,10 +76,135 @@ class FloatingTabBarMathTest {
     @Test
     fun labelAlpha_staysZeroBelowThresholdAndRampsSmoothlyToOne() {
         assertEquals(0f, FloatingTabBarMath.labelAlpha(0f), 1e-5f)
-        assertEquals(0f, FloatingTabBarMath.labelAlpha(0.579f), 1e-5f)
-        assertEquals(0f, FloatingTabBarMath.labelAlpha(0.58f), 1e-5f)
-        assertTrue(FloatingTabBarMath.labelAlpha(0.75f) in 0.1f..0.9f)
+        assertEquals(0f, FloatingTabBarMath.labelAlpha(0.759f), 1e-5f)
+        assertEquals(0f, FloatingTabBarMath.labelAlpha(0.76f), 1e-5f)
+        assertTrue(FloatingTabBarMath.labelAlpha(0.86f) in 0.1f..0.9f)
+        assertTrue(FloatingTabBarMath.labelAlpha(0.92f) > 0.5f)
+        assertEquals(1f, FloatingTabBarMath.labelAlpha(0.96f), 1e-5f)
         assertEquals(1f, FloatingTabBarMath.labelAlpha(1f), 1e-5f)
+    }
+
+    @Test
+    fun maxWeights_trackNearestSlotAndJumpMidpoint() {
+        assertEquals(1f, FloatingTabBarMath.maxAdjacentWeight(0f, 3), 1e-5f)
+        assertEquals(0.6f, FloatingTabBarMath.maxAdjacentWeight(0.4f, 3), 1e-5f)
+        assertEquals(0.5f, FloatingTabBarMath.maxAdjacentWeight(0.5f, 3), 1e-5f)
+        assertEquals(1f, FloatingTabBarMath.maxJumpWeight(0f), 1e-5f)
+        assertEquals(0.5f, FloatingTabBarMath.maxJumpWeight(0.5f), 1e-5f)
+    }
+
+    @Test
+    fun capsuleBreathFactor_collapsesToEightyEightAtMidTransit() {
+        assertEquals(1f, FloatingTabBarMath.capsuleBreathFactor(1f), 1e-5f)
+        assertEquals(
+            88f / 114f,
+            FloatingTabBarMath.capsuleBreathFactor(0.5f),
+            1e-5f,
+        )
+        assertEquals(
+            88f / 114f,
+            FloatingTabBarMath.capsuleBreathFactor(0f),
+            1e-5f,
+        )
+        assertTrue(FloatingTabBarMath.capsuleBreathFactor(0.75f) in (88f / 114f)..1f)
+    }
+
+    @Test
+    fun slotWidth_usesSmoothStepAndKeepsTotalWidthConstant() {
+        val quarter = FloatingTabBarMath.slotWidth(0.25f, wUnselected, wSelected)
+        val smoothQuarter = 0.25f * 0.25f * (3f - 2f * 0.25f)
+        assertEquals(
+            wUnselected + (wSelected - wUnselected) * smoothQuarter,
+            quarter,
+            1e-5f,
+        )
+        val total = FloatingTabBarMath.slotWidth(0.2f, wUnselected, wSelected) +
+            FloatingTabBarMath.slotWidth(0.8f, wUnselected, wSelected) +
+            FloatingTabBarMath.slotWidth(0f, wUnselected, wSelected)
+        assertEquals(totalInnerWidth, total, 1e-3f)
+    }
+
+    @Test
+    fun pillCenters_interpolateBetweenRestCenters() {
+        assertEquals(
+            wSelected / 2f,
+            FloatingTabBarMath.adjacentPillCenter(0f, wSelected, wUnselected),
+            1e-5f,
+        )
+        assertEquals(
+            wSelected / 2f + wUnselected,
+            FloatingTabBarMath.adjacentPillCenter(1f, wSelected, wUnselected),
+            1e-5f,
+        )
+        assertEquals(
+            wSelected / 2f + 2f * wUnselected,
+            FloatingTabBarMath.adjacentPillCenter(2f, wSelected, wUnselected),
+            1e-5f,
+        )
+        assertEquals(
+            wSelected / 2f + wUnselected,
+            FloatingTabBarMath.jumpPillCenter(0.5f, 0, 2, wSelected, wUnselected),
+            1e-5f,
+        )
+    }
+
+    @Test
+    fun labelCoverage_hidesPartiallyClippedLabelsWithSoftEdge() {
+        assertEquals(
+            1f,
+            FloatingTabBarMath.labelCoverage(10f, 20f, 0f, 30f, fadePx = 6f),
+            1e-5f,
+        )
+        assertEquals(
+            0f,
+            FloatingTabBarMath.labelCoverage(25f, 35f, 0f, 30f, fadePx = 6f),
+            1e-5f,
+        )
+        assertEquals(
+            1f / 3f,
+            FloatingTabBarMath.labelCoverage(2f, 8f, 0f, 10f, fadePx = 6f),
+            1e-5f,
+        )
+    }
+
+    @Test
+    fun rubberBand_decaysOvershootToQuarter() {
+        assertEquals(-0.1f, FloatingTabBarMath.rubberBand(-0.4f, 0f, 2f, 0.25f), 1e-5f)
+        assertEquals(2.1f, FloatingTabBarMath.rubberBand(2.4f, 0f, 2f, 0.25f), 1e-5f)
+        assertEquals(0.5f, FloatingTabBarMath.rubberBand(0.5f, 0f, 2f, 0.25f), 1e-5f)
+    }
+
+    @Test
+    fun dragProgressFromDelta_startsFromVisualProgressAndResistsEdges() {
+        assertEquals(
+            0.5f,
+            FloatingTabBarMath.dragProgressFromDelta(0.5f, 0f, wUnselected, 2),
+            1e-5f,
+        )
+        assertEquals(
+            1.5f,
+            FloatingTabBarMath.dragProgressFromDelta(0.5f, wUnselected, wUnselected, 2),
+            1e-5f,
+        )
+        assertEquals(
+            2.1f,
+            FloatingTabBarMath.dragProgressFromDelta(2f, 0.4f * wUnselected, wUnselected, 2),
+            1e-5f,
+        )
+        assertEquals(
+            -0.1f,
+            FloatingTabBarMath.dragProgressFromDelta(0f, -0.4f * wUnselected, wUnselected, 2),
+            1e-5f,
+        )
+    }
+
+    @Test
+    fun capsuleStretch_capsAtElevenPercentAndSquishesVertically() {
+        assertEquals(1f, FloatingTabBarMath.capsuleStretch(0f), 1e-5f)
+        assertEquals(1.06f, FloatingTabBarMath.capsuleStretch(333f), 1e-3f)
+        assertEquals(1.10f, FloatingTabBarMath.capsuleStretch(556f), 1e-3f)
+        assertEquals(1.11f, FloatingTabBarMath.capsuleStretch(2000f), 1e-5f)
+        assertTrue(FloatingTabBarMath.capsuleSquish(1.11f) in 0.94f..0.96f)
     }
 
     @Test

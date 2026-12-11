@@ -55,10 +55,10 @@ import app.cadence.android.data.parser.PdfParseResult
 import app.cadence.android.data.parser.WeeksExpressionParser
 import app.cadence.android.domain.util.WeekRangeFormatter
 import app.cadence.android.ui.components.LinenBackButton
-import app.cadence.android.ui.components.LinenBottomSheet
 import app.cadence.android.ui.components.LinenFormCaption
 import app.cadence.android.ui.components.LinenGroupedCard
 import app.cadence.android.ui.components.LinenInsetDivider
+import app.cadence.android.ui.components.LinenModalBottomSheet
 import app.cadence.android.ui.components.LinenPill
 import app.cadence.android.ui.components.LinenPillTone
 import app.cadence.android.ui.components.LinenPrimaryButton
@@ -98,6 +98,9 @@ fun PdfImportReviewScreen(
         mutableStateOf(parseResult.suggestedScheduleName ?: "PDF 导入课表")
     }
     var editingIndex by remember { mutableStateOf<Int?>(null) }
+    var quickEditVisible by remember { mutableStateOf(false) }
+    var quickEditSession by remember { mutableIntStateOf(0) }
+    var quickEditItem by remember { mutableStateOf<ParsedCourseItem?>(null) }
 
     val uniqueCourseCount = remember(editableItems.toList(), mergeSameName) {
         if (mergeSameName) editableItems.map { it.name.trim() }.distinct().size else editableItems.size
@@ -276,6 +279,9 @@ fun PdfImportReviewScreen(
                             onEdit = {
                                 haptics.click()
                                 editingIndex = index
+                                quickEditItem = item
+                                quickEditSession++
+                                quickEditVisible = true
                             },
                             onRemove = {
                                 haptics.click()
@@ -341,17 +347,23 @@ fun PdfImportReviewScreen(
         }
     }
 
-    val editIdx = editingIndex
-    if (editIdx != null && editIdx in editableItems.indices) {
-        ParsedItemQuickEditSheet(
-            item = editableItems[editIdx],
-            onDismiss = { editingIndex = null },
-            onSave = { updated ->
+    ParsedItemQuickEditSheet(
+        visible = quickEditVisible,
+        sessionId = quickEditSession,
+        item = quickEditItem,
+        onDismiss = { quickEditVisible = false },
+        onDismissFinished = {
+            editingIndex = null
+            quickEditItem = null
+        },
+        onSave = { updated ->
+            val editIdx = editingIndex
+            if (editIdx != null && editIdx in editableItems.indices) {
                 editableItems[editIdx] = updated
-                editingIndex = null
-            },
-        )
-    }
+            }
+            quickEditVisible = false
+        },
+    )
 }
 
 @Composable
@@ -481,24 +493,32 @@ private fun ReviewRowAction(
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun ParsedItemQuickEditSheet(
-    item: ParsedCourseItem,
+    visible: Boolean,
+    sessionId: Int,
+    item: ParsedCourseItem?,
     onDismiss: () -> Unit,
+    onDismissFinished: () -> Unit,
     onSave: (ParsedCourseItem) -> Unit,
 ) {
+    val current = item ?: return
     val colors = LocalLinenColors.current
     val haptics = LocalLinenHaptics.current
 
-    var name by remember(item) { mutableStateOf(item.name) }
-    var dayOfWeek by remember(item) { mutableIntStateOf(item.dayOfWeek) }
-    var startNodeText by remember(item) { mutableStateOf(item.startNode.toString()) }
-    var endNodeText by remember(item) { mutableStateOf(item.endNode.toString()) }
-    var weeksExpr by remember(item) { mutableStateOf(WeekRangeFormatter.format(item.weeks)) }
-    var room by remember(item) { mutableStateOf(item.room) }
-    var teacher by remember(item) { mutableStateOf(item.teacher) }
+    var name by remember(sessionId) { mutableStateOf(current.name) }
+    var dayOfWeek by remember(sessionId) { mutableIntStateOf(current.dayOfWeek) }
+    var startNodeText by remember(sessionId) { mutableStateOf(current.startNode.toString()) }
+    var endNodeText by remember(sessionId) { mutableStateOf(current.endNode.toString()) }
+    var weeksExpr by remember(sessionId) { mutableStateOf(WeekRangeFormatter.format(current.weeks)) }
+    var room by remember(sessionId) { mutableStateOf(current.room) }
+    var teacher by remember(sessionId) { mutableStateOf(current.teacher) }
 
     val previewWeeks = remember(weeksExpr) { WeeksExpressionParser.parse(weeksExpr) }
 
-    LinenBottomSheet(onDismissRequest = onDismiss) {
+    LinenModalBottomSheet(
+        visible = visible,
+        onDismissRequest = onDismiss,
+        onDismissFinished = onDismissFinished,
+    ) {
         Text(
             text = "修正解析条目",
             color = colors.ink,
@@ -577,9 +597,10 @@ private fun ParsedItemQuickEditSheet(
         Spacer(Modifier.height(18.dp))
         LinenPrimaryButton(
             text = "确认修改",
+            style = app.cadence.android.ui.components.LinenPrimaryButtonStyle.WIDE,
             onClick = {
-                val start = (startNodeText.trim().toIntOrNull() ?: item.startNode).coerceIn(1, 16)
-                val end = (endNodeText.trim().toIntOrNull() ?: item.endNode).coerceIn(start, 16)
+                val start = (startNodeText.trim().toIntOrNull() ?: current.startNode).coerceIn(1, 16)
+                val end = (endNodeText.trim().toIntOrNull() ?: current.endNode).coerceIn(start, 16)
                 val parsedW = WeeksExpressionParser.parse(weeksExpr)
                 val newWarnings = buildList {
                     if (name.isBlank()) add("缺少课程名")
@@ -588,7 +609,7 @@ private fun ParsedItemQuickEditSheet(
                 }
                 haptics.confirm()
                 onSave(
-                    item.copy(
+                    current.copy(
                         name = name.trim().ifBlank { "未命名课程" },
                         dayOfWeek = dayOfWeek,
                         startNode = start,

@@ -67,16 +67,17 @@ import app.cadence.android.data.local.db.entity.TimeTableTemplateWithSlots
 import app.cadence.android.domain.util.WeekRangeFormatter
 import app.cadence.android.ui.components.CadenceLineIcons
 import app.cadence.android.ui.components.LinenBackButton
-import app.cadence.android.ui.components.LinenBottomSheet
 import app.cadence.android.ui.components.LinenCardActionButton
 import app.cadence.android.ui.components.LinenCardActionTone
 import app.cadence.android.ui.components.LinenFormCaption
 import app.cadence.android.ui.components.LinenGroupedCard
 import app.cadence.android.ui.components.LinenInsetDivider
+import app.cadence.android.ui.components.LinenModalBottomSheet
 import app.cadence.android.ui.components.LinenModalDialog
 import app.cadence.android.ui.components.LinenPill
 import app.cadence.android.ui.components.LinenPillTone
 import app.cadence.android.ui.components.LinenPrimaryButton
+import app.cadence.android.ui.components.LinenPrimaryButtonStyle
 import app.cadence.android.ui.components.LinenRuledSectionHead
 import app.cadence.android.ui.components.LinenSecondaryButton
 import app.cadence.android.ui.components.LinenSegmentedPillRow
@@ -85,6 +86,8 @@ import app.cadence.android.ui.components.LinenSwitchRow
 import app.cadence.android.ui.components.LinenTopBarTonalButton
 import app.cadence.android.ui.components.linenEdgeArrivalHaptics
 import app.cadence.android.ui.components.linenPressScale
+import app.cadence.android.ui.components.linenSheetDepth
+import app.cadence.android.ui.components.rememberLinenSheetDepthState
 import app.cadence.android.ui.haptics.LocalLinenHaptics
 import app.cadence.android.ui.theme.DisplayFontFamily
 import app.cadence.android.ui.theme.LinenCobaltRadius
@@ -101,16 +104,22 @@ import java.time.temporal.TemporalAdjusters
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun QuickScheduleSwitchSheet(
+    visible: Boolean,
     schedules: List<ScheduleTableEntity>,
     activeScheduleId: Long?,
     onSelectSchedule: (Long) -> Unit,
     onOpenFullManager: () -> Unit,
     onDismiss: () -> Unit,
+    onDismissFinished: () -> Unit = {},
 ) {
     val colors = LocalLinenColors.current
     val haptics = LocalLinenHaptics.current
 
-    LinenBottomSheet(onDismissRequest = onDismiss) {
+    LinenModalBottomSheet(
+        visible = visible,
+        onDismissRequest = onDismiss,
+        onDismissFinished = onDismissFinished,
+    ) {
         Text(
             text = "切换课表",
             color = colors.ink,
@@ -188,6 +197,7 @@ fun QuickScheduleSwitchSheet(
 
         LinenPrimaryButton(
             text = "管理与新建课表",
+            style = LinenPrimaryButtonStyle.WIDE,
             onClick = {
                 onDismiss()
                 onOpenFullManager()
@@ -207,6 +217,7 @@ fun ScheduleManagerScreen(
     onSaveSchedule: (ScheduleTableEntity, Boolean) -> Unit,
     onDeleteSchedule: (ScheduleTableEntity) -> Unit,
     onValidationError: (String) -> Unit,
+    onDismissToast: () -> Unit,
 ) {
     if (!LocalContainerHandlesBack.current) {
         BackHandler(onBack = onBack)
@@ -218,8 +229,10 @@ fun ScheduleManagerScreen(
     val templateNames = remember(templates) { templates.associate { it.template.id to it.template.name } }
 
     var editingSchedule by remember { mutableStateOf<ScheduleTableEntity?>(null) }
-    var isCreatingNew by remember { mutableStateOf(false) }
+    var sheetVisible by remember { mutableStateOf(false) }
+    var editorSession by remember { mutableIntStateOf(0) }
     var pendingDelete by remember { mutableStateOf<ScheduleTableEntity?>(null) }
+    val sheetDepth = rememberLinenSheetDepthState()
 
     val topHairline = colors.hairline
 
@@ -228,6 +241,11 @@ fun ScheduleManagerScreen(
             .fillMaxSize()
             .background(colors.paper),
     ) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .linenSheetDepth(sheetDepth),
+        ) {
         Column(modifier = Modifier.fillMaxSize()) {
             // 顶部纯色栏
             Row(
@@ -259,8 +277,10 @@ fun ScheduleManagerScreen(
                     text = "新建",
                     leadingIcon = CadenceLineIcons.Plus,
                     onClick = {
+                        onDismissToast()
                         editingSchedule = null
-                        isCreatingNew = true
+                        editorSession++
+                        sheetVisible = true
                     },
                 )
             }
@@ -343,8 +363,10 @@ fun ScheduleManagerScreen(
                                         label = "编辑",
                                         tone = LinenCardActionTone.NEUTRAL,
                                         onClick = {
-                                            isCreatingNew = false
+                                            onDismissToast()
                                             editingSchedule = schedule
+                                            editorSession++
+                                            sheetVisible = true
                                         },
                                     )
                                     LinenCardActionButton(
@@ -377,22 +399,24 @@ fun ScheduleManagerScreen(
             }
         }
 
-        if (isCreatingNew || editingSchedule != null) {
-            ScheduleEditorBottomSheet(
-                existing = editingSchedule,
-                templates = templates,
-                onDismiss = {
-                    isCreatingNew = false
-                    editingSchedule = null
-                },
-                onValidationError = onValidationError,
-                onSave = { entity, switchToIt ->
-                    onSaveSchedule(entity, switchToIt)
-                    isCreatingNew = false
-                    editingSchedule = null
-                },
-            )
         }
+
+        ScheduleEditorBottomSheet(
+            visible = sheetVisible,
+            existing = editingSchedule,
+            sessionId = editorSession,
+            templates = templates,
+            onDismiss = { sheetVisible = false },
+            onDismissFinished = {
+                editingSchedule = null
+            },
+            onValidationError = onValidationError,
+            onSave = { entity, switchToIt ->
+                onSaveSchedule(entity, switchToIt)
+                sheetVisible = false
+            },
+            depthState = sheetDepth,
+        )
 
         val toDelete = pendingDelete
         LinenModalDialog(
@@ -433,11 +457,15 @@ fun ScheduleManagerScreen(
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun ScheduleEditorBottomSheet(
+    visible: Boolean,
     existing: ScheduleTableEntity?,
+    sessionId: Int,
     templates: List<TimeTableTemplateWithSlots>,
     onDismiss: () -> Unit,
+    onDismissFinished: () -> Unit,
     onValidationError: (String) -> Unit,
     onSave: (ScheduleTableEntity, Boolean) -> Unit,
+    depthState: app.cadence.android.ui.components.LinenSheetDepthState,
 ) {
     val colors = LocalLinenColors.current
     val haptics = LocalLinenHaptics.current
@@ -449,23 +477,28 @@ private fun ScheduleEditorBottomSheet(
         LocalDate.now().with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY))
     }
 
-    var name by remember(existing?.id) { mutableStateOf(existing?.name ?: "") }
-    var startDate by remember(existing?.id) {
+    var name by remember(sessionId, existing?.id) { mutableStateOf(existing?.name ?: "") }
+    var startDate by remember(sessionId, existing?.id) {
         mutableStateOf(
             existing?.startDate?.let { runCatching { LocalDate.parse(it) }.getOrNull() } ?: defaultMonday,
         )
     }
-    var totalWeeks by remember(existing?.id) { mutableIntStateOf(existing?.totalWeeks ?: 20) }
-    var maxNodes by remember(existing?.id) { mutableIntStateOf(existing?.maxNodesPerDay ?: 12) }
-    var selectedTemplateId by remember(existing?.id) { mutableLongStateOf(defaultTemplateId) }
-    var firstDayOfWeek by remember(existing?.id) { mutableIntStateOf(existing?.firstDayOfWeek ?: 1) }
-    var showWeekend by remember(existing?.id) { mutableStateOf(existing?.showWeekend ?: true) }
-    var showNonCurrent by remember(existing?.id) {
+    var totalWeeks by remember(sessionId, existing?.id) { mutableIntStateOf(existing?.totalWeeks ?: 20) }
+    var maxNodes by remember(sessionId, existing?.id) { mutableIntStateOf(existing?.maxNodesPerDay ?: 12) }
+    var selectedTemplateId by remember(sessionId, existing?.id) { mutableLongStateOf(defaultTemplateId) }
+    var firstDayOfWeek by remember(sessionId, existing?.id) { mutableIntStateOf(existing?.firstDayOfWeek ?: 1) }
+    var showWeekend by remember(sessionId, existing?.id) { mutableStateOf(existing?.showWeekend ?: true) }
+    var showNonCurrent by remember(sessionId, existing?.id) {
         mutableStateOf(existing?.showNonCurrentWeekCourses ?: true)
     }
-    var showDatePicker by remember { mutableStateOf(false) }
+    var showDatePicker by remember(sessionId, existing?.id) { mutableStateOf(false) }
 
-    LinenBottomSheet(onDismissRequest = onDismiss) {
+    LinenModalBottomSheet(
+        visible = visible,
+        onDismissRequest = onDismiss,
+        onDismissFinished = onDismissFinished,
+        depthState = depthState,
+    ) {
         Text(
             text = if (isEditing) "编辑课表" else "新建课表",
             color = colors.ink,
@@ -683,6 +716,7 @@ private fun ScheduleEditorBottomSheet(
 
         LinenPrimaryButton(
             text = if (isEditing) "保存修改" else "创建并切换至该课表",
+            style = LinenPrimaryButtonStyle.WIDE,
             onClick = {
                 val trimmed = name.trim()
                 if (trimmed.isEmpty()) {

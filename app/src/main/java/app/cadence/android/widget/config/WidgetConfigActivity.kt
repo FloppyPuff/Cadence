@@ -10,7 +10,6 @@ import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -78,12 +77,13 @@ import app.cadence.android.ui.components.LinenRuledSectionHead
 import app.cadence.android.ui.components.LinenSegmentedPillRow
 import app.cadence.android.ui.components.LinenSliderRow
 import app.cadence.android.ui.components.LinenSwitchRow
+import app.cadence.android.ui.components.LinenTopBarPrimaryButton
 import app.cadence.android.ui.components.linenEdgeArrivalHaptics
-import app.cadence.android.ui.components.linenPressScale
 import app.cadence.android.ui.haptics.LocalLinenHaptics
 import app.cadence.android.ui.theme.DisplayFontFamily
 import app.cadence.android.ui.theme.LinenCobaltRadius
 import app.cadence.android.ui.theme.LinenCobaltSpacing
+import app.cadence.android.ui.theme.LinenCobaltStroke
 import app.cadence.android.ui.theme.LinenCobaltTheme
 import app.cadence.android.ui.theme.LinenCobaltTypography
 import app.cadence.android.ui.theme.LinenColorScheme
@@ -245,7 +245,8 @@ private fun WidgetConfigScreen(
     val haptics = LocalLinenHaptics.current
     val context = LocalContext.current
     val scrollState = rememberScrollState()
-    val topHairline = colors.hairline.copy(alpha = 0.72f)
+    // 与 AppearanceScreen / WidgetHubScreen 等二级页完全一致：hairline 色 + 0.65dp 细线
+    val topHairline = colors.hairline
 
     var scheduleId by remember { mutableLongStateOf(initialConfig.scheduleId) }
     var themeMode by remember { mutableStateOf(initialConfig.themeMode) }
@@ -281,7 +282,12 @@ private fun WidgetConfigScreen(
                 .fillMaxWidth()
                 .drawBehind {
                     drawRect(colors.paper)
-                    drawRect(topHairline, Offset(0f, size.height - 0.5.dp.toPx()), Size(size.width, 0.5.dp.toPx()))
+                    val lineH = LinenCobaltStroke.hairline.toPx()
+                    drawRect(
+                        color = topHairline,
+                        topLeft = Offset(0f, size.height - lineH),
+                        size = Size(size.width, lineH),
+                    )
                 }
                 .statusBarsPadding()
                 .padding(horizontal = LinenCobaltSpacing.margin, vertical = 10.dp),
@@ -299,28 +305,14 @@ private fun WidgetConfigScreen(
                 style = LinenCobaltTypography.sectionHead,
                 modifier = Modifier.weight(1f),
             )
-            val saveInteraction = remember { MutableInteractionSource() }
-            Box(
-                modifier = Modifier
-                    .linenPressScale(saveInteraction, pressedScale = 0.94f)
-                    .background(colors.cobaltFill, CircleShape)
-                    .clickable(
-                        interactionSource = saveInteraction,
-                        indication = null,
-                        role = Role.Button,
-                    ) {
-                        haptics.confirm()
-                        onSaveConfig(liveConfig)
-                    }
-                    .padding(horizontal = 18.dp, vertical = 8.dp),
-                contentAlignment = Alignment.Center,
-            ) {
-                Text(
-                    text = "应用",
-                    color = colors.onCobalt,
-                    style = LinenCobaltTypography.action,
-                )
-            }
+            LinenTopBarPrimaryButton(
+                text = "应用",
+                onClick = {
+                    haptics.confirm()
+                    onSaveConfig(liveConfig)
+                },
+                hapticOnClick = false,
+            )
         }
 
         // 顶部固定实时预览舞台（模拟浅/暗桌面壁纸）
@@ -332,7 +324,7 @@ private fun WidgetConfigScreen(
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = LinenCobaltSpacing.margin, vertical = 12.dp),
+                .padding(start = LinenCobaltSpacing.margin, end = LinenCobaltSpacing.margin, top = 12.dp, bottom = 6.dp),
             contentAlignment = Alignment.Center,
         ) {
             Column(
@@ -349,13 +341,30 @@ private fun WidgetConfigScreen(
                 ) {
                     Text(
                         text = "桌面预览",
-                        color = if (darkWallpaperPreview) Color.White.copy(alpha = 0.85f) else Color(0xFF334155),
+                        color = if (darkWallpaperPreview) Color.White.copy(alpha = 0.90f) else Color(0xFF1E293B),
                         style = LinenCobaltTypography.caption.copy(fontWeight = FontWeight.SemiBold),
                         modifier = Modifier.weight(1f),
                     )
+                    // 壁纸切换钮的明暗严格跟随「当前预览壁纸」，不跟随 App 深浅主题：
+                    // 浅色壁纸用深字 + 半透明白底 + 深描边；深色壁纸用浅字 + 半透明黑底 + 浅描边。
                     LinenPill(
                         text = if (darkWallpaperPreview) "切换浅色壁纸" else "切换深色壁纸",
-                        tone = LinenPillTone.COBALT,
+                        tone = LinenPillTone.NEUTRAL,
+                        containerColor = if (darkWallpaperPreview) {
+                            Color.Black.copy(alpha = 0.34f)
+                        } else {
+                            Color.White.copy(alpha = 0.58f)
+                        },
+                        borderColor = if (darkWallpaperPreview) {
+                            Color.White.copy(alpha = 0.24f)
+                        } else {
+                            Color(0xFF334155).copy(alpha = 0.24f)
+                        },
+                        contentColor = if (darkWallpaperPreview) {
+                            Color.White.copy(alpha = 0.94f)
+                        } else {
+                            Color(0xFF1E293B)
+                        },
                         onClick = {
                             haptics.tick()
                             darkWallpaperPreview = !darkWallpaperPreview
@@ -461,124 +470,148 @@ private fun WidgetConfigScreen(
             }
         }
 
-        // 下方滚动配置项
-        Column(
+        // 吸顶预览容器下方 6dp 实色延伸 + 16dp 纵向渐隐过渡（与 AppearanceScreen 同款）
+        val stickyFadeBrush = remember(colors.paper) {
+            Brush.verticalGradient(
+                colorStops = arrayOf(
+                    0.0f to colors.paper,
+                    0.28f to colors.paper,
+                    1.0f to colors.paper.copy(alpha = 0f),
+                ),
+            )
+        }
+        Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .weight(1f)
-                .linenEdgeArrivalHaptics(scrollState)
-                .verticalScroll(scrollState)
-                .padding(horizontal = LinenCobaltSpacing.margin, vertical = 4.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
+                .weight(1f),
         ) {
-            Column(modifier = Modifier.widthIn(max = 560.dp).fillMaxWidth()) {
-                // 1. 绑定课表（多实例隔离）
-                LinenRuledSectionHead(title = "绑定课表（支持多实例独立显示）")
-                LinenGroupedCard {
-                    ScheduleBindRow(
-                        name = "跟随主应用当前课表",
-                        subtitle = "主应用切换课表时同步更新",
-                        selected = scheduleId == -1L,
-                        onClick = {
-                            haptics.tick()
-                            scheduleId = -1L
-                        },
-                    )
-                    schedules.forEach { s ->
-                        LinenInsetDivider()
+            // 下方滚动配置项
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .linenEdgeArrivalHaptics(scrollState)
+                    .verticalScroll(scrollState)
+                    .padding(start = LinenCobaltSpacing.margin, end = LinenCobaltSpacing.margin, top = 16.dp, bottom = 4.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                Column(modifier = Modifier.widthIn(max = 560.dp).fillMaxWidth()) {
+                    // 1. 绑定课表（多实例隔离）
+                    LinenRuledSectionHead(title = "绑定课表（支持多实例独立显示）")
+                    LinenGroupedCard {
                         ScheduleBindRow(
-                            name = s.name,
-                            subtitle = "开学 ${s.startDate} · ${s.totalWeeks} 周",
-                            selected = scheduleId == s.id,
+                            name = "跟随主应用当前课表",
+                            subtitle = "主应用切换课表时同步更新",
+                            selected = scheduleId == -1L,
                             onClick = {
                                 haptics.tick()
-                                scheduleId = s.id
+                                scheduleId = -1L
                             },
                         )
+                        schedules.forEach { s ->
+                            LinenInsetDivider()
+                            ScheduleBindRow(
+                                name = s.name,
+                                subtitle = "开学 ${s.startDate} · ${s.totalWeeks} 周",
+                                selected = scheduleId == s.id,
+                                onClick = {
+                                    haptics.tick()
+                                    scheduleId = s.id
+                                },
+                            )
+                        }
                     }
-                }
 
-                Spacer(Modifier.height(LinenCobaltSpacing.sectionGap))
+                    Spacer(Modifier.height(LinenCobaltSpacing.sectionGap))
 
-                // 2. 背景材质与透明度
-                LinenRuledSectionHead(title = "背景材质与文字对比度")
-                LinenGroupedCard {
-                    Column(modifier = Modifier.padding(16.dp)) {
-                        LinenFormCaption(text = "材质模式")
-                        val themeEntries = WidgetThemeMode.entries
-                        LinenSegmentedPillRow(
-                            options = themeEntries.map { it.label },
-                            selectedIndex = themeEntries.indexOf(themeMode).coerceAtLeast(0),
-                            onSelect = { idx ->
-                                val selected = themeEntries[idx]
-                                themeMode = selected
-                                if (selected == WidgetThemeMode.CUSTOM_ALPHA && bgAlpha > 0.75f) {
-                                    bgAlpha = 0.60f
-                                }
-                            },
+                    // 2. 背景材质与透明度
+                    LinenRuledSectionHead(title = "背景材质与文字对比度")
+                    LinenGroupedCard {
+                        Column(modifier = Modifier.padding(16.dp)) {
+                            LinenFormCaption(text = "材质模式")
+                            val themeEntries = WidgetThemeMode.entries
+                            LinenSegmentedPillRow(
+                                options = themeEntries.map { it.label },
+                                selectedIndex = themeEntries.indexOf(themeMode).coerceAtLeast(0),
+                                onSelect = { idx ->
+                                    val selected = themeEntries[idx]
+                                    themeMode = selected
+                                    if (selected == WidgetThemeMode.CUSTOM_ALPHA && bgAlpha > 0.75f) {
+                                        bgAlpha = 0.60f
+                                    }
+                                },
+                            )
+                        }
+                        LinenInsetDivider()
+                        LinenSliderRow(
+                            label = "背景不透明度",
+                            valueText = "${(bgAlpha * 100).roundToInt()}%",
+                            value = bgAlpha,
+                            valueRange = 0f..1f,
+                            hapticBucketCount = 20,
+                            onValueChange = { bgAlpha = it },
                         )
+                        LinenInsetDivider()
+                        Column(modifier = Modifier.padding(16.dp)) {
+                            LinenFormCaption(text = "文字颜色覆盖（适配深浅壁纸）")
+                            val textEntries = WidgetTextColorMode.entries
+                            LinenSegmentedPillRow(
+                                options = textEntries.map { it.label },
+                                selectedIndex = textEntries.indexOf(textMode).coerceAtLeast(0),
+                                onSelect = { idx -> textMode = textEntries[idx] },
+                            )
+                        }
+                        LinenInsetDivider()
+                        Column(modifier = Modifier.padding(16.dp)) {
+                            LinenFormCaption(text = "字号档位")
+                            val deltas = listOf(-1, 0, 1)
+                            LinenSegmentedPillRow(
+                                options = listOf("紧凑", "标准", "偏大"),
+                                selectedIndex = deltas.indexOf(fontDelta).coerceAtLeast(1),
+                                onSelect = { idx -> fontDelta = deltas[idx] },
+                            )
+                        }
                     }
-                    LinenInsetDivider()
-                    LinenSliderRow(
-                        label = "背景不透明度",
-                        valueText = "${(bgAlpha * 100).roundToInt()}%",
-                        value = bgAlpha,
-                        valueRange = 0f..1f,
-                        hapticBucketCount = 20,
-                        onValueChange = { bgAlpha = it },
-                    )
-                    LinenInsetDivider()
-                    Column(modifier = Modifier.padding(16.dp)) {
-                        LinenFormCaption(text = "文字颜色覆盖（适配深浅壁纸）")
-                        val textEntries = WidgetTextColorMode.entries
-                        LinenSegmentedPillRow(
-                            options = textEntries.map { it.label },
-                            selectedIndex = textEntries.indexOf(textMode).coerceAtLeast(0),
-                            onSelect = { idx -> textMode = textEntries[idx] },
-                        )
-                    }
-                    LinenInsetDivider()
-                    Column(modifier = Modifier.padding(16.dp)) {
-                        LinenFormCaption(text = "字号档位")
-                        val deltas = listOf(-1, 0, 1)
-                        LinenSegmentedPillRow(
-                            options = listOf("紧凑", "标准", "偏大"),
-                            selectedIndex = deltas.indexOf(fontDelta).coerceAtLeast(1),
-                            onSelect = { idx -> fontDelta = deltas[idx] },
-                        )
-                    }
-                }
 
-                Spacer(Modifier.height(LinenCobaltSpacing.sectionGap))
+                    Spacer(Modifier.height(LinenCobaltSpacing.sectionGap))
 
-                // 3. 显示行为开关
-                LinenRuledSectionHead(title = "智能显示行为")
-                LinenGroupedCard {
-                    LinenSwitchRow(
-                        icon = Icons.Rounded.VisibilityOff,
-                        label = "隐藏今日已结束课程",
-                        checked = hideFinished,
-                        onCheckedChange = { hideFinished = it },
-                    )
-                    LinenInsetDivider()
-                    LinenSwitchRow(
-                        icon = Icons.Rounded.AutoAwesome,
-                        label = "今日无课或结课后自动显示明日",
-                        checked = autoTomorrow,
-                        onCheckedChange = { autoTomorrow = it },
-                    )
-                    if (isWeekWidget) {
+                    // 3. 显示行为开关
+                    LinenRuledSectionHead(title = "智能显示行为")
+                    LinenGroupedCard {
+                        LinenSwitchRow(
+                            icon = Icons.Rounded.VisibilityOff,
+                            label = "隐藏今日已结束课程",
+                            checked = hideFinished,
+                            onCheckedChange = { hideFinished = it },
+                        )
                         LinenInsetDivider()
                         LinenSwitchRow(
-                            icon = Icons.Rounded.Weekend,
-                            label = "整周网格显示周末",
-                            checked = showWeekend,
-                            onCheckedChange = { showWeekend = it },
+                            icon = Icons.Rounded.AutoAwesome,
+                            label = "今日无课或结课后自动显示明日",
+                            checked = autoTomorrow,
+                            onCheckedChange = { autoTomorrow = it },
                         )
+                        if (isWeekWidget) {
+                            LinenInsetDivider()
+                            LinenSwitchRow(
+                                icon = Icons.Rounded.Weekend,
+                                label = "整周网格显示周末",
+                                checked = showWeekend,
+                                onCheckedChange = { showWeekend = it },
+                            )
+                        }
                     }
                 }
+                Spacer(Modifier.navigationBarsPadding().height(36.dp))
             }
-            Spacer(Modifier.navigationBarsPadding().height(36.dp))
+
+            // 吸顶预览容器下方 22dp 柔和过渡：6dp 实色 + 16dp 渐隐，避免表单卡片在预览底沿硬切
+            Spacer(
+                modifier = Modifier
+                    .align(Alignment.TopCenter)
+                    .fillMaxWidth()
+                    .height(22.dp)
+                    .background(stickyFadeBrush),
+            )
         }
     }
 }

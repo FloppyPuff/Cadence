@@ -9,11 +9,13 @@ import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.unit.IntSize
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.time.LocalDate
 
 class ContainerMotionMathTest {
 
@@ -29,6 +31,24 @@ class ContainerMotionMathTest {
         assertNotEquals(monMorning, todayMorning)
         assertNotEquals(SharedMotionKeys.settingItem("appearance"), SharedMotionKeys.settingItem("reminder"))
         assertNotEquals(SharedMotionKeys.createAction("week_topbar"), SharedMotionKeys.createAction("week_cell"))
+    }
+
+    @Test
+    fun `today add anchor keys stay unique per date and identify empty state`() {
+        val first = LocalDate.of(2026, 12, 11)
+        val second = first.plusDays(1)
+
+        assertNotEquals(
+            SharedMotionKeys.todayTopbarAdd(first),
+            SharedMotionKeys.todayTopbarAdd(second),
+        )
+        assertNotEquals(
+            SharedMotionKeys.todayEmptyAdd(first),
+            SharedMotionKeys.todayEmptyAdd(second),
+        )
+        assertTrue(SharedMotionKeys.isTodayEmptyAdd(SharedMotionKeys.todayEmptyAdd(first)))
+        assertFalse(SharedMotionKeys.isTodayEmptyAdd(SharedMotionKeys.todayTopbarAdd(first)))
+        assertFalse(SharedMotionKeys.isTodayEmptyAdd(null))
     }
 
     @Test

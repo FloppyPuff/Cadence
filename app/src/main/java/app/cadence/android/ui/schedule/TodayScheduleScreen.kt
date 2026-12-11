@@ -1,28 +1,17 @@
 package app.cadence.android.ui.schedule
 
-import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.tween
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.scaleIn
-import androidx.compose.animation.scaleOut
-import androidx.compose.animation.slideInVertically
-import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
@@ -30,10 +19,7 @@ import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.PagerState
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Icon
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -48,14 +34,11 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Rect
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -68,10 +51,9 @@ import app.cadence.android.domain.model.CourseConflictGroup
 import app.cadence.android.domain.model.DayScheduleResult
 import app.cadence.android.domain.usecase.GetDayCoursesUseCase
 import app.cadence.android.ui.components.CadenceLineIcons
-import app.cadence.android.ui.components.JellyInteractive
-import app.cadence.android.ui.components.JellyTouchSpec
 import app.cadence.android.ui.components.LinenBottomDockContentSpacer
 import app.cadence.android.ui.components.LinenBottomDockScrim
+import app.cadence.android.ui.components.LinenFloatingReturnCapsule
 import app.cadence.android.ui.components.linenEdgeArrivalHaptics
 import app.cadence.android.ui.haptics.LocalLinenHaptics
 import app.cadence.android.ui.motion.BindMotionPagerDismiss
@@ -79,6 +61,7 @@ import app.cadence.android.ui.motion.BindMotionScrollDismiss
 import app.cadence.android.ui.motion.LocalMotionAnchorRegistry
 import app.cadence.android.ui.motion.LocalMotionSilentScroll
 import app.cadence.android.ui.motion.LocalMotionTabIndex
+import app.cadence.android.ui.motion.SharedMotionKeys
 import app.cadence.android.ui.theme.LinenCobaltSpacing
 import app.cadence.android.ui.theme.LinenCobaltTypography
 import app.cadence.android.ui.theme.LinenMotion
@@ -144,7 +127,7 @@ fun TodayScheduleScreen(
     swaps: List<ScheduleSwapEntity>,
     getDayCourses: GetDayCoursesUseCase,
     layoutStyle: TodayLayoutStyle,
-    onAddCourse: (prefillDayOfWeek: Int?, prefillStartNode: Int?) -> Unit,
+    onAddCourse: (prefillDayOfWeek: Int?, prefillStartNode: Int?, anchorKey: String?) -> Unit,
     onOpenCourseDetail: (CourseConflictGroup, sourceTag: String) -> Unit,
 ) {
     val colors = LocalLinenColors.current
@@ -342,7 +325,8 @@ fun TodayScheduleScreen(
  * 非今日页的「回到今日」悬浮胶囊。
  *
  * 今日页不再提供「查看课表」入口：底部 Tab 栏已可直达课表，避免重复的黑色悬浮按钮。
- * 仅在浏览其他日期时出现；按下滑动区域不遮挡页面，切回今日后随动画一起退场。
+ * 仅在浏览其他日期时出现；视觉与出入场与周视图「回到本周」共用
+ * [app.cadence.android.ui.components.LinenFloatingReturnCapsule]。
  */
 @Composable
 private fun TodayCornerFab(
@@ -351,36 +335,14 @@ private fun TodayCornerFab(
     jumpToDate: (LocalDate) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val colors = LocalLinenColors.current
-    val reducedMotion = rememberReducedMotion()
     val isViewingOtherDay by remember(dayPagerState, today) {
         derivedStateOf { dayPagerState.targetPage != DAY_PAGER_CENTER }
     }
-    val fabShape = CircleShape
-    val fabFg = colors.invertedInk
-    val fabSurfaceModifier = Modifier
-        .clip(fabShape)
-        .background(colors.invertedBg)
-
-    val fabEnter = if (reducedMotion) {
-        fadeIn(tween(LinenMotion.REDUCED_MOTION_FADE_MS))
-    } else {
-        fadeIn(tween(200, easing = LinenMotion.EmphasizedEasing)) +
-            scaleIn(tween(240, easing = LinenMotion.EmphasizedEasing), initialScale = 0.88f) +
-            slideInVertically(tween(240, easing = LinenMotion.EmphasizedEasing)) { it / 3 }
-    }
-    val fabExit = if (reducedMotion) {
-        fadeOut(tween(LinenMotion.REDUCED_MOTION_FADE_MS))
-    } else {
-        fadeOut(tween(160, easing = LinenMotion.EmphasizedEasing)) +
-            scaleOut(tween(180, easing = LinenMotion.EmphasizedEasing), targetScale = 0.90f) +
-            slideOutVertically(tween(180, easing = LinenMotion.EmphasizedEasing)) { it / 4 }
-    }
-
-    AnimatedVisibility(
+    LinenFloatingReturnCapsule(
         visible = isViewingOtherDay,
-        enter = fabEnter,
-        exit = fabExit,
+        text = "回到今日",
+        icon = CadenceLineIcons.CalendarToday,
+        onClick = { jumpToDate(today) },
         modifier = modifier
             .navigationBarsPadding()
             .padding(
@@ -388,36 +350,7 @@ private fun TodayCornerFab(
                 bottom = LinenCobaltSpacing.bottomNavHeight +
                     LinenCobaltSpacing.floatingDockBottomMargin + 14.dp,
             ),
-    ) {
-        JellyInteractive(
-            spec = JellyTouchSpec.TopBarCapsule,
-            shape = fabShape,
-            luminousOverlayColor = if (colors.isDark) Color(0x14000000) else Color(0x1FFFFFFF),
-            luminousRimColor = Color.Unspecified,
-            onClick = { jumpToDate(today) },
-            modifier = Modifier.defaultMinSize(minHeight = 42.dp),
-            surfaceModifier = fabSurfaceModifier,
-            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
-            hapticOnPress = true,
-            hapticOnClick = true,
-        ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(
-                    imageVector = CadenceLineIcons.CalendarToday,
-                    contentDescription = null,
-                    tint = fabFg,
-                    modifier = Modifier.size(16.dp),
-                )
-                Spacer(Modifier.width(6.dp))
-                Text(
-                    text = "回到今日",
-                    color = fabFg,
-                    style = LinenCobaltTypography.action.copy(fontWeight = FontWeight.Medium),
-                    maxLines = 1,
-                )
-            }
-        }
-    }
+    )
 }
 
 @Composable
@@ -432,7 +365,7 @@ private fun DaySchedulePageContent(
     dayResultCache: DayResultCache,
     dayPagerState: PagerState,
     page: Int,
-    onAddCourse: (prefillDayOfWeek: Int?, prefillStartNode: Int?) -> Unit,
+    onAddCourse: (prefillDayOfWeek: Int?, prefillStartNode: Int?, anchorKey: String?) -> Unit,
     onOpenCourseDetail: (CourseConflictGroup, sourceTag: String) -> Unit,
     onJumpToDate: (LocalDate) -> Unit,
     modifier: Modifier = Modifier,
@@ -484,6 +417,9 @@ private fun DaySchedulePageContent(
     }
     val canAdd = dayResultCache.schedule != null
     val sourceTag = "today_$pageDate"
+    // 日期级唯一 Key：日 Pager 预加载相邻页时，固定 Key 会被邻页同位置按钮覆盖
+    val topbarAddKey = remember(pageDate) { SharedMotionKeys.todayTopbarAdd(pageDate) }
+    val emptyAddKey = remember(pageDate) { SharedMotionKeys.todayEmptyAdd(pageDate) }
 
     val todayCourses = remember(dayResult, slotMap) {
         buildTodayCourses(dayResult?.courses.orEmpty(), slotMap)
@@ -521,7 +457,9 @@ private fun DaySchedulePageContent(
                 weekNumber = weekNumber,
                 totalWeeks = totalWeeks,
                 canAdd = canAdd,
-                onAdd = { onAddCourse(pageDate.dayOfWeek.value, null) },
+                addAnchorKey = topbarAddKey,
+                viewportClipProvider = listViewportProvider,
+                onAdd = { onAddCourse(pageDate.dayOfWeek.value, null, topbarAddKey) },
             )
 
             TodayWeekStrip(
@@ -546,7 +484,9 @@ private fun DaySchedulePageContent(
                     todayCourses.isEmpty() -> TodayEmptyCard(
                         style = layoutStyle,
                         isToday = isToday,
-                        onAdd = { onAddCourse(pageDate.dayOfWeek.value, 1) },
+                        addAnchorKey = emptyAddKey,
+                        viewportClipProvider = listViewportProvider,
+                        onAdd = { onAddCourse(pageDate.dayOfWeek.value, 1, emptyAddKey) },
                     )
 
                     layoutStyle == TodayLayoutStyle.CHRONOS -> TodayChronosBody(

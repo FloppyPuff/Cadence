@@ -6,6 +6,7 @@ import androidx.compose.foundation.IndicationNodeFactory
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.foundation.interaction.InteractionSource
 import androidx.compose.foundation.interaction.PressInteraction
 import androidx.compose.foundation.layout.Arrangement
@@ -35,7 +36,9 @@ import androidx.compose.ui.node.DelegatableNode
 import androidx.compose.ui.node.DrawModifierNode
 import androidx.compose.ui.node.invalidateDraw
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.LineBreak
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -59,6 +62,13 @@ private val ConflictBadgeTextStyle = LinenCobaltTypography.monoSmall.copy(
     lineHeight = 11.sp,
     fontWeight = FontWeight.Bold,
 )
+
+/**
+ * 7 列窄卡课名均衡换行：`Heading` 档位使用 Balanced 策略 + 中文短语断行，
+ * 让「文献检索」优先 2+2、「计算机体系结构」优先 4+3，避免末行只落单字。
+ * 仅影响排版，不改变字号、行高与最大行数策略。
+ */
+private val BalancedCourseTitleStyle = TextStyle(lineBreak = LineBreak.Heading)
 
 /**
  * 零空闲分配按压缩放 Indication（供课表卡片、今日时间轴卡片、周历日期格共用）：
@@ -294,13 +304,15 @@ fun CourseGridCard(
                 }
             }
             .padding(
+                // 7 列窄卡：左侧色条与文字之间留 1.5dp 呼吸（比上一版 +0.5dp），
+                // 右侧相应收至 1dp；当前周实景的总内容宽度保持不变，避免「文献检索」被挤成两行。
                 start = when {
                     compactPadding && isCurrentWeek -> 4.dp
-                    compactPadding -> 2.dp
-                    isCurrentWeek -> 4.5.dp
-                    else -> 2.5.dp
+                    compactPadding -> 1.5.dp
+                    isCurrentWeek -> 4.dp
+                    else -> 2.dp
                 },
-                end = if (compactPadding) 1.5.dp else 2.dp,
+                end = 1.dp,
                 top = if (compactPadding) 3.dp else 4.dp,
                 bottom = if (compactPadding) 3.dp else 4.dp,
             ),
@@ -313,6 +325,7 @@ fun CourseGridCard(
             Text(
                 text = title,
                 color = titleColor,
+                style = BalancedCourseTitleStyle,
                 fontFamily = LinenUiFont,
                 fontSize = (policy.titleFontSizeSp - 1.0f).coerceAtLeast(9.0f).sp,
                 lineHeight = (policy.titleLineHeightSp - 1.0f).coerceAtLeast(11.5f).sp,
@@ -324,15 +337,31 @@ fun CourseGridCard(
             )
             if (policy.showRoom) {
                 Spacer(Modifier.height(3.dp))
+                // 7 列实景与预览共用：常见 5–6 字符教室号（如「北2A217」）强制单行，
+                // 窄卡内按 0.25sp 步进自动缩字，不再被拆成「北 / 2A217」；超长教室名仍允许两行。
+                val singleLineRoom = compactRoom.length <= 6
+                val roomAutoSize = if (singleLineRoom) {
+                    remember(policy.roomFontSizeSp) {
+                        TextAutoSize.StepBased(
+                            minFontSize = 8.sp,
+                            maxFontSize = policy.roomFontSizeSp.sp,
+                            stepSize = 0.25.sp,
+                        )
+                    }
+                } else {
+                    null
+                }
                 Text(
                     text = compactRoom,
                     color = subtitleColor,
                     fontFamily = LinenUiFont,
                     fontSize = policy.roomFontSizeSp.sp,
                     lineHeight = policy.roomLineHeightSp.sp,
+                    letterSpacing = (-0.15).sp,
                     fontWeight = FontWeight.Medium,
                     textAlign = textAlign,
-                    maxLines = policy.roomMaxLines,
+                    maxLines = if (singleLineRoom) 1 else policy.roomMaxLines,
+                    autoSize = roomAutoSize,
                     overflow = TextOverflow.Ellipsis,
                 )
             }

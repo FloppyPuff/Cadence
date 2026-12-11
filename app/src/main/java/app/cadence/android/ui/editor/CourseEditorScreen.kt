@@ -439,7 +439,8 @@ private fun CourseColorPalettePicker(
                             Icon(
                                 imageVector = Icons.Rounded.Check,
                                 contentDescription = null,
-                                tint = colors.onCobalt,
+                                // 矿物色块本身不随 App 主题反转，对勾固定用白色，避免深色模式变黑后对比度不足
+                                tint = Color.White,
                                 modifier = Modifier.size(14.dp),
                             )
                         }
@@ -709,14 +710,33 @@ private fun TimeNodeEditorCard(
                         rowWeeks.forEach { w ->
                             val selected = w in draft.weeks
                             val interaction = remember { MutableInteractionSource() }
+                            val weekShape = RoundedCornerShape(9.dp)
+                            // 深色下 16 块全选会铺成大面积高亮白：改为提亮炭灰底 + 主题色半透明描边 + 亮白数字
+                            val selectedFill = if (colors.isDark) {
+                                colors.cobaltFill.copy(alpha = 0.18f)
+                            } else {
+                                colors.cobaltFill
+                            }
+                            val selectedText = if (colors.isDark) Color.White else colors.onCobalt
                             Box(
                                 modifier = Modifier
                                     .weight(1f)
                                     .height(34.dp)
                                     .linenPressScale(interaction, pressedScale = 0.92f)
                                     .background(
-                                        color = if (selected) colors.cobaltFill else colors.well,
-                                        shape = RoundedCornerShape(9.dp),
+                                        color = if (selected) selectedFill else colors.well,
+                                        shape = weekShape,
+                                    )
+                                    .then(
+                                        if (selected && colors.isDark) {
+                                            Modifier.border(
+                                                width = LinenCobaltStroke.control,
+                                                color = colors.cobaltFill.copy(alpha = 0.55f),
+                                                shape = weekShape,
+                                            )
+                                        } else {
+                                            Modifier
+                                        },
                                     )
                                     .clickable(
                                         interactionSource = interaction,
@@ -731,7 +751,7 @@ private fun TimeNodeEditorCard(
                             ) {
                                 Text(
                                     text = w.toString(),
-                                    color = if (selected) colors.onCobalt else colors.text,
+                                    color = if (selected) selectedText else colors.text,
                                     fontFamily = DisplayFontFamily,
                                     fontSize = 13.sp,
                                     fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,

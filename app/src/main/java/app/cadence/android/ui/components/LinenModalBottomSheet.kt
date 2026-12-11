@@ -1,0 +1,317 @@
+package app.cadence.android.ui.components
+
+import androidx.activity.compose.PredictiveBackHandler
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.CubicBezierEasing
+import androidx.compose.animation.core.Easing
+import androidx.compose.animation.core.animate
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.Orientation
+import androidx.compose.foundation.gestures.draggable
+import androidx.compose.foundation.gestures.rememberDraggableState
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.Stable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.zIndex
+import app.cadence.android.ui.motion.ContainerMotionTokens
+import app.cadence.android.ui.motion.MotionSpeedPreset
+import app.cadence.android.ui.motion.rememberEffectiveMotionSpeed
+import app.cadence.android.ui.theme.LinenCobaltSpacing
+import app.cadence.android.ui.theme.LinenCobaltStroke
+import app.cadence.android.ui.theme.LocalLinenColors
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.launch
+import kotlin.math.roundToInt
+
+private val LinenSheetShape = RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp)
+private val LinenSheetEnterEasing: Easing = CubicBezierEasing(0.16f, 1f, 0.30f, 1f)
+private val LinenSheetExitEasing: Easing = CubicBezierEasing(0.32f, 0f, 0.67f, 0f)
+
+/**
+ * 共享 BottomSheet 的底层景深状态：
+ * 页面通过 [Modifier.linenSheetDepth] 在 `graphicsLayer` 绘制阶段读取，
+ * 弹窗通过同一个 [progress] 驱动自身位移 / 遮罩 / 背景缩放，动画期间零背景重组。
+ */
+@Stable
+class LinenSheetDepthState internal constructor() {
+    internal val progress = Animatable(0f)
+    internal var dragFraction by mutableFloatStateOf(0f)
+    internal var scaleEnabled by mutableStateOf(true)
+}
+
+@Composable
+fun rememberLinenSheetDepthState(): LinenSheetDepthState = remember { LinenSheetDepthState() }
+
+/** 页面容器景深微缩：完全展开时 0.968f，弹窗收起 / 下拉 / 预测性返回时连续回到 1f。 */
+fun Modifier.linenSheetDepth(state: LinenSheetDepthState): Modifier = graphicsLayer {
+    if (!state.scaleEnabled) {
+        scaleX = 1f
+        scaleY = 1f
+        return@graphicsLayer
+    }
+    val p = (state.progress.value * (1f - state.dragFraction)).coerceIn(0f, 1f)
+    val scale = 1f - 0.032f * p
+    scaleX = scale
+    scaleY = scale
+}
+
+/**
+ * Linen Cobalt 应用内共享 BottomSheet：
+ * - 保留最后一份内容快照，完成下滑 + 遮罩淡出后才卸载，彻底消除松手闪灭；
+ * - 长尾入场 / 干净退场，四档动画速度联动；
+ * - 顶把手下拉、遮罩点击、保存成功、系统返回与预测性返回统一走同一条关闭通道；
+ * - 预测性返回实时下沉 / 微缩，确认时从当前偏移无缝续接退场；
+ * - 通过 [LinenSheetDepthState] 驱动背后页面在绘制层轻微景深后退。
+ *
+ * 调用方需保持本组件常驻，并用 [visible] 控制显隐；退场完成后再清理业务编辑态。
+ */
+@Composable
+fun LinenModalBottomSheet(
+    visible: Boolean,
+    onDismissRequest: () -> Unit,
+    modifier: Modifier = Modifier,
+    onDismissFinished: () -> Unit = {},
+    depthState: LinenSheetDepthState = rememberLinenSheetDepthState(),
+    content: @Composable ColumnScope.() -> Unit,
+) {
+    val colors = LocalLinenColors.current
+    val speed = rememberEffectiveMotionSpeed()
+    val profile = ContainerMotionTokens.profileFor(speed)
+    val motionOff = !profile.isContainerTransformEnabled
+    val scope = rememberCoroutineScope()
+    val progress = depthState.progress
+    var mounted by remember { mutableStateOf(visible) }
+    val latestContent by rememberUpdatedState(content)
+    val retainedContent = remember { arrayOfNulls<(@Composable ColumnScope.() -> Unit)>(1) }
+    if (visible) retainedContent[0] = latestContent
+    val shownContent = if (visible) latestContent else retainedContent[0]
+
+    val dragOffset = remember { mutableFloatStateOf(0f) }
+    val predictiveFraction = remember { mutableFloatStateOf(0f) }
+    val dragResetJob = remember { arrayOfNulls<Job>(1) }
+    val predictiveResetJob = remember { arrayOfNulls<Job>(1) }
+    var sheetHeightPx by remember { mutableIntStateOf(0) }
+    val density = LocalDensity.current
+    val predictiveDriftPx = with(density) { 24.dp.toPx() }
+
+    val scale = when (speed) {
+        MotionSpeedPreset.ELEGANT -> 1f
+        MotionSpeedPreset.SMOOTH -> 1.25f
+        MotionSpeedPreset.SNAPPY -> 0.75f
+        MotionSpeedPreset.OFF -> 0f
+    }
+    val enterMs = (320f * scale).roundToInt()
+    val exitMs = (240f * scale).roundToInt()
+
+    LaunchedEffect(motionOff) {
+        depthState.scaleEnabled = !motionOff
+    }
+
+    LaunchedEffect(visible) {
+        dragResetJob[0]?.cancel()
+        predictiveResetJob[0]?.cancel()
+        if (visible) {
+            mounted = true
+            dragOffset.floatValue = 0f
+            predictiveFraction.floatValue = 0f
+            depthState.dragFraction = 0f
+            if (motionOff) {
+                progress.snapTo(1f)
+            } else {
+                progress.animateTo(1f, tween(enterMs, easing = LinenSheetEnterEasing))
+            }
+        } else if (mounted) {
+            if (motionOff) {
+                progress.snapTo(0f)
+                dragOffset.floatValue = 0f
+            } else {
+                coroutineScope {
+                    launch {
+                        animate(
+                            initialValue = dragOffset.floatValue,
+                            targetValue = 0f,
+                            animationSpec = tween(exitMs, easing = LinenSheetExitEasing),
+                        ) { value, _ ->
+                            dragOffset.floatValue = value
+                        }
+                    }
+                    progress.animateTo(0f, tween(exitMs, easing = LinenSheetExitEasing))
+                }
+            }
+            mounted = false
+            retainedContent[0] = null
+            depthState.dragFraction = 0f
+            predictiveFraction.floatValue = 0f
+            onDismissFinished()
+        }
+    }
+
+    if (!mounted || shownContent == null) return
+
+    PredictiveBackHandler(enabled = visible) { backEvents ->
+        try {
+            backEvents.collect { event ->
+                predictiveResetJob[0]?.cancel()
+                predictiveFraction.floatValue = event.progress.coerceIn(0f, 1f)
+                depthState.dragFraction = predictiveFraction.floatValue * 0.25f
+            }
+            // 确认返回：保留当前下沉量，退场从该偏移直接续接，松手不回弹
+            onDismissRequest()
+        } catch (_: CancellationException) {
+            val start = predictiveFraction.floatValue
+            predictiveResetJob[0]?.cancel()
+            predictiveResetJob[0] = scope.launch {
+                animate(
+                    initialValue = start,
+                    targetValue = 0f,
+                    animationSpec = spring(dampingRatio = 0.84f, stiffness = 380f),
+                ) { value, _ ->
+                    predictiveFraction.floatValue = value
+                    depthState.dragFraction = value * 0.25f
+                }
+            }
+        }
+    }
+
+    val scrimAlpha = if (colors.isDark) 0.52f else 0.34f
+    val dragState = rememberDraggableState { delta ->
+        val max = sheetHeightPx.toFloat().coerceAtLeast(1f)
+        val next = dragOffset.floatValue + delta
+        // 向下跟手；向上仅给 1/3 阻尼，形成明确边缘手感
+        dragOffset.floatValue = if (next < 0f) next / 3f else next
+        depthState.dragFraction = (dragOffset.floatValue / max).coerceIn(0f, 1f)
+    }
+
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .zIndex(40f),
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .graphicsLayer {
+                    alpha = (
+                        scrimAlpha *
+                            progress.value *
+                            (1f - depthState.dragFraction) *
+                            (1f - predictiveFraction.floatValue * 0.35f)
+                        ).coerceIn(0f, 1f)
+                }
+                .background(Color.Black)
+                .clickable(
+                    interactionSource = remember { MutableInteractionSource() },
+                    indication = null,
+                    onClick = onDismissRequest,
+                ),
+        )
+
+        Column(
+            modifier = modifier
+                .align(Alignment.BottomCenter)
+                .fillMaxWidth()
+                .graphicsLayer {
+                    translationY = (1f - progress.value) * size.height +
+                        dragOffset.floatValue +
+                        predictiveFraction.floatValue * predictiveDriftPx
+                    val s = (1f - predictiveFraction.floatValue * 0.03f).coerceIn(0.96f, 1f)
+                    scaleX = s
+                    scaleY = s
+                }
+                .clip(LinenSheetShape)
+                .background(colors.card, LinenSheetShape)
+                .border(LinenCobaltStroke.hairline, colors.hairline, LinenSheetShape)
+                .clickable(
+                    interactionSource = remember { MutableInteractionSource() },
+                    indication = null,
+                    onClick = {},
+                )
+                .onSizeChanged { sheetHeightPx = it.height }
+                .imePadding()
+                .navigationBarsPadding(),
+        ) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(24.dp)
+                    .draggable(
+                        state = dragState,
+                        orientation = Orientation.Vertical,
+                        onDragStarted = {
+                            dragResetJob[0]?.cancel()
+                        },
+                        onDragStopped = { velocity ->
+                            val threshold = sheetHeightPx * 0.28f
+                            if (dragOffset.floatValue > threshold || velocity > 900f) {
+                                onDismissRequest()
+                            } else {
+                                dragResetJob[0]?.cancel()
+                                dragResetJob[0] = scope.launch {
+                                    animate(
+                                        initialValue = dragOffset.floatValue,
+                                        targetValue = 0f,
+                                        animationSpec = spring(dampingRatio = 0.86f, stiffness = 380f),
+                                    ) { value, _ ->
+                                        dragOffset.floatValue = value
+                                        depthState.dragFraction = (
+                                            value / sheetHeightPx.toFloat().coerceAtLeast(1f)
+                                            ).coerceIn(0f, 1f)
+                                    }
+                                }
+                            }
+                        },
+                    ),
+                contentAlignment = Alignment.Center,
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(width = 36.dp, height = 4.dp)
+                        .background(colors.tertiary.copy(alpha = 0.46f), CircleShape),
+                )
+            }
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = LinenCobaltSpacing.margin)
+                    .padding(bottom = 20.dp),
+            ) {
+                shownContent.invoke(this)
+            }
+        }
+    }
+}

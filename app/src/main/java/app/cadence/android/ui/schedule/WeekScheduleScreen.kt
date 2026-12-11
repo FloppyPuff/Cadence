@@ -1,26 +1,30 @@
 package app.cadence.android.ui.schedule
 
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.SizeTransform
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandHorizontally
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.animation.scaleIn
-import androidx.compose.animation.scaleOut
+import androidx.compose.animation.shrinkHorizontally
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.interaction.DragInteraction
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -52,6 +56,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.withFrameNanos
@@ -65,6 +70,7 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.LayoutCoordinates
@@ -106,10 +112,9 @@ import app.cadence.android.domain.util.WeekRangeFormatter
 import app.cadence.android.ui.appearance.ScheduleBackgroundLayer
 import app.cadence.android.ui.components.CadenceLineIcons
 import app.cadence.android.ui.components.CourseGridCard
-import app.cadence.android.ui.components.JellyInteractive
-import app.cadence.android.ui.components.JellyTouchSpec
 import app.cadence.android.ui.components.LinenBottomDockContentSpacer
 import app.cadence.android.ui.components.LinenBottomDockScrim
+import app.cadence.android.ui.components.LinenFloatingReturnCapsule
 import app.cadence.android.ui.components.LinenTopBarIconButton
 import app.cadence.android.ui.components.linenEdgeArrivalHaptics
 import app.cadence.android.ui.components.linenPressScale
@@ -119,8 +124,10 @@ import app.cadence.android.ui.motion.BindMotionScrollDismiss
 import app.cadence.android.ui.motion.LocalMotionAnchorRegistry
 import app.cadence.android.ui.motion.LocalMotionSilentScroll
 import app.cadence.android.ui.motion.LocalMotionTabIndex
+import app.cadence.android.ui.motion.MotionSpeedPreset
 import app.cadence.android.ui.motion.SharedMotionKeys
 import app.cadence.android.ui.motion.motionAnchor
+import app.cadence.android.ui.motion.rememberEffectiveMotionSpeed
 import app.cadence.android.ui.theme.DisplayFontFamily
 import app.cadence.android.ui.theme.LinenCobaltRadius
 import app.cadence.android.ui.theme.LinenCobaltSpacing
@@ -134,6 +141,7 @@ import app.cadence.android.ui.theme.rememberReducedMotion
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.flow.filterIsInstance
 import kotlinx.coroutines.launch
 import java.time.LocalDate
 import java.time.LocalTime
@@ -234,6 +242,8 @@ fun WeekScheduleScreen(
     val colors = LocalLinenColors.current
     val haptics = LocalLinenHaptics.current
     val reducedMotion = rememberReducedMotion()
+    val effectiveMotionSpeed = rememberEffectiveMotionSpeed()
+    val screenDensity = LocalDensity.current
     val scope = rememberCoroutineScope()
 
     if (schedule == null) {
@@ -260,11 +270,38 @@ fun WeekScheduleScreen(
         initialPage = initialPage,
         pageCount = { totalWeeks },
     )
+    val weekJumpAnimator = remember(pagerState, screenDensity) {
+        WeekJumpAnimator(screenDensity)
+    }
     // 跟手翻周与容器收起并发时：立即清场本 Tab 浮层，杜绝周页快照跨周滞留
     BindMotionPagerDismiss(pagerState)
 
-    // 切换不同课表时自动对齐到该课表当前周
+    // FAB / 顶栏周次选择器 / 选择器内「回到本周」共用的唯一编程式跳转入口
+    val stableRequestWeekJump = remember(
+        weekJumpAnimator,
+        pagerState,
+        scope,
+        totalWeeks,
+        realCurrentWeek,
+        effectiveMotionSpeed,
+        reducedMotion,
+    ) {
+        { targetWeek: Int ->
+            val targetPage = (targetWeek - 1).coerceIn(0, totalWeeks - 1)
+            weekJumpAnimator.requestJump(
+                scope = scope,
+                pagerState = pagerState,
+                targetPage = targetPage,
+                speed = effectiveMotionSpeed,
+                systemReducedMotion = reducedMotion,
+                isReturningToCurrentWeek = targetPage == realCurrentWeek - 1,
+            )
+        }
+    }
+
+    // 切换不同课表时自动对齐到该课表当前周（先停稳并复位任何进行中的折跃动画）
     LaunchedEffect(schedule.id, totalWeeks) {
+        weekJumpAnimator.resetNow()
         val target = (realCurrentWeek - 1).coerceIn(0, totalWeeks - 1)
         if (pagerState.currentPage != target) {
             pagerState.scrollToPage(target)
@@ -277,6 +314,13 @@ fun WeekScheduleScreen(
             .distinctUntilChanged()
             .drop(1)
             .collect { haptics.tick() }
+    }
+
+    // 用户中途开始拖拽 Pager：立即取消折跃协程，finally 会把位移 / 缩放 / 透明度严格归位
+    LaunchedEffect(pagerState, weekJumpAnimator) {
+        pagerState.interactionSource.interactions
+            .filterIsInstance<DragInteraction.Start>()
+            .collect { weekJumpAnimator.cancel() }
     }
 
     // 仅在前台 RESUMED 态每 60 秒刷新当前时钟与日期，后台零唤醒；
@@ -430,7 +474,10 @@ fun WeekScheduleScreen(
                 currentWeekInfo = currentWeekInfo,
                 chromeBgColor = chromeBgColor,
                 topHairline = topHairline,
+                animationsEnabled = !reducedMotion && effectiveMotionSpeed != MotionSpeedPreset.OFF,
+                isProgrammaticJump = { weekJumpAnimator.isAnimatingJump },
                 onOpenWeekPicker = { showWeekPicker = true },
+                onJumpToCurrentWeek = { stableRequestWeekJump(realCurrentWeek) },
                 onJumpToTodayTab = onJumpToTodayTab,
                 onAddCourseClick = { onAddCourse(null, null, null) },
                 onSwitchScheduleHint = onSwitchScheduleHint,
@@ -443,7 +490,14 @@ fun WeekScheduleScreen(
                 key = { page -> page + 1 },
                 modifier = Modifier
                     .fillMaxWidth()
-                    .weight(1f),
+                    .weight(1f)
+                    // 跨周折跃的所有逐帧属性仅在绘制层读取，绝不驱动周网格逐帧重组
+                    .graphicsLayer {
+                        translationX = weekJumpAnimator.translationX.value
+                        scaleX = weekJumpAnimator.scale.value
+                        scaleY = weekJumpAnimator.scale.value
+                        alpha = weekJumpAnimator.alpha.value
+                    },
             ) { page ->
                 val weekNum = page + 1
                 val weekGrid = remember(weekGridCache, weekNum) {
@@ -458,6 +512,7 @@ fun WeekScheduleScreen(
                     timeAxisDrawCache = timeAxisDrawCache,
                     sharedCardShape = sharedCardShape,
                     reducedMotion = reducedMotion,
+                    badgePulseState = weekJumpAnimator.badgePulse,
                     currentTimeLineRowProvider = currentTimeLineRowProvider,
                     hasCustomBg = hasCustomBg,
                     onEmptyCellConfirmAdd = stableOnEmptyCellConfirmAdd,
@@ -469,12 +524,12 @@ fun WeekScheduleScreen(
         // 底部纯画布色渐隐遮罩置于「回到本周」悬浮胶囊之下，保持按钮通体纯色
         LinenBottomDockScrim(modifier = Modifier.align(Alignment.BottomCenter))
 
-        // 独立「回到本周」零阴影反色全圆角悬浮胶囊
+        // 与「回到今日」共用同一套轻盈浮层样式与浮起 / 下沉出入场
         BackToCurrentWeekFab(
             pagerState = pagerState,
-            realCurrentWeek = realCurrentWeek,
-            totalWeeks = totalWeeks,
-            reducedMotion = reducedMotion,
+            currentWeekPage = realCurrentWeek - 1,
+            isReturningToCurrentWeek = { weekJumpAnimator.returningToCurrentWeek },
+            onJumpToCurrentWeek = { stableRequestWeekJump(realCurrentWeek) },
             modifier = Modifier
                 .align(Alignment.BottomEnd)
                 .navigationBarsPadding()
@@ -490,16 +545,8 @@ fun WeekScheduleScreen(
             totalWeeks = totalWeeks,
             selectedWeek = pagerState.currentPage + 1,
             currentWeekInfo = currentWeekInfo,
-            onSelectWeek = { targetWeek ->
-                scope.launch {
-                    pagerState.animateScrollToPage((targetWeek - 1).coerceIn(0, totalWeeks - 1))
-                }
-            },
-            onBackToCurrentWeek = {
-                scope.launch {
-                    pagerState.animateScrollToPage((realCurrentWeek - 1).coerceIn(0, totalWeeks - 1))
-                }
-            },
+            onSelectWeek = { targetWeek -> stableRequestWeekJump(targetWeek) },
+            onBackToCurrentWeek = { stableRequestWeekJump(realCurrentWeek) },
             onDismiss = { showWeekPicker = false },
         )
     }
@@ -513,18 +560,26 @@ private fun WeekScheduleTopBar(
     currentWeekInfo: CurrentWeekInfo?,
     chromeBgColor: androidx.compose.ui.graphics.Color,
     topHairline: androidx.compose.ui.graphics.Color,
+    animationsEnabled: Boolean,
+    isProgrammaticJump: () -> Boolean,
     onOpenWeekPicker: () -> Unit,
+    onJumpToCurrentWeek: () -> Unit,
     onJumpToTodayTab: () -> Unit,
     onAddCourseClick: () -> Unit,
     onSwitchScheduleHint: () -> Unit,
 ) {
     val colors = LocalLinenColors.current
     val haptics = LocalLinenHaptics.current
+    val density = LocalDensity.current
+    val rollOffsetPx = with(density) { 10.dp.roundToPx() }
     val displayedWeek by remember(pagerState) {
         derivedStateOf { pagerState.targetPage + 1 }
     }
-    val subtitle = when {
-        displayedWeek != realCurrentWeek -> "$scheduleName · 非本周"
+    // 手动拖拽翻周保持原有硬切；仅编程式跳转时启用数字滚轮与副标题收放
+    val titleTransitionsEnabled = animationsEnabled && isProgrammaticJump()
+    val isOtherWeek = displayedWeek != realCurrentWeek
+    val baseSubtitle = when {
+        isOtherWeek -> scheduleName
         currentWeekInfo?.phase == TermPhase.NOT_STARTED -> "未开学 · 距开学 ${currentWeekInfo.daysUntilStart} 天"
         currentWeekInfo?.phase == TermPhase.ENDED -> "$scheduleName · 已结课"
         else -> scheduleName
@@ -563,7 +618,44 @@ private fun WeekScheduleTopBar(
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
-                    text = "第 $displayedWeek 周",
+                    text = "第 ",
+                    color = colors.ink,
+                    style = LinenCobaltTypography.sectionHead,
+                    maxLines = 1,
+                )
+                // 数字独立做定向垂直滚轮：与跨周阶段 2 入场同帧触发，不提前抢跑；手动翻周保持硬切
+                AnimatedContent(
+                    targetState = displayedWeek,
+                    transitionSpec = {
+                        if (!titleTransitionsEnabled) {
+                            (fadeIn(tween(0)) togetherWith fadeOut(tween(0))).using(
+                                SizeTransform(clip = true) { _, _ -> tween(0) },
+                            )
+                        } else {
+                            val movingLater = targetState > initialState
+                            val enter = fadeIn(tween(170, easing = LinenMotion.EmphasizedEasing)) +
+                                slideInVertically(tween(240, easing = LinenMotion.EmphasizedEasing)) {
+                                    if (movingLater) rollOffsetPx else -rollOffsetPx
+                                }
+                            val exit = fadeOut(tween(120, easing = LinenMotion.EmphasizedEasing)) +
+                                slideOutVertically(tween(200, easing = LinenMotion.EmphasizedEasing)) {
+                                    if (movingLater) -rollOffsetPx else rollOffsetPx
+                                }
+                            (enter togetherWith exit).using(SizeTransform(clip = true))
+                        }
+                    },
+                    contentAlignment = Alignment.Center,
+                    label = "weekNumberRoll",
+                ) { week ->
+                    Text(
+                        text = week.toString(),
+                        color = colors.ink,
+                        style = LinenCobaltTypography.sectionHead,
+                        maxLines = 1,
+                    )
+                }
+                Text(
+                    text = " 周",
                     color = colors.ink,
                     style = LinenCobaltTypography.sectionHead,
                     maxLines = 1,
@@ -576,21 +668,53 @@ private fun WeekScheduleTopBar(
                     modifier = Modifier.size(15.dp),
                 )
             }
-            Text(
-                text = subtitle,
-                color = colors.secondary,
-                style = LinenCobaltTypography.rowSub,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    text = baseSubtitle,
+                    color = colors.secondary,
+                    style = LinenCobaltTypography.rowSub,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f, fill = false),
+                )
+                AnimatedVisibility(
+                    visible = isOtherWeek,
+                    enter = if (titleTransitionsEnabled) {
+                        fadeIn(tween(200, easing = LinenMotion.EmphasizedEasing)) +
+                            expandHorizontally(
+                                tween(220, easing = LinenMotion.EmphasizedEasing),
+                                expandFrom = Alignment.Start,
+                            )
+                    } else {
+                        fadeIn(tween(0))
+                    },
+                    exit = if (titleTransitionsEnabled) {
+                        fadeOut(tween(140, easing = LinenMotion.EmphasizedEasing)) +
+                            shrinkHorizontally(
+                                tween(180, easing = LinenMotion.EmphasizedEasing),
+                                shrinkTowards = Alignment.Start,
+                            )
+                    } else {
+                        fadeOut(tween(0))
+                    },
+                ) {
+                    Text(
+                        text = " · 非本周",
+                        color = colors.secondary,
+                        style = LinenCobaltTypography.rowSub,
+                        maxLines = 1,
+                    )
+                }
+            }
         }
 
         // 右侧三枚无投影正圆形按键（38dp 正圆、零阴影）
+        // 「今天」快捷语义随上下文切换：浏览其他周时先折跃回当前周，已在本周则切到今日 Tab
         LinenTopBarIconButton(
             icon = CadenceLineIcons.CalendarToday,
-            contentDescription = "切换今日视图",
+            contentDescription = if (isOtherWeek) "回到本周" else "切换今日视图",
             isAccent = false,
-            onClick = onJumpToTodayTab,
+            onClick = if (isOtherWeek) onJumpToCurrentWeek else onJumpToTodayTab,
         )
         Spacer(Modifier.width(8.dp))
         Box(
@@ -620,75 +744,25 @@ private fun WeekScheduleTopBar(
 @Composable
 private fun BackToCurrentWeekFab(
     pagerState: PagerState,
-    realCurrentWeek: Int,
-    totalWeeks: Int,
-    reducedMotion: Boolean,
+    currentWeekPage: Int,
+    isReturningToCurrentWeek: () -> Boolean,
+    onJumpToCurrentWeek: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val colors = LocalLinenColors.current
-    val scope = rememberCoroutineScope()
-    val isViewingOtherWeek by remember(pagerState, realCurrentWeek) {
-        derivedStateOf { (pagerState.targetPage + 1) != realCurrentWeek }
-    }
-    val fabEnter = if (reducedMotion) {
-        fadeIn(tween(LinenMotion.REDUCED_MOTION_FADE_MS))
-    } else {
-        fadeIn(tween(200, easing = LinenMotion.EmphasizedEasing)) +
-            scaleIn(tween(240, easing = LinenMotion.EmphasizedEasing), initialScale = 0.88f) +
-            slideInVertically(tween(240, easing = LinenMotion.EmphasizedEasing)) { it / 3 }
-    }
-    val fabExit = if (reducedMotion) {
-        fadeOut(tween(LinenMotion.REDUCED_MOTION_FADE_MS))
-    } else {
-        fadeOut(tween(160, easing = LinenMotion.EmphasizedEasing)) +
-            scaleOut(tween(180, easing = LinenMotion.EmphasizedEasing), targetScale = 0.90f) +
-            slideOutVertically(tween(180, easing = LinenMotion.EmphasizedEasing)) { it / 4 }
-    }
-
-    AnimatedVisibility(
-        visible = isViewingOtherWeek,
-        enter = fabEnter,
-        exit = fabExit,
-        modifier = modifier,
-    ) {
-        val fabShape = CircleShape
-        val backWeekSurface = Modifier
-            .clip(fabShape)
-            .background(colors.invertedBg)
-
-        JellyInteractive(
-            spec = JellyTouchSpec.TopBarCapsule,
-            shape = fabShape,
-            luminousOverlayColor = if (colors.isDark) Color(0x14000000) else Color(0x1FFFFFFF),
-            luminousRimColor = Color.Unspecified,
-            onClick = {
-                scope.launch {
-                    pagerState.animateScrollToPage((realCurrentWeek - 1).coerceIn(0, totalWeeks - 1))
-                }
-            },
-            modifier = Modifier.defaultMinSize(minHeight = 42.dp),
-            surfaceModifier = backWeekSurface,
-            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
-            hapticOnPress = true,
-            hapticOnClick = true,
-        ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(
-                    imageVector = CadenceLineIcons.Refresh,
-                    contentDescription = null,
-                    tint = colors.invertedInk,
-                    modifier = Modifier.size(15.dp),
-                )
-                Spacer(Modifier.width(6.dp))
-                Text(
-                    text = "回到本周",
-                    color = colors.invertedInk,
-                    style = LinenCobaltTypography.action.copy(fontWeight = FontWeight.Medium),
-                    maxLines = 1,
-                )
-            }
+    val returningProvider by rememberUpdatedState(isReturningToCurrentWeek)
+    val isViewingOtherWeek by remember(pagerState, currentWeekPage) {
+        derivedStateOf {
+            // 乐观回本周：点击瞬间先收起按钮，不必等静默切页后的 currentPage 更新
+            pagerState.currentPage != currentWeekPage && !returningProvider()
         }
     }
+    LinenFloatingReturnCapsule(
+        visible = isViewingOtherWeek,
+        text = "回到本周",
+        icon = CadenceLineIcons.Refresh,
+        onClick = onJumpToCurrentWeek,
+        modifier = modifier,
+    )
 }
 
 @Composable
@@ -701,6 +775,7 @@ private fun WeekGridPage(
     timeAxisDrawCache: TimeAxisDrawCache,
     sharedCardShape: Shape,
     reducedMotion: Boolean,
+    badgePulseState: WeekBadgePulseState,
     currentTimeLineRowProvider: () -> Float?,
     hasCustomBg: Boolean,
     onEmptyCellConfirmAdd: (dayOfWeek: Int, startNode: Int, span: Int) -> Unit,
@@ -814,24 +889,23 @@ private fun WeekGridPage(
                     }
                     Spacer(Modifier.height(2.dp))
                     // 当天日期采用正圆点缀色块 + 柔白等宽数字
-                    Box(
-                        modifier = Modifier
-                            .size(24.dp)
-                            .then(
-                                if (col.isToday) {
-                                    Modifier.background(colors.cobaltFill, CircleShape)
-                                } else {
-                                    Modifier
-                                },
-                            ),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Text(
-                            text = col.date.dayOfMonth.toString(),
-                            color = if (col.isToday) colors.onCobalt else colors.ink,
-                            style = if (col.isToday) HeaderDateTodayStyle else HeaderDateNormalStyle,
-                            maxLines = 1,
+                    if (col.isToday) {
+                        TodayDateBadge(
+                            day = col.date.dayOfMonth,
+                            pulseState = badgePulseState,
                         )
+                    } else {
+                        Box(
+                            modifier = Modifier.size(24.dp),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Text(
+                                text = col.date.dayOfMonth.toString(),
+                                color = colors.ink,
+                                style = HeaderDateNormalStyle,
+                                maxLines = 1,
+                            )
+                        }
                     }
                 }
             }
@@ -1291,6 +1365,59 @@ private fun WeekGridPage(
             // 底部安全留白（确保最末节晚课滑到底时完全露出在悬浮胶囊底栏与渐隐遮罩之上）
             LinenBottomDockContentSpacer()
         }
+    }
+}
+
+/**
+ * 当前周表头「今天」日期徽章：
+ * 仅在跨周折跃入场进行到约 67% 时接收一次 token，做 `1 → 0.86 → 1.08 → 1` 的极克制微呼吸，
+ * 并按触感设置触发一次轻 tick；缩放只在 graphicsLayer 绘制阶段读取，不驱动周网格重组。
+ */
+@Composable
+private fun TodayDateBadge(
+    day: Int,
+    pulseState: WeekBadgePulseState,
+) {
+    val colors = LocalLinenColors.current
+    val haptics = LocalLinenHaptics.current
+    val scale = remember { Animatable(1f) }
+    var lastToken by remember { mutableIntStateOf(pulseState.token) }
+
+    LaunchedEffect(pulseState.token) {
+        val token = pulseState.token
+        if (token == lastToken) return@LaunchedEffect
+        lastToken = token
+        scale.animateTo(
+            targetValue = 0.86f,
+            animationSpec = tween(70, easing = LinenMotion.EmphasizedEasing),
+        )
+        haptics.tick()
+        scale.animateTo(
+            targetValue = 1.08f,
+            animationSpec = spring(dampingRatio = 0.65f, stiffness = 420f),
+        )
+        scale.animateTo(
+            targetValue = 1f,
+            animationSpec = spring(dampingRatio = 0.65f, stiffness = 420f),
+        )
+    }
+
+    Box(
+        modifier = Modifier
+            .size(24.dp)
+            .graphicsLayer {
+                scaleX = scale.value
+                scaleY = scale.value
+            }
+            .background(colors.cobaltFill, CircleShape),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            text = day.toString(),
+            color = colors.onCobalt,
+            style = HeaderDateTodayStyle,
+            maxLines = 1,
+        )
     }
 }
 

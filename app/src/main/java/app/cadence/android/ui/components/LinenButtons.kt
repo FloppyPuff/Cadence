@@ -138,9 +138,10 @@ fun LinenPrimaryButton(
 }
 
 /**
- * 二级操作按钮 / 危险操作按钮（零阴影、同高 44dp、同 12dp 圆角、同 0.75dp 细边框）：
+ * 二级操作按钮 / 危险操作按钮（零阴影、同高 44dp、全圆角胶囊、同 0.75dp 细边框）：
  * - 次要态（Secondary）：`bgSubtle` (`well`) + `0.75dp borderControl` + `inkPrimary`；
  * - 危险态（Danger）：淡红 `8%` 底 (`dangerSoft`) + `0.75dp` 红边框 (`dangerBorder`) + `danger` 红字。
+ * - 圆角与通栏主 CTA 统一为 `PillShape`，仅以 44dp 高度与浅底描边保持次级权重。
  */
 @Composable
 fun LinenSecondaryButton(
@@ -153,7 +154,7 @@ fun LinenSecondaryButton(
     hapticOnClick: Boolean = true,
 ) {
     val colors = LocalLinenColors.current
-    val shape = LinenCobaltRadius.ButtonShape
+    val shape = LinenCobaltRadius.PillShape
 
     val bgColor: Color = when {
         !enabled -> colors.well

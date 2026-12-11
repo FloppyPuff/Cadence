@@ -11,8 +11,6 @@ import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -61,7 +59,6 @@ import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Rect
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.onGloballyPositioned
@@ -162,6 +159,7 @@ import app.cadence.android.widget.DualDayWidgetReceiver
 import app.cadence.android.widget.FocusNextWidgetReceiver
 import app.cadence.android.widget.TodayListWidgetReceiver
 import app.cadence.android.widget.WeekGridWidgetReceiver
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -249,7 +247,6 @@ fun CadenceRoot(
     var tabSwitchJob by remember { mutableStateOf<Job?>(null) }
     var tabSwitchTargetPage by remember { mutableIntStateOf(-1) }
     var tabSwitchToken by remember { mutableLongStateOf(0L) }
-    val tabCrossfadeAlpha = remember { Animatable(1f) }
 
     // 首帧渲染完成后在后台线程预热全应用线性图标，消除冷启动首次切去「设置 / 今日」时的 lazy 矢量构建毛刺
     LaunchedEffect(Unit) {
@@ -286,37 +283,14 @@ fun CadenceRoot(
         tabSwitchTargetPage = clamped
         isProgrammaticTabSwitch = true
 
-        val distance = (clamped - tabPagerState.currentPage).absoluteValue
         val scrollMs = motionProfile.tabPagerScrollMs
-        val crossfadeMs = when (effectiveMotionSpeed) {
-            MotionSpeedPreset.OFF -> 0
-            MotionSpeedPreset.ELEGANT -> 160
-            MotionSpeedPreset.SNAPPY -> 120
-            else -> 140
-        }
 
-        tabSwitchJob = coroutineScope.launch {
+        // 0↔2 与 0↔1 / 1↔2 使用同一套 Pager 横向切页动画，保证点击任意 Tab 的切页语言一致
+        tabSwitchJob = coroutineScope.launch(start = CoroutineStart.UNDISPATCHED) {
             try {
-                // 拖拽跨档与松手切页统一走平滑 animateScrollToPage（仅 OFF / 禁动画瞬切）；
-                // 仅点击非相邻跨页直跳（今日 ↔ 设置）保留 scrollToPage + 轻量 Crossfade，不扫过课表网格
-                val isClickCrossJump = distance > 1 && !liveDragSwitch && !fromDragRelease
-                val shouldInstantOrCrossfade = !animate || reducedMotion || scrollMs <= 0 || isClickCrossJump
-                if (shouldInstantOrCrossfade) {
+                if (!animate || reducedMotion || scrollMs <= 0) {
                     tabPagerState.scrollToPage(clamped)
-                    if (animate && !reducedMotion && crossfadeMs > 0) {
-                        tabCrossfadeAlpha.snapTo(0.76f)
-                        tabCrossfadeAlpha.animateTo(
-                            targetValue = 1f,
-                            animationSpec = tween(
-                                durationMillis = crossfadeMs,
-                                easing = FastOutSlowInEasing,
-                            ),
-                        )
-                    } else {
-                        tabCrossfadeAlpha.snapTo(1f)
-                    }
                 } else {
-                    tabCrossfadeAlpha.snapTo(1f)
                     tabPagerState.animateScrollToPage(
                         page = clamped,
                         animationSpec = tween(
@@ -329,7 +303,6 @@ fun CadenceRoot(
                 if (tabSwitchToken == myToken) {
                     tabSwitchTargetPage = -1
                     isProgrammaticTabSwitch = false
-                    tabCrossfadeAlpha.snapTo(1f)
                 }
             }
         }
@@ -657,7 +630,8 @@ fun CadenceRoot(
         }
     }
     val stableAddCourseFromToday = remember(editorController) {
-        { day: Int?, node: Int? ->
+        // 第三参数由「今日」页按 pageDate 生成的唯一锚点 Key（页头 + / 空态 + 添加课程共用）
+        { day: Int?, node: Int?, anchorKey: String? ->
             if (canStartMotionForTab(TAB_TODAY)) {
                 openWithSettledTabPager {
                     editorController.open(
@@ -665,7 +639,7 @@ fun CadenceRoot(
                             prefillDayOfWeek = day,
                             prefillStartNode = node,
                         ),
-                        anchorKey = if (node == 1) SharedMotionKeys.createAction("today_empty_add") else null,
+                        anchorKey = anchorKey,
                         fallbackCornerDp = 22f,
                         ownerTab = TAB_TODAY,
                     )
@@ -807,9 +781,7 @@ fun CadenceRoot(
                     userScrollEnabled = canSwipeToSchedule,
                     beyondViewportPageCount = 2,
                     key = { it },
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .graphicsLayer { alpha = tabCrossfadeAlpha.value },
+                    modifier = Modifier.fillMaxSize(),
                 ) { page ->
                     CompositionLocalProvider(LocalMotionTabIndex provides page) {
                         Box(modifier = Modifier.fillMaxSize()) {
@@ -971,6 +943,7 @@ fun CadenceRoot(
                                 }
                             },
                             onValidationError = { msg -> showToast(msg, true) },
+                            onDismissToast = { activeToast = null },
                         )
 
                         SubScreen.TIME_TEMPLATES -> TimeTemplateScreen(
@@ -1017,6 +990,7 @@ fun CadenceRoot(
                                     }
                                 },
                                 onValidationError = { msg -> showToast(msg, true) },
+                                onDismissToast = { activeToast = null },
                             )
                         }
 
@@ -1101,6 +1075,11 @@ fun CadenceRoot(
                         onSaveCourse = { courseEntity, nodeEntities ->
                             val isUpdate = courseEntity.id != 0L
                             onSaveCourse(courseEntity, nodeEntities) {
+                                // 从「今日」空态新增成功后，原「+ 添加课程」胶囊会消失；
+                                // 主动失效锚点，让收起统一走引擎已有的原位微缩淡出兜底，绝不飞向空槽。
+                                if (SharedMotionKeys.isTodayEmptyAdd(editorController.currentEntry?.anchorKey)) {
+                                    editorController.invalidateAnchor()
+                                }
                                 dismissEditor()
                                 showToast(if (isUpdate) "课程已更新" else "已添加课程「${courseEntity.name}」", false)
                             }
@@ -1109,26 +1088,25 @@ fun CadenceRoot(
                 }
             }
 
-            // 课表顶栏快捷切换课表抽屉
-            if (showQuickScheduleSheet) {
-                QuickScheduleSwitchSheet(
-                    schedules = uiState.allSchedules,
-                    activeScheduleId = uiState.activeSchedule?.id,
-                    onSelectSchedule = { id ->
-                        onSelectSchedule(id)
-                        showToast("已切换当前课表", false)
-                    },
-                    onOpenFullManager = {
-                        primaryController.open(
-                            payload = PrimaryOverlayRoute.SettingsSub(SubScreen.SCHEDULE_MANAGER),
-                            anchorKey = null,
-                            fallbackCornerDp = 16f,
-                            ownerTab = tabPagerState.settledPage,
-                        )
-                    },
-                    onDismiss = { showQuickScheduleSheet = false },
-                )
-            }
+            // 课表顶栏快捷切换课表抽屉（常驻组合，退场完成后再收状态）
+            QuickScheduleSwitchSheet(
+                visible = showQuickScheduleSheet,
+                schedules = uiState.allSchedules,
+                activeScheduleId = uiState.activeSchedule?.id,
+                onSelectSchedule = { id ->
+                    onSelectSchedule(id)
+                    showToast("已切换当前课表", false)
+                },
+                onOpenFullManager = {
+                    primaryController.open(
+                        payload = PrimaryOverlayRoute.SettingsSub(SubScreen.SCHEDULE_MANAGER),
+                        anchorKey = null,
+                        fallbackCornerDp = 16f,
+                        ownerTab = tabPagerState.settledPage,
+                    )
+                },
+                onDismiss = { showQuickScheduleSheet = false },
+            )
 
         // 删除课程确认模态对话框
         val targetDelete = pendingDeleteItem

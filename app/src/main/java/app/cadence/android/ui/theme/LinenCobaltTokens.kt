@@ -344,7 +344,7 @@ val WarmPaperDarkColors = buildLinenPalette(
     invertedInk = Color(0xFF1A1918),
     dockSurface = Color(0xFF272522),
     tabSelectedFg = Color(0xFFDC7A54),
-    segmentedThumbBg = Color(0xFF363330),
+    segmentedThumbBg = Color(0xFF3F3C38),
 )
 
 // ── 方案 B：极简墨灰（Minimal Monochrome） ──────────────────────────────────
@@ -392,7 +392,7 @@ val MinimalMonoDarkColors = buildLinenPalette(
     invertedInk = Color(0xFF18181B),
     dockSurface = Color(0xFF262629),
     tabSelectedFg = Color(0xFFE6E6E8),
-    segmentedThumbBg = Color(0xFF353539),
+    segmentedThumbBg = Color(0xFF3F3F44),
 )
 
 // ── 方案 C：鼠尾草绿（Sage Quiet） ──────────────────────────────────────────
@@ -440,7 +440,7 @@ val SageQuietDarkColors = buildLinenPalette(
     invertedInk = Color(0xFF171918),
     dockSurface = Color(0xFF242826),
     tabSelectedFg = Color(0xFF5DA38B),
-    segmentedThumbBg = Color(0xFF323835),
+    segmentedThumbBg = Color(0xFF3B433F),
 )
 
 fun resolveLinenColors(

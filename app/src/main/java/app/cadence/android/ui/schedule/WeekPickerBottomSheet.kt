@@ -177,6 +177,7 @@ fun WeekPickerBottomSheet(
             Spacer(Modifier.height(16.dp))
             LinenPrimaryButton(
                 text = "回到本周（第 $realCurrentWeek 周）",
+                style = app.cadence.android.ui.components.LinenPrimaryButtonStyle.WIDE,
                 onClick = {
                     haptics.click()
                     onBackToCurrentWeek()

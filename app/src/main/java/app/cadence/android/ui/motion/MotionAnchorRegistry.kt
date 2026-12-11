@@ -468,12 +468,17 @@ private class MotionAnchorNode(
 
     private fun registerWithCoordinates(coords: LayoutCoordinates) {
         val registry = currentValueOf(LocalMotionAnchorRegistry) ?: return
+        val alreadyRegistered = registeredKey == key &&
+            registeredRegistry === registry &&
+            registry.snapshot(key) != null
+        // 冻结期只冻结「已注册锚点」的坐标刷新；首次挂载（如切日后的新卡片 / 空态按钮）必须入表，
+        // 否则解冻时 refreshAllFromCoordinates 根本发现不了它，点击只能退化为普通淡入淡出。
+        if (registry.isUpdatesFrozen && alreadyRegistered) return
         if (registeredKey != null && (registeredKey != key || registeredRegistry !== registry)) {
             registeredRegistry?.unregister(registeredKey!!)
         }
         registeredKey = key
         registeredRegistry = registry
-        if (registry.isUpdatesFrozen) return
 
         val bounds = coords.unclippedBoundsInRoot()
         if (bounds.width <= 1f || bounds.height <= 1f) return

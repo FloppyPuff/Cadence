@@ -23,6 +23,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.Role
@@ -37,9 +38,9 @@ import app.cadence.android.ui.components.CadenceLineIcons
 import app.cadence.android.ui.components.LinenGroupedCard
 import app.cadence.android.ui.components.LinenPrimaryButton
 import app.cadence.android.ui.components.LinenPrimaryButtonStyle
+import app.cadence.android.ui.components.LinenTopBarIconButton
 import app.cadence.android.ui.components.linenPressScale
 import app.cadence.android.ui.haptics.LocalLinenHaptics
-import app.cadence.android.ui.motion.SharedMotionKeys
 import app.cadence.android.ui.motion.motionAnchor
 import app.cadence.android.ui.theme.DisplayFontFamily
 import app.cadence.android.ui.theme.LinenCobaltRadius
@@ -62,6 +63,8 @@ internal fun TodayPageHeader(
     weekNumber: Int,
     totalWeeks: Int,
     canAdd: Boolean,
+    addAnchorKey: String,
+    viewportClipProvider: () -> Rect?,
     onAdd: () -> Unit,
 ) {
     val colors = LocalLinenColors.current
@@ -113,14 +116,19 @@ internal fun TodayPageHeader(
             }
             Spacer(Modifier.width(10.dp))
             if (canAdd) {
-                TodayAddButton(style = style, onClick = onAdd)
+                TodayHeaderAddButton(
+                    anchorKey = addAnchorKey,
+                    viewportClipProvider = viewportClipProvider,
+                    onClick = onAdd,
+                )
             }
         }
 
-        TodayLayoutStyle.BENTO -> Column(
+        TodayLayoutStyle.BENTO -> Row(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(top = 10.dp, bottom = 2.dp),
+            verticalAlignment = Alignment.CenterVertically,
         ) {
             val englishDay = pageDate.dayOfWeek.name.take(3)
             val eyebrow = when {
@@ -128,18 +136,19 @@ internal fun TodayPageHeader(
                 weekText != null -> "$weekText · $englishDay"
                 else -> englishDay
             }
-            Text(
-                text = eyebrow,
-                color = colors.secondary,
-                style = LinenCobaltTypography.countPill.copy(
-                    fontSize = 11.sp,
-                    lineHeight = 15.sp,
-                    letterSpacing = 0.8.sp,
-                ),
-                maxLines = 1,
-            )
-            Spacer(Modifier.height(2.dp))
-            Row(verticalAlignment = Alignment.CenterVertically) {
+            // 左侧两行标题整体成组，右侧圆形添加钮与其垂直居中，避免只对齐日期行造成偏上
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = eyebrow,
+                    color = colors.secondary,
+                    style = LinenCobaltTypography.countPill.copy(
+                        fontSize = 11.sp,
+                        lineHeight = 15.sp,
+                        letterSpacing = 0.8.sp,
+                    ),
+                    maxLines = 1,
+                )
+                Spacer(Modifier.height(2.dp))
                 Text(
                     text = dateLabel,
                     color = colors.ink,
@@ -149,50 +158,45 @@ internal fun TodayPageHeader(
                     ),
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f),
                 )
-                Spacer(Modifier.width(10.dp))
-                if (canAdd) {
-                    TodayAddButton(style = style, onClick = onAdd)
-                }
+            }
+            Spacer(Modifier.width(10.dp))
+            if (canAdd) {
+                TodayHeaderAddButton(
+                    anchorKey = addAnchorKey,
+                    viewportClipProvider = viewportClipProvider,
+                    onClick = onAdd,
+                )
             }
         }
     }
 }
 
+/**
+ * 今日页头「+ 添加课程」：
+ * `motionAnchor` 必须挂在 Jelly 按压形变之外，保证容器从 38dp 正圆按钮的真实静止槽位起飞；
+ * 监听滚动视口，按钮滚出可视区时由引擎自动降级为原位微缩淡出。
+ */
 @Composable
-private fun TodayAddButton(
-    style: TodayLayoutStyle,
+private fun TodayHeaderAddButton(
+    anchorKey: String,
+    viewportClipProvider: () -> Rect?,
     onClick: () -> Unit,
 ) {
     val colors = LocalLinenColors.current
-    val haptics = LocalLinenHaptics.current
-    val interaction = remember { MutableInteractionSource() }
-    val shape = if (style == TodayLayoutStyle.CHRONOS) CircleShape else RoundedCornerShape(12.dp)
-    val bg = if (style == TodayLayoutStyle.CHRONOS) Color.Transparent else colors.card
-    val borderColor = if (style == TodayLayoutStyle.CHRONOS) colors.borderControl else colors.hairline
     Box(
-        modifier = Modifier
-            .size(36.dp)
-            .linenPressScale(interaction, pressedScale = 0.97f)
-            .clip(shape)
-            .background(bg, shape)
-            .border(LinenCobaltStroke.control, borderColor, shape)
-            .clickable(
-                interactionSource = interaction,
-                indication = null,
-                role = Role.Button,
-            ) {
-                haptics.click()
-                onClick()
-            },
-        contentAlignment = Alignment.Center,
+        modifier = Modifier.motionAnchor(
+            key = anchorKey,
+            cornerRadiusDp = 19f,
+            surfaceColor = colors.well,
+            viewportClipProvider = viewportClipProvider,
+            respectBottomOccludingBar = true,
+        ),
     ) {
-        Icon(
-            imageVector = CadenceLineIcons.Plus,
+        LinenTopBarIconButton(
+            icon = CadenceLineIcons.Plus,
             contentDescription = "添加课程",
-            tint = colors.ink,
-            modifier = Modifier.size(16.dp),
+            onClick = onClick,
         )
     }
 }
@@ -418,6 +422,8 @@ internal fun TodayDayOffCard(
 internal fun TodayEmptyCard(
     style: TodayLayoutStyle,
     isToday: Boolean,
+    addAnchorKey: String,
+    viewportClipProvider: () -> Rect?,
     onAdd: () -> Unit,
 ) {
     val colors = LocalLinenColors.current
@@ -435,6 +441,8 @@ internal fun TodayEmptyCard(
         icon = CadenceLineIcons.CalendarCheck,
         title = title,
         subtitle = subtitle,
+        addAnchorKey = addAnchorKey,
+        viewportClipProvider = viewportClipProvider,
         onAdd = onAdd,
     )
 }
@@ -445,6 +453,8 @@ private fun TodayMessageCard(
     title: String,
     subtitle: String,
     onAdd: (() -> Unit)?,
+    addAnchorKey: String? = null,
+    viewportClipProvider: (() -> Rect?)? = null,
 ) {
     val colors = LocalLinenColors.current
     Column(
@@ -478,14 +488,19 @@ private fun TodayMessageCard(
         )
         if (onAdd != null) {
             Spacer(Modifier.height(16.dp))
-            Box(
-                modifier = Modifier.motionAnchor(
-                    key = SharedMotionKeys.createAction("today_empty_add"),
+            val buttonAnchor = if (addAnchorKey != null) {
+                Modifier.motionAnchor(
+                    key = addAnchorKey,
                     cornerRadiusDp = 21f,
                     surfaceColor = colors.cobaltFill,
                     accentColor = colors.cobaltFill,
-                ),
-            ) {
+                    viewportClipProvider = viewportClipProvider,
+                    respectBottomOccludingBar = true,
+                )
+            } else {
+                Modifier
+            }
+            Box(modifier = buttonAnchor) {
                 LinenPrimaryButton(
                     text = "添加课程",
                     leadingIcon = CadenceLineIcons.PlusBold,
