@@ -48,6 +48,7 @@ import app.cadence.android.ui.components.LinenFullDivider
 import app.cadence.android.ui.components.linenPressScale
 import app.cadence.android.ui.haptics.LocalLinenHaptics
 import app.cadence.android.ui.motion.motionAnchor
+import app.cadence.android.ui.motion.motionPressScale
 import app.cadence.android.ui.theme.DisplayFontFamily
 import app.cadence.android.ui.theme.LinenCobaltStroke
 import app.cadence.android.ui.theme.LinenCobaltTypography
@@ -375,6 +376,7 @@ private fun TodayBentoCourseCard(
                 viewportClipProvider = viewportClipProvider,
                 respectBottomOccludingBar = true,
             )
+            .motionPressScale()
             .linenPressScale(interaction, pressedScale = 0.985f)
             .clip(TodayCourseShape)
             .clickable(

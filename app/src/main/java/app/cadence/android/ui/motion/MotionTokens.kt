@@ -13,10 +13,12 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
 import app.cadence.android.ui.theme.CadenceMotion
 import app.cadence.android.ui.theme.LocalReducedMotion
+import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.pow
 import kotlin.math.roundToInt
 import kotlin.math.sign
+import kotlin.math.sin
 
 /**
  * 全局动效速度档位（按快 → 慢单调排列）：
@@ -77,7 +79,7 @@ object ContainerMotionTokens {
     const val REDUCED_MOTION_FADE_MS = 120
 
     /** 收起弹簧尾帧阈值：0.003 让 p<0.005 的无效拖尾尽快结束 */
-    const val CLOSE_VISIBILITY_THRESHOLD = 0.003f
+    const val CLOSE_VISIBILITY_THRESHOLD = 0.002f
 
     private val ElegantProfile = MotionSpeedProfile(
         preset = MotionSpeedPreset.ELEGANT,
@@ -87,7 +89,7 @@ object ContainerMotionTokens {
             MotionSpeedPreset.ELEGANT,
             visibilityThreshold = CLOSE_VISIBILITY_THRESHOLD,
         ),
-        openInitialVelocity = 0.75f,
+        openInitialVelocity = 1.15f,
         predictiveCancelSpring = CadenceMotion.spatialSpring(CadenceMotion.Spatial.ContainerEnter, MotionSpeedPreset.ELEGANT),
         predictiveCommitSpring = CadenceMotion.spatialSpring(
             CadenceMotion.Spatial.ContainerExit,
@@ -112,7 +114,7 @@ object ContainerMotionTokens {
             MotionSpeedPreset.SMOOTH,
             visibilityThreshold = CLOSE_VISIBILITY_THRESHOLD,
         ),
-        openInitialVelocity = 1.1f,
+        openInitialVelocity = 1.65f,
         predictiveCancelSpring = CadenceMotion.spatialSpring(CadenceMotion.Spatial.ContainerEnter, MotionSpeedPreset.SMOOTH),
         predictiveCommitSpring = CadenceMotion.spatialSpring(
             CadenceMotion.Spatial.ContainerExit,
@@ -137,7 +139,7 @@ object ContainerMotionTokens {
             MotionSpeedPreset.SNAPPY,
             visibilityThreshold = CLOSE_VISIBILITY_THRESHOLD,
         ),
-        openInitialVelocity = 1.4f,
+        openInitialVelocity = 1.95f,
         predictiveCancelSpring = CadenceMotion.spatialSpring(CadenceMotion.Spatial.ContainerEnter, MotionSpeedPreset.SNAPPY),
         predictiveCommitSpring = CadenceMotion.spatialSpring(
             CadenceMotion.Spatial.ContainerExit,
@@ -188,13 +190,13 @@ object ContainerMotionTokens {
     val PredictiveCommitSpring: SpringSpec<Float> get() = SmoothProfile.predictiveCommitSpring
 
     /** 底层母页与悬浮底栏最大退场缩放 */
-    const val DEPTH_MIN_SCALE = 0.95f
+    const val DEPTH_MIN_SCALE = 0.93f
 
     /** Android 12+ 底层母页最大实时高斯模糊半径（dp） */
-    const val DEPTH_MAX_BLUR_DP = 16f
+    const val DEPTH_MAX_BLUR_DP = 26f
 
-    /** 浅色 / 深色模式底层轻度压暗遮罩上限（浅色叠加 16dp 模糊后收敛至 0.07f 保持通透不发脏） */
-    const val DEPTH_SCRIM_ALPHA_LIGHT = 0.07f
+    /** 浅色 / 深色模式底层轻度压暗遮罩上限 */
+    const val DEPTH_SCRIM_ALPHA_LIGHT = 0.13f
     const val DEPTH_SCRIM_ALPHA_DARK = 0.32f
 
     /** 容器飞行中段饱满悬浮大圆角（dp） */
@@ -356,15 +358,21 @@ object ContainerMotionTokens {
 
     /**
      * 源快照内容透明度（无重叠分段 Fade-Through）：
-     * - 展开：`0.00 -> 0.16` 由 `1 -> 0`，在壳体变浅灰前快速退净源胶囊快照；
-     * - 收起：`0.32 -> 0.12` 由 `0 -> 1`，等底色基本回到深黑后再浮现。
+     * - 展开：`0.00 -> 0.16` 由 `1 -> 0`；
+     * - 收起：高反差 `0.32 -> 0.12`，低色差 `0.42 -> 0.14`，由 `0 -> 1`。
      */
-    fun computeSourceContentAlpha(progress: Float, isClosing: Boolean): Float {
+    fun computeSourceContentAlpha(
+        progress: Float,
+        isClosing: Boolean,
+        isHighContrast: Boolean = true,
+    ): Float {
         val p = progress.coerceIn(0f, 1f)
         return if (!isClosing) {
             1f - CadenceMotion.EffectsExitEasing.transform(inverseLerp(0f, 0.16f, p))
         } else {
-            1f - easeInOutSmooth(inverseLerp(0.12f, 0.32f, p))
+            val end = if (isHighContrast) 0.12f else 0.14f
+            val start = if (isHighContrast) 0.32f else 0.42f
+            1f - easeInOutSmooth(inverseLerp(end, start, p))
         }
     }
 
@@ -384,15 +392,20 @@ object ContainerMotionTokens {
 
     /**
      * 目标页内容透明度（无重叠分段 Fade-Through）：
-     * - 展开：源快照退净后，`0.22 -> 0.65` 由 `0 -> 1`；
-     * - 收起：`0.90 -> 0.44` 由 `1 -> 0`，在底色变暗前清干净白底表单内容。
+     * - 展开：`0.22 -> 0.65` 由 `0 -> 1`；
+     * - 收起：高反差 `0.90 -> 0.44`，低色差 `0.90 -> 0.34`。
      */
-    fun computeTargetContentAlpha(progress: Float, isClosing: Boolean): Float {
+    fun computeTargetContentAlpha(
+        progress: Float,
+        isClosing: Boolean,
+        isHighContrast: Boolean = true,
+    ): Float {
         val p = progress.coerceIn(0f, 1f)
         return if (!isClosing) {
             easeOutPower(inverseLerp(0.22f, 0.65f, p), 3f)
         } else {
-            easeInOutSmooth(inverseLerp(0.44f, 0.90f, p))
+            val start = if (isHighContrast) 0.44f else 0.34f
+            easeInOutSmooth(inverseLerp(start, 0.90f, p))
         }
     }
 
@@ -408,9 +421,13 @@ object ContainerMotionTokens {
      * - 容器宽于源卡片时保持 `1.0f` 原字号居中锚定，周边空白由实体同色底板自然填充；
      * - 仅当容器窄于源卡片宽度时才等比缩入（底部被视口裁切的卡片高度变小时仍保持 1.0f，由外层圆角框自然裁切）。
      */
-    fun computeSourceSnapshotScale(containerWidthPx: Float, sourceWidthPx: Float): Float {
+    fun computeSourceSnapshotScale(
+        containerWidthPx: Float,
+        sourceWidthPx: Float,
+        maxScale: Float = 1f,
+    ): Float {
         if (sourceWidthPx <= 1f) return 1f
-        return (containerWidthPx / sourceWidthPx).coerceIn(0.01f, 1f)
+        return (containerWidthPx / sourceWidthPx).coerceIn(0.01f, maxScale.coerceAtLeast(0.01f))
     }
 
     /**
@@ -511,17 +528,18 @@ object ContainerMotionTokens {
 
     // ===== 背景景深早糊 / 早清（方向感知 + 反转锚点） =====
 
-    const val DEPTH_OPEN_BLUR_END = 0.55f
-    const val DEPTH_CLOSE_CLEAR_START = 0.01f
-    const val DEPTH_CLOSE_FULL_START = 0.92f
+    const val DEPTH_OPEN_BLUR_END = 0.48f
+    const val DEPTH_CLOSE_CLEAR_START = 0.028f
+    const val DEPTH_CLOSE_FULL_START = 0.94f
 
-    fun computeDepthOpenCurve(progress: Float): Float =
-        easeInOutSmooth((progress.coerceIn(0f, 1f) / DEPTH_OPEN_BLUR_END).coerceIn(0f, 1f))
+    fun computeDepthOpenCurve(progress: Float): Float {
+        val t = (progress.coerceIn(0f, 1f) / DEPTH_OPEN_BLUR_END).coerceIn(0f, 1f)
+        return 1f - (1f - t).pow(2f)
+    }
 
     fun computeDepthCloseCurve(progress: Float): Float {
-        val p = progress.coerceIn(0f, 1f)
-        val t = ((p - DEPTH_CLOSE_CLEAR_START) / (DEPTH_CLOSE_FULL_START - DEPTH_CLOSE_CLEAR_START))
-            .coerceIn(0f, 1f)
+        val t = ((progress.coerceIn(0f, 1f) - DEPTH_CLOSE_CLEAR_START) /
+            (DEPTH_CLOSE_FULL_START - DEPTH_CLOSE_CLEAR_START)).coerceIn(0f, 1f)
         return t.pow(0.85f)
     }
 
@@ -894,8 +912,11 @@ object ContainerMotionTokens {
         screenCornerDp: Float,
         progress: Float,
     ): Float {
-        val f = progress.coerceIn(0f, 1f)
-        return sourceCornerDp + (screenCornerDp - sourceCornerDp) * f
+        val clampedP = progress.coerceIn(0f, 1f)
+        val eased = 1f - (1f - clampedP).pow(2.4f)
+        val midPlump = sin(clampedP * PI.toFloat()) * 4f
+        return (sourceCornerDp + (screenCornerDp - sourceCornerDp) * eased + midPlump)
+            .coerceAtLeast(0f)
     }
 
     private fun lerp(start: Float, end: Float, fraction: Float): Float =

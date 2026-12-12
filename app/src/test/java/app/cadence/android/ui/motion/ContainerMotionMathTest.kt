@@ -104,6 +104,18 @@ class ContainerMotionMathTest {
         assertEquals(snappyEnter.stiffness, snappy.boundsSpring.stiffness, 0.01f)
         assertEquals(snappyEnter.dampingRatio, snappy.boundsSpring.dampingRatio, 0.001f)
 
+        assertEquals(CadenceMotion.responseToStiffness(0.44f), smooth.boundsSpring.stiffness, 0.01f)
+        assertEquals(0.95f, smooth.boundsSpring.dampingRatio, 0.001f)
+        assertEquals(1.65f, smooth.openInitialVelocity, 0.001f)
+        assertEquals(CadenceMotion.responseToStiffness(0.38f), smooth.closeSpring.stiffness, 0.01f)
+        assertEquals(0.97f, smooth.closeSpring.dampingRatio, 0.001f)
+        assertEquals(CadenceMotion.responseToStiffness(0.44f * 1.24f), elegant.boundsSpring.stiffness, 0.01f)
+        assertEquals(0.94f, elegant.boundsSpring.dampingRatio, 0.001f)
+        assertEquals(1.15f, elegant.openInitialVelocity, 0.001f)
+        assertEquals(CadenceMotion.responseToStiffness(0.44f * 0.76f), snappy.boundsSpring.stiffness, 0.01f)
+        assertEquals(0.97f, snappy.boundsSpring.dampingRatio, 0.001f)
+        assertEquals(1.95f, snappy.openInitialVelocity, 0.001f)
+
         // 收起弹簧：ContainerExit，比入场更干脆
         val elegantExit = CadenceMotion.spatialSpring(CadenceMotion.Spatial.ContainerExit, MotionSpeedPreset.ELEGANT)
         val smoothExit = CadenceMotion.spatialSpring(CadenceMotion.Spatial.ContainerExit, MotionSpeedPreset.SMOOTH)
@@ -203,6 +215,28 @@ class ContainerMotionMathTest {
         assertEquals(1f, ContainerMotionTokens.computeSourceContentAlpha(0.12f, isClosing = true), 0.001f)
         assertEquals(1f, ContainerMotionTokens.computeSourceContentAlpha(0.02f, isClosing = true), 0.001f)
 
+        // 低色差源：目标 0.90 -> 0.34，源 0.42 -> 0.14
+        assertEquals(
+            0f,
+            ContainerMotionTokens.computeTargetContentAlpha(0.34f, isClosing = true, isHighContrast = false),
+            0.001f,
+        )
+        assertEquals(
+            0.5f,
+            ContainerMotionTokens.computeTargetContentAlpha(0.62f, isClosing = true, isHighContrast = false),
+            0.001f,
+        )
+        assertEquals(
+            0f,
+            ContainerMotionTokens.computeSourceContentAlpha(0.42f, isClosing = true, isHighContrast = false),
+            0.001f,
+        )
+        assertEquals(
+            0.5f,
+            ContainerMotionTokens.computeSourceContentAlpha(0.28f, isClosing = true, isHighContrast = false),
+            0.001f,
+        )
+
         // Zero source ghosting throughout the main flight window (0.16..0.95 on open; 0.32..0.95 on close)
         for (step in 16..95) {
             val p = step / 100f
@@ -255,6 +289,16 @@ class ContainerMotionMathTest {
         // Only scales down if container is somehow narrower than source
         assertEquals(0.5f, ContainerMotionTokens.computeSourceSnapshotScale(containerWidthPx = 72f, sourceWidthPx = 144f), 0.0001f)
         assertEquals(0.01f, ContainerMotionTokens.computeSourceSnapshotScale(containerWidthPx = 0f, sourceWidthPx = 144f), 0.0001f)
+        // 大尺寸卡片允许轻微舒展到 1.04x
+        assertEquals(
+            1.04f,
+            ContainerMotionTokens.computeSourceSnapshotScale(
+                containerWidthPx = 200f,
+                sourceWidthPx = 144f,
+                maxScale = 1.04f,
+            ),
+            0.0001f,
+        )
     }
 
     @Test
@@ -375,7 +419,8 @@ class ContainerMotionMathTest {
         // 圆角独立 lerp，0 严格等于源圆角（正圆 19dp / 横胶囊 21dp）
         assertEquals(19f, ContainerMotionTokens.computeContainerCornerRadiusDp(19f, 38f, 0f), 0.001f)
         assertEquals(38f, ContainerMotionTokens.computeContainerCornerRadiusDp(19f, 38f, 1f), 0.001f)
-        assertEquals(28.5f, ContainerMotionTokens.computeContainerCornerRadiusDp(19f, 38f, 0.5f), 0.001f)
+        val midCorner = ContainerMotionTokens.computeContainerCornerRadiusDp(19f, 38f, 0.5f)
+        assertTrue("liquid mid corner should stay plump", midCorner in 38f..42f)
 
         // 缩回中段目标内容仍未清零（0.34 才完全退净）
         assertTrue(ContainerMotionTokens.computeTargetContentAlpha(0.5f, isClosing = true) > 0f)
@@ -443,12 +488,12 @@ class ContainerMotionMathTest {
         assertEquals(0f, ContainerMotionTokens.computeDepthBlurDp(0f), 0.001f)
         assertEquals(0f, ContainerMotionTokens.computeDepthBlurDp(0.001f), 0.001f)
         assertEquals(0f, ContainerMotionTokens.computeDepthBlurDp(0.003f), 0.001f)
-        assertEquals(8f, ContainerMotionTokens.computeDepthBlurDp(0.5f), 0.001f)
-        assertEquals(16f, ContainerMotionTokens.computeDepthBlurDp(1f), 0.001f)
+        assertEquals(13f, ContainerMotionTokens.computeDepthBlurDp(0.5f), 0.001f)
+        assertEquals(26f, ContainerMotionTokens.computeDepthBlurDp(1f), 0.001f)
         assertEquals(1f, ContainerMotionTokens.computeDepthScale(0f), 0.001f)
-        assertEquals(0.95f, ContainerMotionTokens.computeDepthScale(1f), 0.001f)
+        assertEquals(0.93f, ContainerMotionTokens.computeDepthScale(1f), 0.001f)
         // 浅色模式叠加 16dp 模糊后收敛至 0.07f 保持通透不发脏，深色维持 0.32f 基线
-        assertEquals(0.07f, ContainerMotionTokens.computeDepthScrimAlpha(1f, isDark = false), 0.001f)
+        assertEquals(0.13f, ContainerMotionTokens.computeDepthScrimAlpha(1f, isDark = false), 0.001f)
         assertEquals(0.32f, ContainerMotionTokens.computeDepthScrimAlpha(1f, isDark = true), 0.001f)
         assertEquals(0f, ContainerMotionTokens.computeDepthScrimAlpha(0f, isDark = false), 0.001f)
         assertEquals(0f, ContainerMotionTokens.computeDepthScrimAlpha(0f, isDark = true), 0.001f)
@@ -1137,9 +1182,10 @@ class ContainerMotionMathTest {
     @Test
     fun `depth early blur and early clear stay continuous across direction flips without NaN`() {
         assertEquals(1f, ContainerMotionTokens.computeDepthOpenCurve(0.55f), 0.001f)
-        assertEquals(0f, ContainerMotionTokens.computeDepthCloseCurve(0.01f), 0.001f)
-        assertTrue(ContainerMotionTokens.computeDepthCloseCurve(0.47f) in 0.54f..0.57f)
-        assertEquals(1f, ContainerMotionTokens.computeDepthCloseCurve(0.92f), 0.001f)
+        assertEquals(0.75f, ContainerMotionTokens.computeDepthOpenCurve(0.24f), 0.001f)
+        assertEquals(0f, ContainerMotionTokens.computeDepthCloseCurve(0.008f), 0.001f)
+        assertTrue(ContainerMotionTokens.computeDepthCloseCurve(0.47f) in 0.52f..0.56f)
+        assertEquals(1f, ContainerMotionTokens.computeDepthCloseCurve(0.94f), 0.001f)
 
         // 展开 p0=0.45 打断转收起：翻转瞬间严格承接，随后早清到 0
         val openAtFlip = ContainerMotionTokens.computeDepthOpenCurve(0.45f)
@@ -1150,7 +1196,7 @@ class ContainerMotionMathTest {
         )
         assertEquals(
             0f,
-            ContainerMotionTokens.computeAnchoredDepthProgress(0.01f, true, 0.45f, openAtFlip),
+            ContainerMotionTokens.computeAnchoredDepthProgress(0.008f, true, 0.45f, openAtFlip),
             0.001f,
         )
         assertEquals(

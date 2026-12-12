@@ -44,6 +44,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.layer.GraphicsLayer
 import androidx.compose.ui.graphics.layer.drawLayer
 import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.rememberGraphicsLayer
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onSizeChanged
@@ -1110,7 +1111,6 @@ fun <T : Any> ContainerTransformHost(
     val density = LocalDensity.current
     val statusBarHeightPx = WindowInsets.statusBars.getTop(density).toFloat()
     val rimStroke = remember(density) { Stroke(width = with(density) { 0.75.dp.toPx() }) }
-    val rimLightStroke = remember(density) { Stroke(width = with(density) { 1.dp.toPx() }) }
     // 下发详情页底栏进度读取器（lambda，绘制期读取，零重组）
     val flightProgressInfo = remember(controller) {
         ContainerFlightProgress(
@@ -1313,6 +1313,13 @@ fun <T : Any> ContainerTransformHost(
                         val cornerPx = (cornerDp.dp.toPx()).coerceAtMost(minOf(curRect.width, curRect.height) / 2f)
                         val hasAnchor = !controller.fallbackFadeOut &&
                             (entry.initialRect != null || controller.resolveLiveReturnRect(entry) != null)
+                        val startSurface = if (entry.sourceSurfaceColor.alpha > 0.01f) {
+                            entry.sourceSurfaceColor.copy(alpha = 1f)
+                        } else {
+                            pagePaperColor
+                        }
+                        val isHighContrastSource =
+                            abs(startSurface.luminance() - pagePaperColor.luminance()) >= 0.35f
 
                         // 核心保证：有锚点时只要 p >= 0.06f，或仍有目标页 / 源快照内容可见，底板严格 100% 不透明
                         val targetContentAlpha = if (simpleFadeMode || !hasAnchor) {
@@ -1321,11 +1328,13 @@ fun <T : Any> ContainerTransformHost(
                             ContainerMotionTokens.computeTargetContentAlpha(
                                 p,
                                 isClosing = controller.isClosing,
+                                isHighContrast = isHighContrastSource,
                             )
                         }
                         val sourceContentAlpha = ContainerMotionTokens.computeSourceContentAlpha(
                             p,
                             isClosing = controller.isClosing,
+                            isHighContrast = isHighContrastSource,
                         )
                         val contentVisible = targetContentAlpha > 0.02f || sourceContentAlpha > 0.02f
                         val containerSurfaceAlpha = if (simpleFadeMode) {
@@ -1393,34 +1402,34 @@ fun <T : Any> ContainerTransformHost(
                             ContainerMotionTokens.computeLandingShadowFade(p)
                         if (lightShadowFactor > 0.002f) {
                             val drawLightShadows: androidx.compose.ui.graphics.drawscope.DrawScope.() -> Unit = {
-                                val s1 = 6.dp.toPx()
-                                val s2 = 4.dp.toPx()
-                                val s3 = 2.2.dp.toPx()
-                                val s4 = 0.8.dp.toPx()
-                                val y1 = 6.dp.toPx()
-                                val y2 = 4.dp.toPx()
-                                val y3 = 2.4.dp.toPx()
+                                val s1 = 18.dp.toPx()
+                                val s2 = 11.dp.toPx()
+                                val s3 = 5.5.dp.toPx()
+                                val s4 = 2.dp.toPx()
+                                val y1 = 10.dp.toPx()
+                                val y2 = 6.dp.toPx()
+                                val y3 = 3.dp.toPx()
                                 val y4 = 1.dp.toPx()
                                 drawRoundRect(
-                                    color = Color.Black.copy(alpha = 0.012f * lightShadowFactor),
+                                    color = Color.Black.copy(alpha = 0.016f * lightShadowFactor),
                                     topLeft = Offset(curRect.left - s1, curRect.top - s1 * 0.5f + y1),
                                     size = Size(curRect.width + s1 * 2f, curRect.height + s1 * 1.5f),
                                     cornerRadius = CornerRadius(cornerPx + s1, cornerPx + s1),
                                 )
                                 drawRoundRect(
-                                    color = Color.Black.copy(alpha = 0.017f * lightShadowFactor),
+                                    color = Color.Black.copy(alpha = 0.022f * lightShadowFactor),
                                     topLeft = Offset(curRect.left - s2, curRect.top - s2 * 0.5f + y2),
                                     size = Size(curRect.width + s2 * 2f, curRect.height + s2 * 1.5f),
                                     cornerRadius = CornerRadius(cornerPx + s2, cornerPx + s2),
                                 )
                                 drawRoundRect(
-                                    color = Color.Black.copy(alpha = 0.023f * lightShadowFactor),
+                                    color = Color.Black.copy(alpha = 0.030f * lightShadowFactor),
                                     topLeft = Offset(curRect.left - s3, curRect.top - s3 * 0.5f + y3),
                                     size = Size(curRect.width + s3 * 2f, curRect.height + s3 * 1.5f),
                                     cornerRadius = CornerRadius(cornerPx + s3, cornerPx + s3),
                                 )
                                 drawRoundRect(
-                                    color = Color.Black.copy(alpha = 0.028f * lightShadowFactor),
+                                    color = Color.Black.copy(alpha = 0.036f * lightShadowFactor),
                                     topLeft = Offset(curRect.left - s4, curRect.top - s4 * 0.4f + y4),
                                     size = Size(curRect.width + s4 * 2f, curRect.height + s4 * 1.4f),
                                     cornerRadius = CornerRadius(cornerPx + s4, cornerPx + s4),
@@ -1435,11 +1444,6 @@ fun <T : Any> ContainerTransformHost(
 
                         clipPath(activeClipPath) {
                             // 1. 实体不透明容器底板：源卡片真实底色 -> 目标页纸色（颜色自带 alpha 一律剥除）
-                            val startSurface = if (entry.sourceSurfaceColor.alpha > 0.01f) {
-                                entry.sourceSurfaceColor.copy(alpha = 1f)
-                            } else {
-                                pagePaperColor
-                            }
                             val surfaceBlend = if (hasAnchor && !simpleFadeMode) {
                                 ContainerMotionTokens.computeSurfaceColorBlendProgress(
                                     progress = p,
@@ -1496,16 +1500,21 @@ fun <T : Any> ContainerTransformHost(
                                     val srcW = layer.size.width.toFloat()
                                     val srcH = layer.size.height.toFloat()
                                     if (srcW > 1f && srcH > 1f) {
-                                        // 源占位始终跟随 curRect：收起终点 endRect 已实时取自
-                                        // resolveLiveReturnRect(), 无需把快照单独钉在返回 Rect 上。
+                                        // 大尺寸卡片/设置行顶贴容器上沿；紧凑按钮/胶囊继续垂直居中
+                                        val isLargeSource = srcW > size.width * 0.38f ||
+                                            srcH > 72.dp.toPx()
                                         val snapshotScale = ContainerMotionTokens.computeSourceSnapshotScale(
                                             containerWidthPx = curRect.width,
                                             sourceWidthPx = srcW,
+                                            maxScale = if (isLargeSource) 1.04f else 1f,
                                         )
                                         val drawOffsetX = ((curRect.width - srcW * snapshotScale) / 2f)
                                             .coerceAtLeast(0f)
-                                        // 垂直居中：容器略高于源控件时按钮不再挂顶，落位前与真实卡片上下对齐
-                                        val drawOffsetY = (curRect.height - srcH * snapshotScale) / 2f
+                                        val drawOffsetY = if (isLargeSource) {
+                                            0f
+                                        } else {
+                                            (curRect.height - srcH * snapshotScale) / 2f
+                                        }
                                         layer.alpha = srcAlpha
                                         withTransform({
                                             translate(
@@ -1533,23 +1542,17 @@ fun <T : Any> ContainerTransformHost(
                                 }
                             }
 
-                            // 5. 飞行中段与预测性悬窗极细内缩轮廓线（深色冰白受光 0.10f / 浅色柔灰黑 0.06f）：
-                            // 内缩 0.375dp + 0.75dp 描边，随圆角路径与视觉掩膜同步裁切，全屏/落位严格归零
-                            if (!simpleFadeMode) {
-                                val rimColor = if (colors.isDark) {
-                                    val alpha = ContainerMotionTokens.computeFlightRimAlpha(p, pBack) *
-                                        surfaceFillAlpha
-                                    if (alpha > 0.002f) Color.White.copy(alpha = alpha) else null
-                                } else if (lightRimFactor > 0.002f) {
-                                    Color.Black.copy(alpha = ContainerMotionTokens.LIGHT_FLIGHT_RIM_PEAK_ALPHA * lightRimFactor)
-                                } else {
-                                    null
-                                }
-                                if (rimColor != null) {
+                            // 5. 深色模式单条冰白内高光；浅色模式完全去描边，仅保留弥散环境阴影
+                            if (colors.isDark && !simpleFadeMode) {
+                                val rimAlpha = maxOf(
+                                    ContainerMotionTokens.computeFlightRimAlpha(p, pBack) * surfaceFillAlpha,
+                                    sin(p * PI.toFloat()).coerceAtLeast(0f) * 0.11f,
+                                )
+                                if (rimAlpha > 0.002f) {
                                     val strokePx = rimStroke.width
                                     val inset = strokePx / 2f
                                     drawRoundRect(
-                                        color = rimColor,
+                                        color = Color.White.copy(alpha = rimAlpha),
                                         topLeft = Offset(curRect.left + inset, curRect.top + inset),
                                         size = Size(
                                             (curRect.width - strokePx).coerceAtLeast(0f),
@@ -1560,29 +1563,6 @@ fun <T : Any> ContainerTransformHost(
                                             (cornerPx - inset).coerceAtLeast(0f),
                                         ),
                                         style = rimStroke,
-                                    )
-                                }
-
-                                // 1dp 瞬态高光内描边：sin(p*π) 在静止/全屏两端严格归零，
-                                // 深色 0.12、浅色 0.06，增强深灰卡片压在深灰背景上的边缘。
-                                val rimLightAlpha = sin(p * PI.toFloat()).coerceAtLeast(0f) *
-                                    (if (colors.isDark) 0.12f else 0.06f)
-                                if (rimLightAlpha > 0.002f) {
-                                    val strokePx = rimLightStroke.width
-                                    val inset = strokePx / 2f
-                                    drawRoundRect(
-                                        color = (if (colors.isDark) Color.White else Color.Black)
-                                            .copy(alpha = rimLightAlpha),
-                                        topLeft = Offset(curRect.left + inset, curRect.top + inset),
-                                        size = Size(
-                                            (curRect.width - strokePx).coerceAtLeast(0f),
-                                            (curRect.height - strokePx).coerceAtLeast(0f),
-                                        ),
-                                        cornerRadius = CornerRadius(
-                                            (cornerPx - inset).coerceAtLeast(0f),
-                                            (cornerPx - inset).coerceAtLeast(0f),
-                                        ),
-                                        style = rimLightStroke,
                                     )
                                 }
                             }

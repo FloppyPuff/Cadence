@@ -139,6 +139,7 @@ import app.cadence.android.ui.motion.SharedMotionKeys
 import app.cadence.android.ui.motion.blockUnderlyingTouches
 import app.cadence.android.ui.motion.depthBackgroundTransition
 import app.cadence.android.ui.motion.motionAnchor
+import app.cadence.android.ui.motion.motionPressScale
 import app.cadence.android.ui.motion.rememberContainerTransformController
 import app.cadence.android.ui.motion.rememberEffectiveMotionSpeed
 import app.cadence.android.ui.reminder.ReminderSettingsScreen
@@ -933,8 +934,14 @@ fun CadenceRoot(
                                 primaryController.effectiveDepthProgress,
                                 editorController.effectiveDepthProgress,
                             )
-                            translationY = 20.dp.toPx() * depth
-                            alpha = (1f - depth * 1.15f).coerceIn(0f, 1f)
+                            if (colors.isDark) {
+                                translationY = 20.dp.toPx() * depth
+                                alpha = (1f - depth * 1.15f).coerceIn(0f, 1f)
+                            } else {
+                                // 浅色模式让底栏留在奶油模糊层内，仅做轻微景深跟随
+                                translationY = 8.dp.toPx() * depth
+                                alpha = (1f - depth * 0.25f).coerceIn(0.75f, 1f)
+                            }
                         },
                 )
             }
@@ -1563,7 +1570,8 @@ private fun SettingsTab(
                             surfaceColor = colors.card.copy(alpha = 1f),
                             viewportClipProvider = settingsViewportProvider,
                             respectBottomOccludingBar = true,
-                        ),
+                        )
+                        .motionPressScale(),
                     )
                     LinenInsetDivider()
                     LinenListRow(
@@ -1578,7 +1586,8 @@ private fun SettingsTab(
                             surfaceColor = colors.card.copy(alpha = 1f),
                             viewportClipProvider = settingsViewportProvider,
                             respectBottomOccludingBar = true,
-                        ),
+                        )
+                        .motionPressScale(),
                     )
                     LinenInsetDivider()
                     LinenListRow(
@@ -1593,7 +1602,8 @@ private fun SettingsTab(
                             surfaceColor = colors.card.copy(alpha = 1f),
                             viewportClipProvider = settingsViewportProvider,
                             respectBottomOccludingBar = true,
-                        ),
+                        )
+                        .motionPressScale(),
                     )
                     LinenInsetDivider()
                     LinenListRow(
@@ -1608,7 +1618,8 @@ private fun SettingsTab(
                             surfaceColor = colors.card.copy(alpha = 1f),
                             viewportClipProvider = settingsViewportProvider,
                             respectBottomOccludingBar = true,
-                        ),
+                        )
+                        .motionPressScale(),
                     )
                 }
 
@@ -1629,7 +1640,8 @@ private fun SettingsTab(
                             surfaceColor = colors.card.copy(alpha = 1f),
                             viewportClipProvider = settingsViewportProvider,
                             respectBottomOccludingBar = true,
-                        ),
+                        )
+                        .motionPressScale(),
                     )
                     LinenInsetDivider()
                     val todayLayoutOptions = remember { TodayLayoutStyle.entries }
@@ -1695,7 +1707,8 @@ private fun SettingsTab(
                             surfaceColor = colors.card.copy(alpha = 1f),
                             viewportClipProvider = settingsViewportProvider,
                             respectBottomOccludingBar = true,
-                        ),
+                        )
+                        .motionPressScale(),
                     )
                 }
 
@@ -1721,7 +1734,8 @@ private fun SettingsTab(
                             surfaceColor = colors.card.copy(alpha = 1f),
                             viewportClipProvider = settingsViewportProvider,
                             respectBottomOccludingBar = true,
-                        ),
+                        )
+                        .motionPressScale(),
                     )
                     LinenInsetDivider()
                     LinenSwitchRow(

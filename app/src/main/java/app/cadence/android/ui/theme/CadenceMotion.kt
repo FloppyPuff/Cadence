@@ -61,7 +61,7 @@ object CadenceMotion {
     fun speedSpec(preset: MotionSpeedPreset): SpeedSpec = when (preset) {
         MotionSpeedPreset.SNAPPY -> SpeedSpec(preset, timeScale = 0.76f, dampingDelta = 0.02f, effectsScale = 0.80f, enabled = true)
         MotionSpeedPreset.SMOOTH -> SpeedSpec(preset, timeScale = 1.00f, dampingDelta = 0.00f, effectsScale = 1.00f, enabled = true)
-        MotionSpeedPreset.ELEGANT -> SpeedSpec(preset, timeScale = 1.26f, dampingDelta = -0.02f, effectsScale = 1.22f, enabled = true)
+        MotionSpeedPreset.ELEGANT -> SpeedSpec(preset, timeScale = 1.24f, dampingDelta = -0.01f, effectsScale = 1.22f, enabled = true)
         MotionSpeedPreset.OFF -> SpeedSpec(preset, timeScale = 1.00f, dampingDelta = 1.00f, effectsScale = 0f, enabled = false)
     }
 
@@ -96,11 +96,11 @@ object CadenceMotion {
         /** BottomSheet 入场、相邻翻页、周次滚轮、跨周入场：0.38 × 1.28。 */
         Surface(0.4864f, 0.90f),
 
-        /** 全屏容器展开：SMOOTH 基准 0.38s / damping .92。 */
-        ContainerEnter(0.38f, 0.92f),
+        /** 全屏容器展开：SMOOTH 基准 0.44s / damping .95，爆发起步后长尾滑行。 */
+        ContainerEnter(0.44f, 0.95f),
 
-        /** 全屏容器缩回 / Sheet 退场：SMOOTH 基准 0.33s / damping .96。 */
-        ContainerExit(0.33f, 0.96f),
+        /** 全屏容器缩回 / Sheet 退场：SMOOTH 基准 0.38s / damping .97。 */
+        ContainerExit(0.38f, 0.97f),
     }
 
     fun spatialSpring(

@@ -126,6 +126,7 @@ import app.cadence.android.ui.motion.LocalMotionTabIndex
 import app.cadence.android.ui.motion.MotionSpeedPreset
 import app.cadence.android.ui.motion.SharedMotionKeys
 import app.cadence.android.ui.motion.motionAnchor
+import app.cadence.android.ui.motion.motionPressScale
 import app.cadence.android.ui.motion.rememberEffectiveMotionSpeed
 import app.cadence.android.ui.theme.CadenceMotion
 import app.cadence.android.ui.theme.DisplayFontFamily
@@ -718,11 +719,13 @@ private fun WeekScheduleTopBar(
         )
         Spacer(Modifier.width(8.dp))
         Box(
-            modifier = Modifier.motionAnchor(
-                key = SharedMotionKeys.createAction("week_topbar_add"),
-                cornerRadiusDp = 19f,
-                surfaceColor = colors.well,
-            ),
+            modifier = Modifier
+                .motionAnchor(
+                    key = SharedMotionKeys.createAction("week_topbar_add"),
+                    cornerRadiusDp = 19f,
+                    surfaceColor = colors.well,
+                )
+                .motionPressScale(),
         ) {
             LinenTopBarIconButton(
                 icon = CadenceLineIcons.Plus,
@@ -1201,7 +1204,8 @@ private fun WeekGridPage(
                                             isDashedCard = !primary.isCurrentWeek,
                                             viewportClipProvider = gridViewportProvider,
                                             respectBottomOccludingBar = true,
-                                        ),
+                                        )
+                                        .motionPressScale(),
                                 )
                             }
                         }

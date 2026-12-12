@@ -2,15 +2,16 @@
 
 ## 交接快照（2026-12-12 · 分支 `feat/ui-polish`）
 
-- 分支：`feat/ui-polish`（动效重构基线 `48a25e9`）；本轮 STATUS 精简提交后工作区干净，未 push。
-- 验证：`compileDebugKotlin` / `assembleDebug`（D8）通过；`testDebugUnitTest` **169 tests / 0 failures**；`assembleRelease`（R8）通过，APK `2026-12-12 23:14`。
+- 分支：`feat/ui-polish`（基线 `48a25e9`、STATUS 精简 `daa8133`）；最新系统级精修已随本次提交进入分支，未 push。
+- 验证：`compileDebugKotlin` / `assembleDebug`（D8）通过；`testDebugUnitTest` **169 tests / 0 failures**；`assembleRelease`（R8）通过，APK `2026-12-12 23:43`。
 - **尚未真机验收**：`adb devices` 无设备，APK 未安装到 PMW110。
-- 局域网：`http://10.33.3.248:8080/hlutnrn3qi/`；APK SHA-256 `D9C1FD7233EDC7B9B302F67260802CE3E66F3676368BAC88DF5C12A481DE7DF5`。
+- 局域网：`http://10.33.3.248:8080/hlutnrn3qi/`；APK SHA-256 `A599FAED4603C74C226F1CD29991067EBAC9EFC7DC582DD866996F6AE5235D0E`。
 
 ## 已落地
 
-- **CadenceMotion**：统一 `response + damping` 物理 Token；`SNAPPY / SMOOTH / ELEGANT` 为 `0.76 / 1.00 / 1.26`，默认 `SMOOTH = ContainerEnter .38s / .92、ContainerExit .33s / .96`；设置页按 `迅捷 → 丝滑 → 优雅 → 关闭` 排列。
-- **共享容器变换**：几何比例映射、源/目标无重叠 Fade-Through、PD 合成 alpha `>= 0.99`、普通返回/预测性返回景深锚点、详情底栏曲线、底栏退让、落地阴影与 Rim Light 均已接入。
+- **CadenceMotion**：统一 `response + damping` 物理 Token；`SNAPPY / SMOOTH / ELEGANT` 为 `0.76 / 1.00 / 1.24`，默认 `SMOOTH = ContainerEnter .44s / .95、ContainerExit .38s / .97`；初速度 `1.95 / 1.65 / 1.15`，关闭阈 `0.002`。
+- **共享容器变换**：几何比例映射、源/目标无重叠 Fade-Through、PD 合成 alpha `>= 0.99`、普通返回/预测性返回景深锚点、详情底栏曲线、液态非对称圆角、深色单层 Rim、浅色四层弥散阴影均已接入。
+- **景深与按压**：模糊上限 `26dp`、缩放 `1.0 → 0.93`、浅色遮罩 `.13`；收起曲线端 `.028 → .94, ^.85`；低色差源收起 Fade-Through `目标 .90→.34 / 源 .42→.14`，高反差源保持 `.90→.44 / .32→.12`；底栏浅色轻跟随 / 深色强退让；`motionPressScale(0.965f, response .14s, damping .88)` 全部挂在 `motionAnchor` 内层。
 - **零命中重构**：移除保活外层 `fillMaxSize()`，使用 loose 约束 + `Constraints.fixed(maxW,maxH)` 测量内层；`layout(0,0)` 不再产生 `(+W/2,+H/2)` 首帧瞬移。
 - **已迁移场景**：今日 `+` / 空态胶囊、课程卡 ↔ 详情、设置行 ↔ 二级页、共享 BottomSheet、跨周折跃、`0↔2` 切页、作息页 Opaque Push、底栏/分段/开关/按压。
 - **UI**：主 CTA 48dp、次级 44dp、今日/周视图排版、深色对比度、小组件与吸顶渐隐等既有收口保留。

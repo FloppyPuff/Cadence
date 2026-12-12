@@ -51,6 +51,7 @@ import app.cadence.android.ui.components.LinenFullDivider
 import app.cadence.android.ui.components.linenPressScale
 import app.cadence.android.ui.haptics.LocalLinenHaptics
 import app.cadence.android.ui.motion.motionAnchor
+import app.cadence.android.ui.motion.motionPressScale
 import app.cadence.android.ui.theme.LinenCobaltStroke
 import app.cadence.android.ui.theme.LinenCobaltTypography
 import app.cadence.android.ui.theme.LinenMotion
@@ -278,6 +279,7 @@ private fun TodayChronosPastCollapsed(
                                 viewportClipProvider = viewportClipProvider,
                                 respectBottomOccludingBar = true,
                             )
+                            .motionPressScale()
                             .linenPressScale(rowInteraction, pressedScale = 0.99f)
                             .clickable(
                                 interactionSource = rowInteraction,
@@ -350,6 +352,7 @@ private fun TodayChronosHero(
                 viewportClipProvider = viewportClipProvider,
                 respectBottomOccludingBar = true,
             )
+            .motionPressScale()
             .linenPressScale(interaction, pressedScale = 0.985f)
             .clip(TodayHeroShape)
             .clickable(
@@ -570,6 +573,7 @@ private fun TodayChronosRailCard(
                 viewportClipProvider = viewportClipProvider,
                 respectBottomOccludingBar = true,
             )
+            .motionPressScale()
             .linenPressScale(interaction, pressedScale = 0.985f)
             .clip(TodayCourseShape)
             .clickable(
@@ -764,6 +768,7 @@ private fun TodayChronosAllDone(
                                 viewportClipProvider = viewportClipProvider,
                                 respectBottomOccludingBar = true,
                             )
+                            .motionPressScale()
                             .linenPressScale(rowInteraction, pressedScale = 0.99f)
                             .clickable(
                                 interactionSource = rowInteraction,

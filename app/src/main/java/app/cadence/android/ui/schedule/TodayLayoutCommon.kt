@@ -42,6 +42,7 @@ import app.cadence.android.ui.components.LinenTopBarIconButton
 import app.cadence.android.ui.components.linenPressScale
 import app.cadence.android.ui.haptics.LocalLinenHaptics
 import app.cadence.android.ui.motion.motionAnchor
+import app.cadence.android.ui.motion.motionPressScale
 import app.cadence.android.ui.theme.DisplayFontFamily
 import app.cadence.android.ui.theme.LinenCobaltRadius
 import app.cadence.android.ui.theme.LinenCobaltStroke
@@ -185,13 +186,15 @@ private fun TodayHeaderAddButton(
 ) {
     val colors = LocalLinenColors.current
     Box(
-        modifier = Modifier.motionAnchor(
-            key = anchorKey,
-            cornerRadiusDp = 19f,
-            surfaceColor = colors.well,
-            viewportClipProvider = viewportClipProvider,
-            respectBottomOccludingBar = true,
-        ),
+        modifier = Modifier
+            .motionAnchor(
+                key = anchorKey,
+                cornerRadiusDp = 19f,
+                surfaceColor = colors.well,
+                viewportClipProvider = viewportClipProvider,
+                respectBottomOccludingBar = true,
+            )
+            .motionPressScale(),
     ) {
         LinenTopBarIconButton(
             icon = CadenceLineIcons.Plus,
@@ -489,14 +492,16 @@ private fun TodayMessageCard(
         if (onAdd != null) {
             Spacer(Modifier.height(16.dp))
             val buttonAnchor = if (addAnchorKey != null) {
-                Modifier.motionAnchor(
-                    key = addAnchorKey,
-                    cornerRadiusDp = 21f,
-                    surfaceColor = colors.cobaltFill,
-                    accentColor = colors.cobaltFill,
-                    viewportClipProvider = viewportClipProvider,
-                    respectBottomOccludingBar = true,
-                )
+                Modifier
+                    .motionAnchor(
+                        key = addAnchorKey,
+                        cornerRadiusDp = 21f,
+                        surfaceColor = colors.cobaltFill,
+                        accentColor = colors.cobaltFill,
+                        viewportClipProvider = viewportClipProvider,
+                        respectBottomOccludingBar = true,
+                    )
+                    .motionPressScale()
             } else {
                 Modifier
             }
