@@ -1,6 +1,7 @@
 package app.cadence.android.ui.schedule
 
 import app.cadence.android.ui.motion.MotionSpeedPreset
+import app.cadence.android.ui.theme.CadenceMotion
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -14,18 +15,17 @@ class WeekJumpMotionTest {
         val smooth = WeekJumpMotionSpec.forPreset(MotionSpeedPreset.SMOOTH)!!
         val snappy = WeekJumpMotionSpec.forPreset(MotionSpeedPreset.SNAPPY)!!
 
-        assertEquals(110, elegant.exitMs)
-        assertEquals(270, elegant.enterMs)
-        assertEquals(110, elegant.alphaInMs)
-        assertEquals(380, elegant.exitMs + elegant.enterMs)
+        assertEquals(116, elegant.exitMs)
+        assertEquals(329, elegant.enterMs)
+        assertEquals(134, elegant.alphaInMs)
 
-        assertEquals(135, smooth.exitMs)
-        assertEquals(335, smooth.enterMs)
-        assertEquals(138, smooth.alphaInMs)
+        assertEquals(95, smooth.exitMs)
+        assertEquals(270, smooth.enterMs)
+        assertEquals(110, smooth.alphaInMs)
 
-        assertEquals(85, snappy.exitMs)
-        assertEquals(205, snappy.enterMs)
-        assertEquals(83, snappy.alphaInMs)
+        assertEquals(76, snappy.exitMs)
+        assertEquals(216, snappy.enterMs)
+        assertEquals(88, snappy.alphaInMs)
 
         assertNull(WeekJumpMotionSpec.forPreset(MotionSpeedPreset.OFF))
     }
@@ -36,10 +36,17 @@ class WeekJumpMotionTest {
         val smooth = WeekJumpMotionSpec.forPreset(MotionSpeedPreset.SMOOTH)!!
         val snappy = WeekJumpMotionSpec.forPreset(MotionSpeedPreset.SNAPPY)!!
 
-        assertEquals(0.90f, elegant.adjacentSpring.dampingRatio, 0.001f)
-        assertEquals(280f, elegant.adjacentSpring.stiffness, 0.01f)
-        assertEquals(360f, smooth.adjacentSpring.stiffness, 0.01f)
-        assertEquals(520f, snappy.adjacentSpring.stiffness, 0.01f)
+        listOf(
+            MotionSpeedPreset.ELEGANT,
+            MotionSpeedPreset.SMOOTH,
+            MotionSpeedPreset.SNAPPY,
+        ).forEach { preset ->
+            val spec = WeekJumpMotionSpec.forPreset(preset)!!
+            val surface = CadenceMotion.spatialSpring(CadenceMotion.Spatial.Surface, preset)
+            assertEquals(surface.dampingRatio, spec.adjacentSpring.dampingRatio, 0.0001f)
+            assertEquals(surface.stiffness, spec.adjacentSpring.stiffness, 0.01f)
+            assertEquals(surface.stiffness, spec.enterSpring.stiffness, 0.01f)
+        }
 
         listOf(elegant, smooth, snappy).forEach { spec ->
             assertEquals(28f, spec.exitOffsetDp, 0.01f)
@@ -62,10 +69,18 @@ class WeekJumpMotionTest {
         ).forEach { preset ->
             val spec = WeekJumpMotionSpec.forPreset(preset)!!
             assertEquals(0f, spec.alphaExitEasing.transform(0f), 0.0001f)
-            assertEquals(0.125f, spec.alphaExitEasing.transform(0.5f), 0.0001f)
+            assertEquals(
+                CadenceMotion.EffectsExitEasing.transform(0.5f),
+                spec.alphaExitEasing.transform(0.5f),
+                0.0001f,
+            )
             assertEquals(1f, spec.alphaExitEasing.transform(1f), 0.0001f)
             assertEquals(0f, spec.alphaEnterEasing.transform(0f), 0.0001f)
-            assertEquals(0.875f, spec.alphaEnterEasing.transform(0.5f), 0.0001f)
+            assertEquals(
+                CadenceMotion.EffectsEnterEasing.transform(0.5f),
+                spec.alphaEnterEasing.transform(0.5f),
+                0.0001f,
+            )
             assertEquals(1f, spec.alphaEnterEasing.transform(1f), 0.0001f)
         }
     }

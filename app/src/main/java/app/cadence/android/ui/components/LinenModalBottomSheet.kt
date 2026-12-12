@@ -2,11 +2,7 @@ package app.cadence.android.ui.components
 
 import androidx.activity.compose.PredictiveBackHandler
 import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.CubicBezierEasing
-import androidx.compose.animation.core.Easing
 import androidx.compose.animation.core.animate
-import androidx.compose.animation.core.spring
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -47,8 +43,8 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
 import app.cadence.android.ui.motion.ContainerMotionTokens
-import app.cadence.android.ui.motion.MotionSpeedPreset
 import app.cadence.android.ui.motion.rememberEffectiveMotionSpeed
+import app.cadence.android.ui.theme.CadenceMotion
 import app.cadence.android.ui.theme.LinenCobaltSpacing
 import app.cadence.android.ui.theme.LinenCobaltStroke
 import app.cadence.android.ui.theme.LocalLinenColors
@@ -56,11 +52,8 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
-import kotlin.math.roundToInt
 
 private val LinenSheetShape = RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp)
-private val LinenSheetEnterEasing: Easing = CubicBezierEasing(0.16f, 1f, 0.30f, 1f)
-private val LinenSheetExitEasing: Easing = CubicBezierEasing(0.32f, 0f, 0.67f, 0f)
 
 /**
  * 共享 BottomSheet 的底层景深状态：
@@ -123,20 +116,18 @@ fun LinenModalBottomSheet(
 
     val dragOffset = remember { mutableFloatStateOf(0f) }
     val predictiveFraction = remember { mutableFloatStateOf(0f) }
+    val pendingExitVelocity = remember { mutableFloatStateOf(0f) }
     val dragResetJob = remember { arrayOfNulls<Job>(1) }
     val predictiveResetJob = remember { arrayOfNulls<Job>(1) }
     var sheetHeightPx by remember { mutableIntStateOf(0) }
     val density = LocalDensity.current
     val predictiveDriftPx = with(density) { 24.dp.toPx() }
 
-    val scale = when (speed) {
-        MotionSpeedPreset.ELEGANT -> 1f
-        MotionSpeedPreset.SMOOTH -> 1.25f
-        MotionSpeedPreset.SNAPPY -> 0.75f
-        MotionSpeedPreset.OFF -> 0f
-    }
-    val enterMs = (320f * scale).roundToInt()
-    val exitMs = (240f * scale).roundToInt()
+    val surfaceSpring = CadenceMotion.spatialSpring(CadenceMotion.Spatial.Surface, speed)
+    val exitSpring = CadenceMotion.spatialSpring(CadenceMotion.Spatial.ContainerExit, speed)
+    val exitPixelSpring = CadenceMotion.pixelSpring(CadenceMotion.Spatial.ContainerExit, speed)
+    val interactiveSpring = CadenceMotion.spatialSpring(CadenceMotion.Spatial.Interactive, speed)
+    val interactivePixelSpring = CadenceMotion.pixelSpring(CadenceMotion.Spatial.Interactive, speed)
 
     LaunchedEffect(motionOff) {
         depthState.scaleEnabled = !motionOff
@@ -149,11 +140,12 @@ fun LinenModalBottomSheet(
             mounted = true
             dragOffset.floatValue = 0f
             predictiveFraction.floatValue = 0f
+            pendingExitVelocity.floatValue = 0f
             depthState.dragFraction = 0f
             if (motionOff) {
                 progress.snapTo(1f)
             } else {
-                progress.animateTo(1f, tween(enterMs, easing = LinenSheetEnterEasing))
+                progress.animateTo(1f, surfaceSpring)
             }
         } else if (mounted) {
             if (motionOff) {
@@ -165,18 +157,23 @@ fun LinenModalBottomSheet(
                         animate(
                             initialValue = dragOffset.floatValue,
                             targetValue = 0f,
-                            animationSpec = tween(exitMs, easing = LinenSheetExitEasing),
+                            animationSpec = exitPixelSpring,
                         ) { value, _ ->
                             dragOffset.floatValue = value
                         }
                     }
-                    progress.animateTo(0f, tween(exitMs, easing = LinenSheetExitEasing))
+                    progress.animateTo(
+                        targetValue = 0f,
+                        animationSpec = exitSpring,
+                        initialVelocity = pendingExitVelocity.floatValue,
+                    )
                 }
             }
             mounted = false
             retainedContent[0] = null
             depthState.dragFraction = 0f
             predictiveFraction.floatValue = 0f
+            pendingExitVelocity.floatValue = 0f
             onDismissFinished()
         }
     }
@@ -199,7 +196,7 @@ fun LinenModalBottomSheet(
                 animate(
                     initialValue = start,
                     targetValue = 0f,
-                    animationSpec = spring(dampingRatio = 0.84f, stiffness = 380f),
+                    animationSpec = interactiveSpring,
                 ) { value, _ ->
                     predictiveFraction.floatValue = value
                     depthState.dragFraction = value * 0.25f
@@ -278,6 +275,9 @@ fun LinenModalBottomSheet(
                         onDragStopped = { velocity ->
                             val threshold = sheetHeightPx * 0.28f
                             if (dragOffset.floatValue > threshold || velocity > 900f) {
+                                pendingExitVelocity.floatValue = (
+                                    -velocity / sheetHeightPx.toFloat().coerceAtLeast(1f)
+                                    ).coerceIn(-12f, 0f)
                                 onDismissRequest()
                             } else {
                                 dragResetJob[0]?.cancel()
@@ -285,7 +285,7 @@ fun LinenModalBottomSheet(
                                     animate(
                                         initialValue = dragOffset.floatValue,
                                         targetValue = 0f,
-                                        animationSpec = spring(dampingRatio = 0.86f, stiffness = 380f),
+                                        animationSpec = interactivePixelSpring,
                                     ) { value, _ ->
                                         dragOffset.floatValue = value
                                         depthState.dragFraction = (

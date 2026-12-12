@@ -334,10 +334,11 @@ fun CourseDetailScreen(
                                         progress = containerFlight.progress(),
                                         predictiveProgress = containerFlight.predictiveProgress(),
                                         isPredictiveCommitClosing = containerFlight.isPredictiveCommitClosing(),
+                                        isClosing = containerFlight.isClosing(),
                                     )
                                 }
                                 alpha = footerProgress
-                                translationY = (1f - footerProgress) * 12.dp.toPx()
+                                translationY = (1f - footerProgress) * 10.dp.toPx()
                             },
                     ) {
                         LinenPrimaryButton(

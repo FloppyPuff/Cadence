@@ -3,16 +3,8 @@ package app.cadence.android.ui.editor
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.PredictiveBackHandler
 import app.cadence.android.ui.motion.LocalContainerHandlesBack
-import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.scaleIn
-import androidx.compose.animation.scaleOut
-import androidx.compose.animation.slideInHorizontally
-import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -94,18 +86,17 @@ import app.cadence.android.ui.components.LinenWheelTimePickerDialog
 import app.cadence.android.ui.components.linenEdgeArrivalHaptics
 import app.cadence.android.ui.components.linenPressScale
 import app.cadence.android.ui.haptics.LocalLinenHaptics
-import app.cadence.android.ui.motion.MotionSpeedPreset
 import app.cadence.android.ui.motion.rememberEffectiveMotionSpeed
+import app.cadence.android.ui.theme.CadenceMotion
 import app.cadence.android.ui.theme.DisplayFontFamily
 import app.cadence.android.ui.theme.LinenCobaltRadius
 import app.cadence.android.ui.theme.LinenCobaltSpacing
 import app.cadence.android.ui.theme.LinenCobaltStroke
 import app.cadence.android.ui.theme.LinenCobaltTypography
-import app.cadence.android.ui.theme.LinenMotion
 import app.cadence.android.ui.theme.LocalLinenColors
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
-import kotlin.math.roundToInt
 
 private data class TemplateEditorSeed(
     val templateId: Long = 0L,
@@ -128,28 +119,32 @@ fun TimeTemplateScreen(
     var renderedSeed by remember { mutableStateOf<TemplateEditorSeed?>(null) }
     var pendingDelete by remember { mutableStateOf<TimeTableTemplateEntity?>(null) }
     val backProgress = remember { Animatable(0f) }
+    val pushProgress = remember { Animatable(0f) }
+    // 页面底色不透明度与前景内容透明度分离：底色首帧即不透明，避免透出底层列表文字
+    val pageAlpha = remember { Animatable(0f) }
+    val editorAlpha = remember { Animatable(0f) }
     val backScope = rememberCoroutineScope()
     val speed = rememberEffectiveMotionSpeed()
-    val motionScale = when (speed) {
-        MotionSpeedPreset.ELEGANT -> 1f
-        MotionSpeedPreset.SMOOTH -> 1.25f
-        MotionSpeedPreset.SNAPPY -> 0.75f
-        MotionSpeedPreset.OFF -> 0f
-    }
-    val enterMs = (300f * motionScale).roundToInt()
-    val exitMs = (240f * motionScale).roundToInt()
     val density = LocalDensity.current
     val enterOffsetPx = with(density) { 28.dp.roundToPx() }
-    val backShiftPx = with(density) { 36.dp.toPx() }
+    val listShiftPx = with(density) { 12.dp.toPx() }
+    val motionEnabled = CadenceMotion.isMotionEnabled(speed)
+    val interactiveSpring = CadenceMotion.spatialSpring(CadenceMotion.Spatial.Interactive, speed)
+    val surfaceSpring = CadenceMotion.spatialSpring(CadenceMotion.Spatial.Surface, speed)
+    val exitSpring = CadenceMotion.spatialSpring(CadenceMotion.Spatial.ContainerExit, speed)
+    val pushEnterSpec = if (motionEnabled) surfaceSpring else tween<Float>(0)
+    val pushExitSpec = if (motionEnabled) exitSpring else tween<Float>(0)
+    val editorFadeInMs = CadenceMotion.effectsEnterMs(speed, baseMs = 110)
+    val editorPageFadeOutMs = CadenceMotion.effectsExitMs(speed, baseMs = 220)
     val editorShape = remember { RoundedCornerShape(20.dp) }
     val overlayInteraction = remember { MutableInteractionSource() }
     val handledByContainer = LocalContainerHandlesBack.current
     val currentSeed = editorSeed
     if (currentSeed != null) {
-        renderedSeed = currentSeed
         PredictiveBackHandler { backEvents ->
             try {
                 backEvents.collect { event ->
+                    // 侧滑实时驱动编辑页右移、底层列表同步回正；不额外淡出编辑页，避免透出叠字
                     backProgress.snapTo(event.progress.coerceIn(0f, 1f))
                 }
                 editorSeed = null
@@ -157,7 +152,7 @@ fun TimeTemplateScreen(
                 backScope.launch {
                     backProgress.animateTo(
                         targetValue = 0f,
-                        animationSpec = spring(dampingRatio = 0.82f, stiffness = 380f),
+                        animationSpec = interactiveSpring,
                     )
                 }
             }
@@ -166,7 +161,46 @@ fun TimeTemplateScreen(
         BackHandler(onBack = onBack)
     }
     LaunchedEffect(currentSeed) {
-        if (currentSeed != null) backProgress.snapTo(0f)
+        if (currentSeed != null) {
+            renderedSeed = currentSeed
+            backProgress.snapTo(0f)
+            pageAlpha.snapTo(1f)
+            if (pushProgress.value < 0.99f) editorAlpha.snapTo(0.25f)
+            // Opaque Shared-Axis Push：页面底色首帧即不透明，前景内容 110ms 拉满；
+            // 编辑页与列表同步微推，全程无黑窗、无底层文字透出。
+            coroutineScope {
+                launch { pushProgress.animateTo(1f, pushEnterSpec) }
+                launch {
+                    editorAlpha.animateTo(
+                        targetValue = 1f,
+                        animationSpec = tween(
+                            durationMillis = editorFadeInMs,
+                            easing = CadenceMotion.EffectsEnterEasing,
+                        ),
+                    )
+                }
+            }
+        } else if (renderedSeed != null) {
+            coroutineScope {
+                launch { pushProgress.animateTo(0f, pushExitSpec) }
+                launch {
+                    pageAlpha.animateTo(
+                        targetValue = 0f,
+                        animationSpec = tween(
+                            durationMillis = editorPageFadeOutMs,
+                            easing = CadenceMotion.EffectsExitEasing,
+                        ),
+                    )
+                    // 页面底色淡至 0 即卸载编辑页，避免不可见容器继续拦截列表点击
+                    if (editorSeed == null) renderedSeed = null
+                }
+            }
+            if (editorSeed == null) {
+                editorAlpha.snapTo(0f)
+                pageAlpha.snapTo(0f)
+                pushProgress.snapTo(0f)
+            }
+        }
     }
 
     val colors = LocalLinenColors.current
@@ -182,6 +216,15 @@ fun TimeTemplateScreen(
             .fillMaxSize()
             .background(colors.paper),
     ) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .graphicsLayer {
+                    val visual = pushProgress.value * (1f - backProgress.value)
+                    alpha = 1f - 0.18f * visual
+                    translationX = -listShiftPx * visual
+                },
+        ) {
         Column(modifier = Modifier.fillMaxSize()) {
             // 顶部纯色栏
             Row(
@@ -356,6 +399,7 @@ fun TimeTemplateScreen(
 
         // 系统手势条底部纯净遮罩：确保多套作息卡片或滚近底边时不会在手势条下方露出极淡圆弧描边
         TimeTemplateBottomSafeScrim(modifier = Modifier.align(Alignment.BottomCenter))
+        }
 
         val toDelete = pendingDelete
         LinenModalDialog(
@@ -391,40 +435,34 @@ fun TimeTemplateScreen(
             }
         }
 
-        AnimatedVisibility(
-            visible = currentSeed != null,
-            enter = fadeIn(tween(enterMs, easing = LinenMotion.EmphasizedEasing)) +
-                slideInHorizontally(tween(enterMs, easing = LinenMotion.EmphasizedEasing)) {
-                    enterOffsetPx
-                } +
-                scaleIn(tween(enterMs, easing = LinenMotion.EmphasizedEasing), initialScale = 0.985f),
-            exit = fadeOut(tween(exitMs, easing = LinenMotion.EmphasizedEasing)) +
-                slideOutHorizontally(tween(exitMs, easing = LinenMotion.EmphasizedEasing)) {
-                    enterOffsetPx
-                } +
-                scaleOut(tween(exitMs, easing = LinenMotion.EmphasizedEasing), targetScale = 0.985f),
-            modifier = Modifier.fillMaxSize(),
-        ) {
-            val seed = renderedSeed
-            if (seed != null) {
+        val seed = renderedSeed
+        if (seed != null) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .graphicsLayer {
+                        val visual = pushProgress.value * (1f - backProgress.value)
+                        translationX = (1f - visual) * enterOffsetPx
+                        alpha = pageAlpha.value
+                        val p = backProgress.value
+                        val s = 1f - 0.04f * p
+                        scaleX = s
+                        scaleY = s
+                        shape = editorShape
+                        clip = p > 0.001f
+                    }
+                    // 编辑页显式铺不透明页面底色：首帧即遮住列表文字，杜绝深色模式黑/透底空窗
+                    .background(colors.paper)
+                    .clickable(
+                        interactionSource = overlayInteraction,
+                        indication = null,
+                        onClick = {},
+                    ),
+            ) {
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
-                        .graphicsLayer {
-                            val p = backProgress.value
-                            translationX = backShiftPx * p
-                            val s = 1f - 0.04f * p
-                            scaleX = s
-                            scaleY = s
-                            shape = editorShape
-                            clip = p > 0.001f
-                        }
-                        .background(colors.paper)
-                        .clickable(
-                            interactionSource = overlayInteraction,
-                            indication = null,
-                            onClick = {},
-                        ),
+                        .graphicsLayer { alpha = editorAlpha.value },
                 ) {
                     TimeTemplateEditorView(
                         seed = seed,

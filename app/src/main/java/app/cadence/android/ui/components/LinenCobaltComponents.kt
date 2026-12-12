@@ -129,6 +129,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.util.lerp
 import app.cadence.android.ui.haptics.LocalLinenHaptics
+import app.cadence.android.ui.theme.CadenceMotion
 import app.cadence.android.ui.theme.LinenCobaltRadius
 import app.cadence.android.ui.theme.LinenCobaltSpacing
 import app.cadence.android.ui.theme.LinenCobaltStroke
@@ -612,12 +613,15 @@ fun Modifier.linenPressScale(
     pressedScale: Float = 0.985f,
     enabled: Boolean = true,
 ): Modifier {
-    val reducedMotion = rememberReducedMotion()
-    if (reducedMotion || !enabled) return this
+    val effectiveSpeed = rememberEffectiveMotionSpeed()
+    if (!enabled || !CadenceMotion.isMotionEnabled(effectiveSpeed)) return this
+    val pressSpring = remember(effectiveSpeed) {
+        CadenceMotion.spatialSpring(CadenceMotion.Spatial.Micro, effectiveSpeed)
+    }
     val isPressed by interactionSource.collectIsPressedAsState()
     val scaleState = animateFloatAsState(
         targetValue = if (isPressed) pressedScale else 1f,
-        animationSpec = LinenMotion.PressSpring,
+        animationSpec = pressSpring,
         label = "linenPressScale",
     )
     return this.graphicsLayer {
@@ -1287,27 +1291,35 @@ private fun LinenCompactSwitch(
     modifier: Modifier = Modifier,
 ) {
     val colors = LocalLinenColors.current
-    val reducedMotion = rememberReducedMotion()
-    val animMs = if (reducedMotion) LinenMotion.REDUCED_MOTION_FADE_MS else 190
+    val effectiveSpeed = rememberEffectiveMotionSpeed()
+    val motionEnabled = CadenceMotion.isMotionEnabled(effectiveSpeed)
+    val animMs = if (motionEnabled) {
+        CadenceMotion.effectsEnterMs(effectiveSpeed, baseMs = 190)
+    } else {
+        LinenMotion.REDUCED_MOTION_FADE_MS
+    }
+    val thumbSpring = remember(effectiveSpeed) {
+        CadenceMotion.spatialSpring(CadenceMotion.Spatial.Micro, effectiveSpeed)
+    }
 
     val thumbOffsetState = animateFloatAsState(
         targetValue = if (checked) 18f else 0f,
-        animationSpec = if (reducedMotion) tween(0) else LinenMotion.SwitchThumbSpring,
+        animationSpec = if (motionEnabled) thumbSpring else tween(0),
         label = "switchThumbX",
     )
     val thumbStretchState = animateFloatAsState(
-        targetValue = if (isPressed && !reducedMotion) 2.5f else 0f,
-        animationSpec = LinenMotion.PressSpring,
+        targetValue = if (isPressed && motionEnabled) 2.5f else 0f,
+        animationSpec = if (motionEnabled) thumbSpring else tween(0),
         label = "switchThumbStretch",
     )
     val checkedProgressState = animateFloatAsState(
         targetValue = if (checked) 1f else 0f,
-        animationSpec = tween(durationMillis = animMs, easing = LinenMotion.EmphasizedEasing),
+        animationSpec = tween(durationMillis = animMs, easing = CadenceMotion.EffectsEnterEasing),
         label = "switchCheckedProgress",
     )
     val thumbColorState = animateColorAsState(
         targetValue = if (checked) colors.onCobalt else colors.switchOffThumb,
-        animationSpec = tween(durationMillis = animMs, easing = LinenMotion.EmphasizedEasing),
+        animationSpec = tween(durationMillis = animMs, easing = CadenceMotion.EffectsEnterEasing),
         label = "switchThumbColor",
     )
     val drawUncheckedRim = !colors.isDark && !checked
@@ -1387,15 +1399,19 @@ fun LinenSegmentedPillRow(
     if (options.isEmpty()) return
     val colors = LocalLinenColors.current
     val haptics = LocalLinenHaptics.current
-    val motionProfile = ContainerMotionTokens.profileFor(rememberEffectiveMotionSpeed())
+    val effectiveSpeed = rememberEffectiveMotionSpeed()
+    val motionProfile = ContainerMotionTokens.profileFor(effectiveSpeed)
     val reducedMotion = !motionProfile.isContainerTransformEnabled
     val hasValidSelection = selectedIndex in options.indices
     val maxIndex = (options.size - 1).coerceAtLeast(0)
+    val compactSpring = remember(effectiveSpeed) {
+        CadenceMotion.spatialSpring(CadenceMotion.Spatial.Compact, effectiveSpeed)
+    }
+    val snapSpec = tween<Float>(0)
 
     var lastValidIndex by remember(options.size) {
         mutableIntStateOf(selectedIndex.coerceIn(0, maxIndex))
     }
-    var movingRight by remember(options.size) { mutableStateOf(true) }
     var snapPosition by remember(options.size) { mutableStateOf(false) }
     var wasUnselected by remember(options.size) { mutableStateOf(!hasValidSelection) }
 
@@ -1405,7 +1421,6 @@ fun LinenSegmentedPillRow(
             lastValidIndex = selectedIndex
         } else if (selectedIndex != lastValidIndex) {
             snapPosition = false
-            movingRight = selectedIndex > lastValidIndex
             lastValidIndex = selectedIndex
         } else {
             snapPosition = false
@@ -1417,31 +1432,28 @@ fun LinenSegmentedPillRow(
     }
 
     val targetPos = lastValidIndex.toFloat()
-    val leadSpec = tween<Float>(
-        durationMillis = if (reducedMotion || snapPosition) 0 else motionProfile.segmentedLeadMs,
-        easing = LinenMotion.EmphasizedEasing,
-    )
-    val trailSpec = tween<Float>(
-        durationMillis = if (reducedMotion || snapPosition) 0 else motionProfile.segmentedTrailMs,
-        easing = LinenMotion.EmphasizedEasing,
-    )
+    val progressSpec = if (reducedMotion || snapPosition) snapSpec else compactSpring
 
     val leftProgressState = animateFloatAsState(
         targetValue = targetPos,
-        animationSpec = if (movingRight) trailSpec else leadSpec,
+        animationSpec = progressSpec,
         label = "segPillLeft",
     )
     val rightProgressState = animateFloatAsState(
         targetValue = targetPos,
-        animationSpec = if (movingRight) leadSpec else trailSpec,
+        animationSpec = progressSpec,
         label = "segPillRight",
     )
     val highlightAlphaState = animateFloatAsState(
         targetValue = if (hasValidSelection) 1f else 0f,
-        animationSpec = tween(
-            durationMillis = if (reducedMotion) LinenMotion.REDUCED_MOTION_FADE_MS else 180,
-            easing = LinenMotion.EmphasizedEasing,
-        ),
+        animationSpec = if (reducedMotion) {
+            tween(LinenMotion.REDUCED_MOTION_FADE_MS)
+        } else {
+            tween(
+                durationMillis = CadenceMotion.effectsEnterMs(effectiveSpeed),
+                easing = CadenceMotion.EffectsEnterEasing,
+            )
+        },
         label = "segPillAlpha",
     )
 
@@ -1502,10 +1514,14 @@ fun LinenSegmentedPillRow(
                 val slotInteraction = remember { MutableInteractionSource() }
                 val fgColor by animateColorAsState(
                     targetValue = if (selected) colors.ink else colors.secondary,
-                    animationSpec = tween(
-                        durationMillis = if (reducedMotion) LinenMotion.REDUCED_MOTION_FADE_MS else 180,
-                        easing = LinenMotion.EmphasizedEasing,
-                    ),
+                    animationSpec = if (reducedMotion) {
+                        tween(LinenMotion.REDUCED_MOTION_FADE_MS)
+                    } else {
+                        tween(
+                            durationMillis = CadenceMotion.effectsEnterMs(effectiveSpeed),
+                            easing = CadenceMotion.EffectsEnterEasing,
+                        )
+                    },
                     label = "segTextColor$index",
                 )
                 val reducedThumbModifier = if (reducedMotion && selected) {
@@ -1890,7 +1906,7 @@ private val TabBarLabelStyle = TextStyle(
  *   胶囊内部绝不会残留深灰线框或半透明灰字；
  * - 单一 `Animatable<Float>` 驱动 progress，速度拉伸、纵向压扁、按压缩放、图标落定微表情全部在
  *   Layout / Draw / graphicsLayer 阶段读取，动画全程零重组；
- * - 四档速度弹簧：优雅 480/.76、舒缓 336/.82、灵敏 672/.80、关闭直接 snap；
+ * - 四档速度弹簧：迅捷 / 丝滑（默认） / 优雅 / 关闭直接 snap；
  * - 拖拽 1:1 跟手 + 边缘 0.25x 橡皮筋 + VelocityTracker 弹簧续飞 + 跨中线轻触感；
  * - 跨两格点击使用 jump 进度快速掠过中间项，仅点亮中间图标、抑制其文字展开。
  */
@@ -1923,39 +1939,18 @@ fun LinenFloatingTabBar(
     val reducedMotion = rememberReducedMotion()
     val motionOff = reducedMotion || effectiveMotionSpeed == MotionSpeedPreset.OFF
 
-    // 四档物理弹簧：优雅 480/.76 · 舒缓 336/.82 · 灵敏 672/.80 · 关闭直接 snap
+    // 统一 CadenceMotion：胶囊落位 Compact、按压/落定微表情 Micro
     val barSpring: SpringSpec<Float> = remember(effectiveMotionSpeed) {
-        when (effectiveMotionSpeed) {
-            MotionSpeedPreset.ELEGANT -> spring(dampingRatio = 0.76f, stiffness = 480f, visibilityThreshold = 0.001f)
-            MotionSpeedPreset.SMOOTH -> spring(dampingRatio = 0.82f, stiffness = 336f, visibilityThreshold = 0.001f)
-            MotionSpeedPreset.SNAPPY -> spring(dampingRatio = 0.80f, stiffness = 672f, visibilityThreshold = 0.001f)
-            MotionSpeedPreset.OFF -> spring(dampingRatio = 1f, stiffness = 1000f, visibilityThreshold = 0.001f)
-        }
+        CadenceMotion.spatialSpring(CadenceMotion.Spatial.Compact, effectiveMotionSpeed)
     }
-    // 副弹簧刚度严格遵循「舒缓 < 优雅 < 灵敏」，与落位弹簧同一递进方向
     val pressSpring: SpringSpec<Float> = remember(effectiveMotionSpeed) {
-        when (effectiveMotionSpeed) {
-            MotionSpeedPreset.SMOOTH -> spring(dampingRatio = 0.72f, stiffness = 620f, visibilityThreshold = 0.001f)
-            MotionSpeedPreset.ELEGANT -> spring(dampingRatio = 0.70f, stiffness = 760f, visibilityThreshold = 0.001f)
-            MotionSpeedPreset.SNAPPY -> spring(dampingRatio = 0.68f, stiffness = 1080f, visibilityThreshold = 0.001f)
-            MotionSpeedPreset.OFF -> spring(dampingRatio = 1f, stiffness = 1000f, visibilityThreshold = 0.001f)
-        }
+        CadenceMotion.spatialSpring(CadenceMotion.Spatial.Micro, effectiveMotionSpeed)
     }
     val delightSpring: SpringSpec<Float> = remember(effectiveMotionSpeed) {
-        when (effectiveMotionSpeed) {
-            MotionSpeedPreset.SMOOTH -> spring(dampingRatio = 0.74f, stiffness = 380f, visibilityThreshold = 0.001f)
-            MotionSpeedPreset.ELEGANT -> spring(dampingRatio = 0.72f, stiffness = 520f, visibilityThreshold = 0.001f)
-            MotionSpeedPreset.SNAPPY -> spring(dampingRatio = 0.70f, stiffness = 760f, visibilityThreshold = 0.001f)
-            MotionSpeedPreset.OFF -> spring(dampingRatio = 1f, stiffness = 1000f, visibilityThreshold = 0.001f)
-        }
+        CadenceMotion.spatialSpring(CadenceMotion.Spatial.Micro, effectiveMotionSpeed)
     }
     val delightPeakSpring: SpringSpec<Float> = remember(effectiveMotionSpeed) {
-        when (effectiveMotionSpeed) {
-            MotionSpeedPreset.SMOOTH -> spring(dampingRatio = 0.58f, stiffness = 460f, visibilityThreshold = 0.001f)
-            MotionSpeedPreset.ELEGANT -> spring(dampingRatio = 0.56f, stiffness = 580f, visibilityThreshold = 0.001f)
-            MotionSpeedPreset.SNAPPY -> spring(dampingRatio = 0.54f, stiffness = 900f, visibilityThreshold = 0.001f)
-            MotionSpeedPreset.OFF -> spring(dampingRatio = 1f, stiffness = 1000f, visibilityThreshold = 0.001f)
-        }
+        CadenceMotion.spatialSpring(CadenceMotion.Spatial.Micro, effectiveMotionSpeed)
     }
 
     // 固定几何常数：总内轨宽恒等于 selected + (count - 1) * unselected

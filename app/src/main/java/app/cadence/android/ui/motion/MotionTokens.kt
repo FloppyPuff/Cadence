@@ -3,7 +3,6 @@ package app.cadence.android.ui.motion
 import android.os.Build
 import android.view.RoundedCorner
 import androidx.compose.animation.core.SpringSpec
-import androidx.compose.animation.core.spring
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.ReadOnlyComposable
@@ -12,6 +11,7 @@ import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
+import app.cadence.android.ui.theme.CadenceMotion
 import app.cadence.android.ui.theme.LocalReducedMotion
 import kotlin.math.abs
 import kotlin.math.pow
@@ -19,16 +19,16 @@ import kotlin.math.roundToInt
 import kotlin.math.sign
 
 /**
- * 全局动效速度档位：
- * - [ELEGANT] 优雅（~480ms）：从容大开大合的旗舰流体手感；
- * - [SMOOTH] 舒缓（默认，~360ms）：兼顾流畅丝滑与效率的 ColorOS 流体质感；
- * - [SNAPPY] 灵敏（~260ms）：紧致利落的快响应物理弹簧；
- * - [OFF] 关闭（120ms 轻淡入淡出）：跳过容器形变与高斯模糊。
+ * 全局动效速度档位（按快 → 慢单调排列）：
+ * - [SNAPPY] 迅捷（0.76x 周期）：紧致利落的快响应物理弹簧；
+ * - [SMOOTH] 丝滑（默认，1.00x 周期）：ColorOS 流体基准手感；
+ * - [ELEGANT] 优雅（1.26x 周期）：更舒缓、低初速的从容收尾；
+ * - [OFF] 关闭：跳过容器形变、位移与高斯模糊，仅保留轻量淡入淡出。
  */
 enum class MotionSpeedPreset(val label: String) {
+    SNAPPY("迅捷"),
+    SMOOTH("丝滑"),
     ELEGANT("优雅"),
-    SMOOTH("舒缓"),
-    SNAPPY("灵敏"),
     OFF("关闭"),
 }
 
@@ -76,14 +76,25 @@ object ContainerMotionTokens {
     /** 关闭档 / 系统移除动画降级轻量淡入淡出时长（ms） */
     const val REDUCED_MOTION_FADE_MS = 120
 
+    /** 收起弹簧尾帧阈值：0.003 让 p<0.005 的无效拖尾尽快结束 */
+    const val CLOSE_VISIBILITY_THRESHOLD = 0.003f
+
     private val ElegantProfile = MotionSpeedProfile(
         preset = MotionSpeedPreset.ELEGANT,
-        boundsSpring = spring(dampingRatio = 0.94f, stiffness = 230f, visibilityThreshold = 0.004f),
-        closeSpring = spring(dampingRatio = 0.96f, stiffness = 235f, visibilityThreshold = 0.005f),
-        openInitialVelocity = 2.2f,
-        predictiveCancelSpring = spring(dampingRatio = 0.87f, stiffness = 195f, visibilityThreshold = 0.001f),
-        predictiveCommitSpring = spring(dampingRatio = 0.85f, stiffness = 190f, visibilityThreshold = 0.001f),
-        tabExpandSpring = spring(dampingRatio = 0.72f, stiffness = 240f),
+        boundsSpring = CadenceMotion.spatialSpring(CadenceMotion.Spatial.ContainerEnter, MotionSpeedPreset.ELEGANT),
+        closeSpring = CadenceMotion.spatialSpring(
+            CadenceMotion.Spatial.ContainerExit,
+            MotionSpeedPreset.ELEGANT,
+            visibilityThreshold = CLOSE_VISIBILITY_THRESHOLD,
+        ),
+        openInitialVelocity = 0.75f,
+        predictiveCancelSpring = CadenceMotion.spatialSpring(CadenceMotion.Spatial.ContainerEnter, MotionSpeedPreset.ELEGANT),
+        predictiveCommitSpring = CadenceMotion.spatialSpring(
+            CadenceMotion.Spatial.ContainerExit,
+            MotionSpeedPreset.ELEGANT,
+            visibilityThreshold = CLOSE_VISIBILITY_THRESHOLD,
+        ),
+        tabExpandSpring = CadenceMotion.spatialSpring(CadenceMotion.Spatial.Compact, MotionSpeedPreset.ELEGANT),
         tabPagerScrollMs = 380,
         silentScrollMs = 360,
         segmentedLeadMs = 340,
@@ -95,12 +106,20 @@ object ContainerMotionTokens {
 
     private val SmoothProfile = MotionSpeedProfile(
         preset = MotionSpeedPreset.SMOOTH,
-        boundsSpring = spring(dampingRatio = 0.95f, stiffness = 340f, visibilityThreshold = 0.003f),
-        closeSpring = spring(dampingRatio = 0.97f, stiffness = 300f, visibilityThreshold = 0.005f),
-        openInitialVelocity = 2.8f,
-        predictiveCancelSpring = spring(dampingRatio = 0.88f, stiffness = 285f, visibilityThreshold = 0.001f),
-        predictiveCommitSpring = spring(dampingRatio = 0.86f, stiffness = 280f, visibilityThreshold = 0.001f),
-        tabExpandSpring = spring(dampingRatio = 0.70f, stiffness = 320f),
+        boundsSpring = CadenceMotion.spatialSpring(CadenceMotion.Spatial.ContainerEnter, MotionSpeedPreset.SMOOTH),
+        closeSpring = CadenceMotion.spatialSpring(
+            CadenceMotion.Spatial.ContainerExit,
+            MotionSpeedPreset.SMOOTH,
+            visibilityThreshold = CLOSE_VISIBILITY_THRESHOLD,
+        ),
+        openInitialVelocity = 1.1f,
+        predictiveCancelSpring = CadenceMotion.spatialSpring(CadenceMotion.Spatial.ContainerEnter, MotionSpeedPreset.SMOOTH),
+        predictiveCommitSpring = CadenceMotion.spatialSpring(
+            CadenceMotion.Spatial.ContainerExit,
+            MotionSpeedPreset.SMOOTH,
+            visibilityThreshold = CLOSE_VISIBILITY_THRESHOLD,
+        ),
+        tabExpandSpring = CadenceMotion.spatialSpring(CadenceMotion.Spatial.Compact, MotionSpeedPreset.SMOOTH),
         tabPagerScrollMs = 320,
         silentScrollMs = 300,
         segmentedLeadMs = 280,
@@ -112,12 +131,20 @@ object ContainerMotionTokens {
 
     private val SnappyProfile = MotionSpeedProfile(
         preset = MotionSpeedPreset.SNAPPY,
-        boundsSpring = spring(dampingRatio = 0.96f, stiffness = 480f, visibilityThreshold = 0.002f),
-        closeSpring = spring(dampingRatio = 0.98f, stiffness = 420f, visibilityThreshold = 0.005f),
-        openInitialVelocity = 3.2f,
-        predictiveCancelSpring = spring(dampingRatio = 0.88f, stiffness = 420f, visibilityThreshold = 0.001f),
-        predictiveCommitSpring = spring(dampingRatio = 0.86f, stiffness = 420f, visibilityThreshold = 0.001f),
-        tabExpandSpring = spring(dampingRatio = 0.68f, stiffness = 420f),
+        boundsSpring = CadenceMotion.spatialSpring(CadenceMotion.Spatial.ContainerEnter, MotionSpeedPreset.SNAPPY),
+        closeSpring = CadenceMotion.spatialSpring(
+            CadenceMotion.Spatial.ContainerExit,
+            MotionSpeedPreset.SNAPPY,
+            visibilityThreshold = CLOSE_VISIBILITY_THRESHOLD,
+        ),
+        openInitialVelocity = 1.4f,
+        predictiveCancelSpring = CadenceMotion.spatialSpring(CadenceMotion.Spatial.ContainerEnter, MotionSpeedPreset.SNAPPY),
+        predictiveCommitSpring = CadenceMotion.spatialSpring(
+            CadenceMotion.Spatial.ContainerExit,
+            MotionSpeedPreset.SNAPPY,
+            visibilityThreshold = CLOSE_VISIBILITY_THRESHOLD,
+        ),
+        tabExpandSpring = CadenceMotion.spatialSpring(CadenceMotion.Spatial.Compact, MotionSpeedPreset.SNAPPY),
         tabPagerScrollMs = 240,
         silentScrollMs = 240,
         segmentedLeadMs = 220,
@@ -129,12 +156,12 @@ object ContainerMotionTokens {
 
     private val OffProfile = MotionSpeedProfile(
         preset = MotionSpeedPreset.OFF,
-        boundsSpring = spring(dampingRatio = 1f, stiffness = 1000f, visibilityThreshold = 0.001f),
-        closeSpring = spring(dampingRatio = 1f, stiffness = 1000f, visibilityThreshold = 0.001f),
+        boundsSpring = CadenceMotion.Snap,
+        closeSpring = CadenceMotion.Snap,
         openInitialVelocity = 0f,
-        predictiveCancelSpring = spring(dampingRatio = 1f, stiffness = 1000f, visibilityThreshold = 0.001f),
-        predictiveCommitSpring = spring(dampingRatio = 1f, stiffness = 1000f, visibilityThreshold = 0.001f),
-        tabExpandSpring = spring(dampingRatio = 1f, stiffness = 1000f),
+        predictiveCancelSpring = CadenceMotion.Snap,
+        predictiveCommitSpring = CadenceMotion.Snap,
+        tabExpandSpring = CadenceMotion.Snap,
         tabPagerScrollMs = 0,
         silentScrollMs = 0,
         segmentedLeadMs = 0,
@@ -151,7 +178,7 @@ object ContainerMotionTokens {
         MotionSpeedPreset.OFF -> OffProfile
     }
 
-    /** 默认容器边界弹簧（指向新默认「舒缓」档） */
+    /** 默认容器边界弹簧（指向新默认「丝滑」档） */
     val BoundsSpring: SpringSpec<Float> get() = SmoothProfile.boundsSpring
 
     /** 默认预测性返回取消回弹弹簧 */
@@ -189,8 +216,54 @@ object ContainerMotionTokens {
     /** 静默滚动落位时安全视口上下预留的呼吸留白（dp） */
     const val SILENT_REVEAL_BREATHING_DP = 12f
 
-    /** 收起末段底层源槽位保持隐藏的阈值（直至容器完全贴合原位 <= 0.015f 再交回，消除最后 ~50ms 视差重影） */
-    const val SOURCE_REVEAL_PROGRESS_THRESHOLD = 0.015f
+    /**
+     * 收起末段底层源槽位重新显形的阈值：
+     * 严格收敛到动画终点（<=1%），容器完全贴合源 Rect 前绝不恢复真实源控件，
+     * 杜绝飞行容器内部源占位与底层真实 `+` / 设置行同帧双影。
+     */
+    const val SOURCE_REVEAL_PROGRESS_THRESHOLD = 0.01f
+
+    /** 展开壳体快速浮现结束点（亚像素羽化，0 -> 1 在 1.5% 内完成） */
+    const val CONTAINER_ALPHA_IN_END = 0.015f
+
+    /** 收起壳体末端羽化区间：2.5% 开始，0% 完全透明 */
+    const val CONTAINER_ALPHA_OUT_END = 0.025f
+    const val CONTAINER_ALPHA_OUT_START = 0.00f
+
+    /** 源控件交接：展开先实心垫底 1.5% 再退；收起 4.5% -> 2.5% 先实心垫底 */
+    const val SOURCE_HOLD_END = 0.015f
+    const val SOURCE_FADE_OUT_END = 0.035f
+    const val SOURCE_FADE_IN_START = 0.045f
+    const val SOURCE_FADE_IN_END = 0.025f
+
+    /**
+     * 转场容器整体 alpha（壳体 + 内部快照）：
+     * 与源控件严格不交叉：展开在前 1.5% 内拉满，收起在源控件实心后才从 2.5% 淡出。
+     */
+    fun computeContainerAlpha(progress: Float, isClosing: Boolean): Float {
+        val p = progress.coerceIn(0f, 1f)
+        return if (!isClosing) {
+            easeInOutSmooth(inverseLerp(0f, CONTAINER_ALPHA_IN_END, p))
+        } else {
+            easeInOutSmooth(inverseLerp(CONTAINER_ALPHA_OUT_START, CONTAINER_ALPHA_OUT_END, p))
+        }
+    }
+
+    /**
+     * 底层真实源控件 alpha：先垫底实心、后让容器淡出，避免 PD 合成总 alpha 低于 1。
+     */
+    fun computeSourceControlAlpha(progress: Float, isClosing: Boolean): Float {
+        val p = progress.coerceIn(0f, 1f)
+        return if (!isClosing) {
+            if (p <= SOURCE_HOLD_END) {
+                1f
+            } else {
+                1f - easeInOutSmooth(inverseLerp(SOURCE_HOLD_END, SOURCE_FADE_OUT_END, p))
+            }
+        } else {
+            1f - easeInOutSmooth(inverseLerp(SOURCE_FADE_IN_END, SOURCE_FADE_IN_START, p))
+        }
+    }
 
     /** 收起末段提前释放底层触摸穿透的进度阈值（支持高频连点抢占新卡片） */
     const val EARLY_DISMISS_TOUCH_THRESHOLD = 0.35f
@@ -255,18 +328,17 @@ object ContainerMotionTokens {
     }
 
     /**
-     * 实体底板颜色在「源卡片真实底色」与「目标全屏页面底色」之间的混合进度：
-     * - 展开：`0.00 -> 0.22` 快速过渡到页面底色；
-     * - 收起：`0.10` 之前保持源卡底色、`0.35` 之后完全回到页面底色，
-     *   消除落地末帧「近黑实底 -> 彩色卡」的硬切。
+     * 实体底板颜色在「源控件真实底色」与「目标全屏页面底色」之间的混合进度：
+     * - 展开：`smoothstep(0.06 -> 0.32)` 略延后起变，避免源快照仍在时壳体先泛灰；
+     * - 收起：`smoothstep(0.24 -> 0.50)` 内容退净后集中切回源白/浅灰/卡片色。
+     * 所有锚点统一使用本曲线，不再对胶囊源做强制跳过。
      */
     fun computeSurfaceColorBlendProgress(progress: Float, isClosing: Boolean): Float {
         val p = progress.coerceIn(0f, 1f)
         return if (!isClosing) {
-            (p / 0.22f).coerceIn(0f, 1f)
+            easeInOutSmooth(inverseLerp(0.06f, 0.32f, p))
         } else {
-            val t = ((p - 0.10f) / 0.25f).coerceIn(0f, 1f)
-            t * t * (3f - 2f * t)
+            easeInOutSmooth(inverseLerp(0.24f, 0.50f, p))
         }
     }
 
@@ -283,16 +355,16 @@ object ContainerMotionTokens {
     }
 
     /**
-     * 源卡片快照内容透明度（清爽平衡交接，避免窄卡竖排与横排标题打架，收起末段提前清空目标残影）：
-     * - 展开（isClosing = false）：`0.04f -> 0.18f` 淡出（与 `0.06f -> 0.22f` 目标淡入交点约 `0.42f`）；
-     * - 收回（isClosing = true）：主体飞行 `1.00f -> 0.24f` 恒为 0 无重影，`0.24f -> 0.08f` 平滑浮现。
+     * 源快照内容透明度（无重叠分段 Fade-Through）：
+     * - 展开：`0.00 -> 0.16` 由 `1 -> 0`，在壳体变浅灰前快速退净源胶囊快照；
+     * - 收起：`0.32 -> 0.12` 由 `0 -> 1`，等底色基本回到深黑后再浮现。
      */
     fun computeSourceContentAlpha(progress: Float, isClosing: Boolean): Float {
         val p = progress.coerceIn(0f, 1f)
         return if (!isClosing) {
-            (1f - inverseLerp(0.04f, 0.18f, p)).coerceIn(0f, 1f)
+            1f - CadenceMotion.EffectsExitEasing.transform(inverseLerp(0f, 0.16f, p))
         } else {
-            (1f - inverseLerp(0.08f, 0.24f, p)).coerceIn(0f, 1f)
+            1f - easeInOutSmooth(inverseLerp(0.12f, 0.32f, p))
         }
     }
 
@@ -311,16 +383,16 @@ object ContainerMotionTokens {
     }
 
     /**
-     * 目标页内容透明度（展开清爽交接不发白、收起最后 14% 行程彻底清零残影）：
-     * - 展开：`0.06f -> 0.22f` 平滑淡入；
-     * - 收回：`1.00f -> 0.32f` 保持 100% 清晰，`0.32f -> 0.14f` 提早退净。
+     * 目标页内容透明度（无重叠分段 Fade-Through）：
+     * - 展开：源快照退净后，`0.22 -> 0.65` 由 `0 -> 1`；
+     * - 收起：`0.90 -> 0.44` 由 `1 -> 0`，在底色变暗前清干净白底表单内容。
      */
     fun computeTargetContentAlpha(progress: Float, isClosing: Boolean): Float {
         val p = progress.coerceIn(0f, 1f)
         return if (!isClosing) {
-            inverseLerp(0.06f, 0.22f, p).coerceIn(0f, 1f)
+            easeOutPower(inverseLerp(0.22f, 0.65f, p), 3f)
         } else {
-            inverseLerp(0.14f, 0.32f, p).coerceIn(0f, 1f)
+            easeInOutSmooth(inverseLerp(0.44f, 0.90f, p))
         }
     }
 
@@ -440,18 +512,17 @@ object ContainerMotionTokens {
     // ===== 背景景深早糊 / 早清（方向感知 + 反转锚点） =====
 
     const val DEPTH_OPEN_BLUR_END = 0.55f
-    const val DEPTH_CLOSE_CLEAR_START = 0.18f
-    const val DEPTH_CLOSE_FULL_START = 0.85f
+    const val DEPTH_CLOSE_CLEAR_START = 0.01f
+    const val DEPTH_CLOSE_FULL_START = 0.92f
 
     fun computeDepthOpenCurve(progress: Float): Float =
         easeInOutSmooth((progress.coerceIn(0f, 1f) / DEPTH_OPEN_BLUR_END).coerceIn(0f, 1f))
 
     fun computeDepthCloseCurve(progress: Float): Float {
         val p = progress.coerceIn(0f, 1f)
-        return easeInOutSmooth(
-            ((p - DEPTH_CLOSE_CLEAR_START) / (DEPTH_CLOSE_FULL_START - DEPTH_CLOSE_CLEAR_START))
-                .coerceIn(0f, 1f),
-        )
+        val t = ((p - DEPTH_CLOSE_CLEAR_START) / (DEPTH_CLOSE_FULL_START - DEPTH_CLOSE_CLEAR_START))
+            .coerceIn(0f, 1f)
+        return t.pow(0.85f)
     }
 
     /**
@@ -500,27 +571,35 @@ object ContainerMotionTokens {
 
     // ===== 详情页底部操作栏独立进退 =====
 
-    const val FOOTER_ENTER_START = 0.72f
-    const val FOOTER_ENTER_END = 0.96f
+    const val FOOTER_ENTER_START = 0.32f
+    const val FOOTER_ENTER_END = 0.72f
+    const val FOOTER_CLOSE_START = 0.48f
+    const val FOOTER_CLOSE_END = 0.92f
+    const val FOOTER_BACK_FADE_END = 0.60f
+    const val FOOTER_BACK_MIN_ALPHA = 0.25f
 
     /**
-     * 底栏入场进度：`p <= 0.72f -> 0f`、`p >= 0.96f -> 1f`；
-     * 预测性侧滑（`pBack >= 0.25f`）抢跑淡出；预测性提交后的收起全程锁定 0，
-     * 避免 `pBack` 复位瞬间已消失的按钮闪回。
+     * 底栏入场：`0.32 -> 0.72` 平滑淡入；
+     * 侧滑跟手：`pBack 0 -> 0.60` 渐隐至 0.25f 保留实体感；
+     * 松手提交 / 普通收起：`0.92 -> 0.48` 随主内容柔和退净。
      */
     fun computeFooterProgress(
         progress: Float,
         predictiveProgress: Float,
         isPredictiveCommitClosing: Boolean = false,
+        isClosing: Boolean = false,
     ): Float {
-        if (isPredictiveCommitClosing) return 0f
         val p = progress.coerceIn(0f, 1f)
+        val close = easeInOutSmooth(inverseLerp(FOOTER_CLOSE_START, FOOTER_CLOSE_END, p))
+        if (isPredictiveCommitClosing) {
+            return (FOOTER_BACK_MIN_ALPHA * close).coerceIn(0f, 1f)
+        }
+        val open = easeInOutSmooth(inverseLerp(FOOTER_ENTER_START, FOOTER_ENTER_END, p))
+        val base = if (isClosing) close else open
         val back = predictiveProgress.coerceIn(0f, 1f)
-        val enter = easeInOutSmooth(
-            ((p - FOOTER_ENTER_START) / (FOOTER_ENTER_END - FOOTER_ENTER_START)).coerceIn(0f, 1f),
-        )
-        val backFade = easeInOutSmooth((back / 0.25f).coerceIn(0f, 1f))
-        return (enter * (1f - backFade)).coerceIn(0f, 1f)
+        val backFade = easeInOutSmooth((back / FOOTER_BACK_FADE_END).coerceIn(0f, 1f))
+        val backFactor = 1f - (1f - FOOTER_BACK_MIN_ALPHA) * backFade
+        return (base * backFactor).coerceIn(0f, 1f)
     }
 
     // ===== 飞行中段轮廓线与浅色微投影 =====
@@ -587,7 +666,14 @@ object ContainerMotionTokens {
             rootWidthPx = rootWidthPx,
             rootHeightPx = rootHeightPx,
         )
-        return if (flightBoundsProgress >= 0.99f || dragStartRect == null) {
+        val validDragStart = dragStartRect != null &&
+            dragStartRect.width > 1f &&
+            dragStartRect.height > 1f
+        return if (
+            predictiveProgress <= 0.001f ||
+            flightBoundsProgress >= 0.98f ||
+            !validDragStart
+        ) {
             backRect
         } else {
             lerpRectAxis(
@@ -680,12 +766,12 @@ object ContainerMotionTokens {
         return lerp(1f, DEPTH_MIN_SCALE, p)
     }
 
-    /** 底层实时高斯模糊半径（按 `0.5.dp` 量化步进，静止态严格归 `0f` 以释放 RenderEffect） */
+    /** 底层实时高斯模糊半径（按 `0.25.dp` 量化步进，静止态严格归 `0f` 以释放 RenderEffect） */
     fun computeDepthBlurDp(effectiveProgress: Float): Float {
         val p = effectiveProgress.coerceIn(0f, 1f)
         if (p <= 0.005f) return 0f
         val raw = p * DEPTH_MAX_BLUR_DP
-        return (raw * 2f).roundToInt() / 2f
+        return (raw * 4f).roundToInt() / 4f
     }
 
     /** 底层浅/深色自适应压暗遮罩透明度 */
@@ -693,6 +779,28 @@ object ContainerMotionTokens {
         val p = effectiveProgress.coerceIn(0f, 1f)
         val maxAlpha = if (isDark) DEPTH_SCRIM_ALPHA_DARK else DEPTH_SCRIM_ALPHA_LIGHT
         return p * maxAlpha
+    }
+
+    /** 容器落地阴影强度：`0.04 -> 0.22` 平滑归零，避免源按钮外圈灰晕。 */
+    fun computeLandingShadowFade(progress: Float): Float =
+        easeInOutSmooth(inverseLerp(0.04f, 0.22f, progress.coerceIn(0f, 1f)))
+
+    /**
+     * 普通返回 / 快速侧滑提交的景深锚点：
+     * 静止全屏态必须从 1f 起步；只有已经跟手减轻过模糊的预测性提交才继承当前 effectiveDepth。
+     */
+    fun computeCloseDepthAnchor(
+        progress: Float,
+        predictiveProgress: Float,
+        currentEffectiveDepth: Float,
+        blurEnabled: Boolean,
+    ): Float {
+        if (!blurEnabled) return 0f
+        return if (progress >= 0.999f && predictiveProgress <= 0.001f) {
+            1f
+        } else {
+            currentEffectiveDepth.coerceIn(0f, 1f)
+        }
     }
 
     /**
@@ -743,6 +851,51 @@ object ContainerMotionTokens {
             right = lerp(start.right, end.right, f),
             bottom = lerp(start.bottom, end.bottom, f),
         )
+    }
+
+    /**
+     * 几何（对数）比例映射：把线性 p 映射为先快后慢的尺寸进度。
+     * 小源控件 / 大目标尺寸时，低进度区更快贴近源真实宽高，避免拉成长条。
+     */
+    fun computeGeometricAxisProgress(srcSize: Float, dstSize: Float, p: Float): Float {
+        val clampedP = p.coerceIn(0f, 1f)
+        if (clampedP <= 0f) return 0f
+        if (clampedP >= 1f) return 1f
+        if (srcSize <= 1f || dstSize <= 1f || abs(dstSize - srcSize) < 1f) {
+            return clampedP
+        }
+        val pShape = clampedP.pow(0.82f)
+        val ratio = (dstSize / srcSize).coerceAtLeast(0.01f)
+        val currentSize = srcSize * ratio.pow(pShape)
+        return ((currentSize - srcSize) / (dstSize - srcSize)).coerceIn(0f, 1f)
+    }
+
+    /**
+     * 容器外框几何分轴插值：0 严格 sourceRect，1 严格 fullScreenRect。
+     * 宽/高分别用对数比例反推进度，末端自动贴合源控件真实宽高比。
+     */
+    fun computeContainerRect(sourceRect: Rect, fullScreenRect: Rect, progress: Float): Rect {
+        val px = computeGeometricAxisProgress(sourceRect.width, fullScreenRect.width, progress)
+        val py = computeGeometricAxisProgress(sourceRect.height, fullScreenRect.height, progress)
+        return Rect(
+            left = lerp(sourceRect.left, fullScreenRect.left, px),
+            top = lerp(sourceRect.top, fullScreenRect.top, py),
+            right = lerp(sourceRect.right, fullScreenRect.right, px),
+            bottom = lerp(sourceRect.bottom, fullScreenRect.bottom, py),
+        )
+    }
+
+    /**
+     * 容器圆角独立插值：sourceCorner -> screenCorner；
+     * 调用方绘制时再按 `min(currentRect.width, currentRect.height) / 2` 逐帧钳制。
+     */
+    fun computeContainerCornerRadiusDp(
+        sourceCornerDp: Float,
+        screenCornerDp: Float,
+        progress: Float,
+    ): Float {
+        val f = progress.coerceIn(0f, 1f)
+        return sourceCornerDp + (screenCornerDp - sourceCornerDp) * f
     }
 
     private fun lerp(start: Float, end: Float, fraction: Float): Float =

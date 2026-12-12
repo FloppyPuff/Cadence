@@ -8,6 +8,7 @@ import androidx.compose.ui.layout.AlignmentLine
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.unit.IntSize
+import app.cadence.android.ui.theme.CadenceMotion
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
@@ -31,6 +32,41 @@ class ContainerMotionMathTest {
         assertNotEquals(monMorning, todayMorning)
         assertNotEquals(SharedMotionKeys.settingItem("appearance"), SharedMotionKeys.settingItem("reminder"))
         assertNotEquals(SharedMotionKeys.createAction("week_topbar"), SharedMotionKeys.createAction("week_cell"))
+    }
+
+    @Test
+    fun `container and real source alpha crossfade in symmetric handoff windows`() {
+        // 容器整体：展开 0 -> 1 在 0..0.015；收起 1 -> 0 在 0.025..0
+        assertEquals(0f, ContainerMotionTokens.computeContainerAlpha(0f, isClosing = false), 0.0001f)
+        assertEquals(0.5f, ContainerMotionTokens.computeContainerAlpha(0.0075f, isClosing = false), 0.001f)
+        assertEquals(1f, ContainerMotionTokens.computeContainerAlpha(0.015f, isClosing = false), 0.0001f)
+        assertEquals(1f, ContainerMotionTokens.computeContainerAlpha(0.025f, isClosing = true), 0.0001f)
+        assertEquals(0.5f, ContainerMotionTokens.computeContainerAlpha(0.0125f, isClosing = true), 0.001f)
+        assertEquals(0f, ContainerMotionTokens.computeContainerAlpha(0f, isClosing = true), 0.0001f)
+
+        // 真实源控件：展开 1.5% 前恒 1，0.015..0.035 退；收起 0.045..0.025 亮
+        assertEquals(1f, ContainerMotionTokens.computeSourceControlAlpha(0f, isClosing = false), 0.0001f)
+        assertEquals(1f, ContainerMotionTokens.computeSourceControlAlpha(0.015f, isClosing = false), 0.0001f)
+        assertEquals(0.5f, ContainerMotionTokens.computeSourceControlAlpha(0.025f, isClosing = false), 0.001f)
+        assertEquals(0f, ContainerMotionTokens.computeSourceControlAlpha(0.035f, isClosing = false), 0.0001f)
+        assertEquals(0f, ContainerMotionTokens.computeSourceControlAlpha(0.045f, isClosing = true), 0.000f)
+        assertEquals(0.5f, ContainerMotionTokens.computeSourceControlAlpha(0.035f, isClosing = true), 0.001f)
+        assertEquals(1f, ContainerMotionTokens.computeSourceControlAlpha(0.025f, isClosing = true), 0.000f)
+        assertEquals(1f, ContainerMotionTokens.computeSourceControlAlpha(0f, isClosing = true), 0.0001f)
+
+        // 严格不交叉：任意 p 的容器 + 真实源控件 PD 合成 alpha 必须 >= 0.99
+        for (step in 0..1000) {
+            val p = step / 1000f
+            listOf(false, true).forEach { closing ->
+                val container = ContainerMotionTokens.computeContainerAlpha(p, isClosing = closing)
+                val source = ContainerMotionTokens.computeSourceControlAlpha(p, isClosing = closing)
+                val composite = 1f - (1f - container) * (1f - source)
+                assertTrue(
+                    "PD alpha hole at p=$p closing=$closing (container=$container, source=$source, composite=$composite)",
+                    composite >= 0.99f,
+                )
+            }
+        }
     }
 
     @Test
@@ -58,23 +94,36 @@ class ContainerMotionMathTest {
         val snappy = ContainerMotionTokens.profileFor(MotionSpeedPreset.SNAPPY)
         val off = ContainerMotionTokens.profileFor(MotionSpeedPreset.OFF)
 
-        assertEquals(230f, elegant.boundsSpring.stiffness, 0.01f)
-        assertEquals(0.94f, elegant.boundsSpring.dampingRatio, 0.001f)
-        assertEquals(340f, smooth.boundsSpring.stiffness, 0.01f)
-        assertEquals(0.95f, smooth.boundsSpring.dampingRatio, 0.001f)
-        assertEquals(480f, snappy.boundsSpring.stiffness, 0.01f)
-        assertEquals(0.96f, snappy.boundsSpring.dampingRatio, 0.001f)
+        val elegantEnter = CadenceMotion.spatialSpring(CadenceMotion.Spatial.ContainerEnter, MotionSpeedPreset.ELEGANT)
+        val smoothEnter = CadenceMotion.spatialSpring(CadenceMotion.Spatial.ContainerEnter, MotionSpeedPreset.SMOOTH)
+        val snappyEnter = CadenceMotion.spatialSpring(CadenceMotion.Spatial.ContainerEnter, MotionSpeedPreset.SNAPPY)
+        assertEquals(elegantEnter.stiffness, elegant.boundsSpring.stiffness, 0.01f)
+        assertEquals(elegantEnter.dampingRatio, elegant.boundsSpring.dampingRatio, 0.001f)
+        assertEquals(smoothEnter.stiffness, smooth.boundsSpring.stiffness, 0.01f)
+        assertEquals(smoothEnter.dampingRatio, smooth.boundsSpring.dampingRatio, 0.001f)
+        assertEquals(snappyEnter.stiffness, snappy.boundsSpring.stiffness, 0.01f)
+        assertEquals(snappyEnter.dampingRatio, snappy.boundsSpring.dampingRatio, 0.001f)
 
-        // 收起弹簧：近临界阻尼、柔和起步且收尾干脆（visibilityThreshold = 0.005f）
-        assertEquals(235f, elegant.closeSpring.stiffness, 0.01f)
-        assertEquals(0.96f, elegant.closeSpring.dampingRatio, 0.001f)
-        assertEquals(0.005f, elegant.closeSpring.visibilityThreshold ?: 0f, 0.0001f)
-        assertEquals(300f, smooth.closeSpring.stiffness, 0.01f)
-        assertEquals(0.97f, smooth.closeSpring.dampingRatio, 0.001f)
-        assertEquals(0.005f, smooth.closeSpring.visibilityThreshold ?: 0f, 0.0001f)
-        assertEquals(420f, snappy.closeSpring.stiffness, 0.01f)
-        assertEquals(0.98f, snappy.closeSpring.dampingRatio, 0.001f)
-        assertEquals(0.005f, snappy.closeSpring.visibilityThreshold ?: 0f, 0.0001f)
+        // 收起弹簧：ContainerExit，比入场更干脆
+        val elegantExit = CadenceMotion.spatialSpring(CadenceMotion.Spatial.ContainerExit, MotionSpeedPreset.ELEGANT)
+        val smoothExit = CadenceMotion.spatialSpring(CadenceMotion.Spatial.ContainerExit, MotionSpeedPreset.SMOOTH)
+        val snappyExit = CadenceMotion.spatialSpring(CadenceMotion.Spatial.ContainerExit, MotionSpeedPreset.SNAPPY)
+        assertEquals(elegantExit.stiffness, elegant.closeSpring.stiffness, 0.01f)
+        assertEquals(elegantExit.dampingRatio, elegant.closeSpring.dampingRatio, 0.001f)
+        assertEquals(ContainerMotionTokens.CLOSE_VISIBILITY_THRESHOLD, elegant.closeSpring.visibilityThreshold ?: 0f, 0.00001f)
+        assertEquals(smoothExit.stiffness, smooth.closeSpring.stiffness, 0.01f)
+        assertEquals(smoothExit.dampingRatio, smooth.closeSpring.dampingRatio, 0.001f)
+        assertEquals(ContainerMotionTokens.CLOSE_VISIBILITY_THRESHOLD, smooth.closeSpring.visibilityThreshold ?: 0f, 0.00001f)
+        assertEquals(snappyExit.stiffness, snappy.closeSpring.stiffness, 0.01f)
+        assertEquals(snappyExit.dampingRatio, snappy.closeSpring.dampingRatio, 0.001f)
+        assertEquals(ContainerMotionTokens.CLOSE_VISIBILITY_THRESHOLD, snappy.closeSpring.visibilityThreshold ?: 0f, 0.00001f)
+        listOf(elegant, smooth, snappy).forEach { profile ->
+            assertEquals(
+                ContainerMotionTokens.CLOSE_VISIBILITY_THRESHOLD,
+                profile.predictiveCommitSpring.visibilityThreshold ?: 0f,
+                0.00001f,
+            )
+        }
         // 收起弹簧同样严格零过冲
         listOf(elegant, smooth, snappy).forEach { profile ->
             assertTrue(
@@ -104,11 +153,11 @@ class ContainerMotionMathTest {
         }
         assertEquals(0f, off.openInitialVelocity, 0.0001f)
 
-        // Stiffness strictly increases from ELEGANT -> SMOOTH -> SNAPPY (including tab bar spring)
-        assertTrue(elegant.boundsSpring.stiffness < smooth.boundsSpring.stiffness)
-        assertTrue(smooth.boundsSpring.stiffness < snappy.boundsSpring.stiffness)
-        assertTrue(elegant.tabExpandSpring.stiffness < smooth.tabExpandSpring.stiffness)
-        assertTrue(smooth.tabExpandSpring.stiffness < snappy.tabExpandSpring.stiffness)
+        // 周期 SNAPPY < SMOOTH < ELEGANT，对应刚度 SNAPPY > SMOOTH > ELEGANT
+        assertTrue(snappy.boundsSpring.stiffness > smooth.boundsSpring.stiffness)
+        assertTrue(smooth.boundsSpring.stiffness > elegant.boundsSpring.stiffness)
+        assertTrue(snappy.tabExpandSpring.stiffness > smooth.tabExpandSpring.stiffness)
+        assertTrue(smooth.tabExpandSpring.stiffness > elegant.tabExpandSpring.stiffness)
 
         // Default BoundsSpring matches new default SMOOTH tier
         assertEquals(smooth.boundsSpring.stiffness, ContainerMotionTokens.BoundsSpring.stiffness, 0.01f)
@@ -130,35 +179,48 @@ class ContainerMotionMathTest {
 
     @Test
     fun `staggered crossfade eliminates dual-title ghosting while keeping surface opaque down to 0_06f`() {
-        // Opening: source fades 0.04 -> 0.18; target enters 0.06 -> 0.22 (balanced handoff ~0.42f)
+        // Opening: source fades 0 -> 0.16; target enters 0.22 -> 0.65 (no overlap)
         assertEquals(1f, ContainerMotionTokens.computeSourceContentAlpha(0f, isClosing = false), 0.001f)
-        assertEquals(1f, ContainerMotionTokens.computeSourceContentAlpha(0.04f, isClosing = false), 0.001f)
-        assertEquals(0.5f, ContainerMotionTokens.computeSourceContentAlpha(0.11f, isClosing = false), 0.001f)
-        assertEquals(0f, ContainerMotionTokens.computeSourceContentAlpha(0.18f, isClosing = false), 0.001f)
+        assertEquals(
+            1f - CadenceMotion.EffectsExitEasing.transform(0.5f),
+            ContainerMotionTokens.computeSourceContentAlpha(0.08f, isClosing = false),
+            0.001f,
+        )
+        assertEquals(0f, ContainerMotionTokens.computeSourceContentAlpha(0.16f, isClosing = false), 0.001f)
 
-        assertEquals(0f, ContainerMotionTokens.computeTargetContentAlpha(0.06f, isClosing = false), 0.001f)
-        assertTrue(ContainerMotionTokens.computeTargetContentAlpha(0.14f, isClosing = false) in 0.45f..0.55f)
-        assertEquals(1f, ContainerMotionTokens.computeTargetContentAlpha(0.22f, isClosing = false), 0.001f)
-        // Main flight (0.24..1.00) has pure target content with zero source overlay
-        assertEquals(0f, ContainerMotionTokens.computeSourceContentAlpha(0.24f, isClosing = false), 0.001f)
-        assertEquals(1f, ContainerMotionTokens.computeTargetContentAlpha(0.50f, isClosing = false), 0.001f)
+        assertEquals(0f, ContainerMotionTokens.computeTargetContentAlpha(0.22f, isClosing = false), 0.001f)
+        assertEquals(1f, ContainerMotionTokens.computeTargetContentAlpha(0.65f, isClosing = false), 0.001f)
+        assertEquals(1f, ContainerMotionTokens.computeTargetContentAlpha(0.80f, isClosing = false), 0.001f)
+        assertEquals(1f, ContainerMotionTokens.computeTargetContentAlpha(1f, isClosing = false), 0.001f)
 
-        // Closing: target stays 100% clear from 1.00 -> 0.32, fades out 0.32 -> 0.14; source emerges 0.24 -> 0.08
-        assertEquals(1f, ContainerMotionTokens.computeTargetContentAlpha(0.50f, isClosing = true), 0.001f)
-        assertEquals(1f, ContainerMotionTokens.computeTargetContentAlpha(0.32f, isClosing = true), 0.001f)
-        assertEquals(0f, ContainerMotionTokens.computeTargetContentAlpha(0.14f, isClosing = true), 0.001f)
+        // Closing: target 0.90 -> 0.44; source snapshot 0.32 -> 0.12 (clean handoff)
+        assertEquals(1f, ContainerMotionTokens.computeTargetContentAlpha(0.90f, isClosing = true), 0.001f)
+        assertEquals(0.5f, ContainerMotionTokens.computeTargetContentAlpha(0.67f, isClosing = true), 0.001f)
+        assertEquals(0f, ContainerMotionTokens.computeTargetContentAlpha(0.44f, isClosing = true), 0.001f)
 
         assertEquals(0f, ContainerMotionTokens.computeSourceContentAlpha(0.32f, isClosing = true), 0.001f)
-        assertEquals(0f, ContainerMotionTokens.computeSourceContentAlpha(0.24f, isClosing = true), 0.001f)
-        assertEquals(1f, ContainerMotionTokens.computeSourceContentAlpha(0.08f, isClosing = true), 0.001f)
+        assertEquals(0.5f, ContainerMotionTokens.computeSourceContentAlpha(0.22f, isClosing = true), 0.001f)
+        assertEquals(1f, ContainerMotionTokens.computeSourceContentAlpha(0.12f, isClosing = true), 0.001f)
+        assertEquals(1f, ContainerMotionTokens.computeSourceContentAlpha(0.02f, isClosing = true), 0.001f)
 
-        // Zero source ghosting throughout the main flight window (0.24..0.95)
-        for (step in 24..95) {
+        // Zero source ghosting throughout the main flight window (0.16..0.95 on open; 0.32..0.95 on close)
+        for (step in 16..95) {
             val p = step / 100f
-            val srcOpen = ContainerMotionTokens.computeSourceContentAlpha(p, isClosing = false)
-            val srcClose = ContainerMotionTokens.computeSourceContentAlpha(p, isClosing = true)
-            assertEquals("No source ghosting at p=$p when opening", 0f, srcOpen, 0.001f)
-            assertEquals("No source ghosting at p=$p when closing", 0f, srcClose, 0.001f)
+            assertEquals(
+                "No source ghosting at p=$p when opening",
+                0f,
+                ContainerMotionTokens.computeSourceContentAlpha(p, isClosing = false),
+                0.001f,
+            )
+        }
+        for (step in 32..95) {
+            val p = step / 100f
+            assertEquals(
+                "No source ghosting at p=$p when closing",
+                0f,
+                ContainerMotionTokens.computeSourceContentAlpha(p, isClosing = true),
+                0.001f,
+            )
         }
 
         // Solid (non-dashed) cards keep opaque surface strictly 1f for all p >= 0f when anchor is valid
@@ -170,21 +232,18 @@ class ContainerMotionMathTest {
     }
 
     @Test
-    fun `opening crossfade stays balanced without white valley or heavy narrow-card overlap`() {
-        var minPeak = 1f
+    fun `opening fade-through hands off with no overlapping high alpha`() {
         for (step in 0..200) {
             val p = step / 200f
             val src = ContainerMotionTokens.computeSourceContentAlpha(p, isClosing = false)
             val tgt = ContainerMotionTokens.computeTargetContentAlpha(p, isClosing = false)
-            val peak = maxOf(src, tgt)
-            if (peak < minPeak) minPeak = peak
             assertTrue(
-                "Opening content alpha valley too low at p=$p (src=$src, tgt=$tgt, max=$peak)",
-                peak >= 0.35f,
+                "Opening source/target overlap at p=$p (src=$src, tgt=$tgt)",
+                src <= 0.05f || tgt <= 0.05f,
             )
         }
-        // 交点落在清爽平衡区间 (~0.42f)，既无发白空洞也避免窄卡双字重度打架
-        assertTrue("Expected balanced crossover in 0.35..0.55, got $minPeak", minPeak in 0.35f..0.55f)
+        assertEquals(0f, ContainerMotionTokens.computeSourceContentAlpha(0.22f, isClosing = false), 0.001f)
+        assertEquals(0f, ContainerMotionTokens.computeTargetContentAlpha(0.22f, isClosing = false), 0.001f)
     }
 
     @Test
@@ -293,6 +352,90 @@ class ContainerMotionMathTest {
         )
         assertEquals(34f, flatMid, 0.01f)
         assertEquals(0f, flatEnd, 0.01f)
+    }
+
+    @Test
+    fun `container rect uses independent four edge interpolation and exact source endpoints`() {
+        val source = Rect(1216f, 612f, 1260f, 656f)
+        val full = Rect(0f, 0f, 1272f, 2768f)
+
+        assertEquals(source, ContainerMotionTokens.computeContainerRect(source, full, 0f))
+        assertEquals(full, ContainerMotionTokens.computeContainerRect(source, full, 1f))
+
+        assertEquals(0f, ContainerMotionTokens.computeGeometricAxisProgress(source.width, full.width, 0f), 0.001f)
+        assertEquals(1f, ContainerMotionTokens.computeGeometricAxisProgress(source.width, full.width, 1f), 0.001f)
+        val axis = ContainerMotionTokens.computeGeometricAxisProgress(source.width, full.width, 0.10f)
+        assertTrue("geometric axis must stay near source at p=0.1", axis in 0f..0.05f)
+
+        val half = ContainerMotionTokens.computeContainerRect(source, full, 0.5f)
+        // 几何比例映射：p=0.5 时两轴都明显比简单线性中点更贴近源矩形
+        assertTrue(half.height < (source.height + full.height) / 2f)
+        assertTrue(half.width < (source.width + full.width) / 2f)
+
+        // 圆角独立 lerp，0 严格等于源圆角（正圆 19dp / 横胶囊 21dp）
+        assertEquals(19f, ContainerMotionTokens.computeContainerCornerRadiusDp(19f, 38f, 0f), 0.001f)
+        assertEquals(38f, ContainerMotionTokens.computeContainerCornerRadiusDp(19f, 38f, 1f), 0.001f)
+        assertEquals(28.5f, ContainerMotionTokens.computeContainerCornerRadiusDp(19f, 38f, 0.5f), 0.001f)
+
+        // 缩回中段目标内容仍未清零（0.34 才完全退净）
+        assertTrue(ContainerMotionTokens.computeTargetContentAlpha(0.5f, isClosing = true) > 0f)
+
+        // 落地阴影 0.04 -> 0.22 提前归零
+        assertEquals(0f, ContainerMotionTokens.computeLandingShadowFade(0.04f), 0.001f)
+        assertTrue(ContainerMotionTokens.computeLandingShadowFade(0.13f) in 0.45f..0.55f)
+        assertEquals(1f, ContainerMotionTokens.computeLandingShadowFade(0.22f), 0.001f)
+    }
+
+    @Test
+    fun `close depth anchor starts at one for regular back and keeps predictive dim`() {
+        // 静止全屏普通返回：即使当前 effectiveDepth 被读成 0，也必须从 1f 起步
+        assertEquals(
+            1f,
+            ContainerMotionTokens.computeCloseDepthAnchor(1f, 0f, 0f, blurEnabled = true),
+            0.001f,
+        )
+        // 已跟手减轻模糊：继承当前有效深度，不反向加重
+        assertEquals(
+            0.42f,
+            ContainerMotionTokens.computeCloseDepthAnchor(1f, 0.30f, 0.42f, blurEnabled = true),
+            0.001f,
+        )
+        assertEquals(
+            0f,
+            ContainerMotionTokens.computeCloseDepthAnchor(1f, 0f, 1f, blurEnabled = false),
+            0.001f,
+        )
+    }
+
+    @Test
+    fun `first predictive event ignores stale drag rect and keeps full screen continuity`() {
+        val rootW = 1080f
+        val rootH = 2400f
+        val expected = ContainerMotionTokens.computePredictiveBackRect(
+            progress = 0.01f,
+            swipeEdge = 1,
+            touchYDeltaPx = 0f,
+            rootWidthPx = rootW,
+            rootHeightPx = rootH,
+        )
+        val actual = ContainerMotionTokens.computePredictiveDragRect(
+            predictiveProgress = 0.01f,
+            swipeEdge = 1,
+            touchYDeltaPx = 0f,
+            rootWidthPx = rootW,
+            rootHeightPx = rootH,
+            flightBoundsProgress = 1f,
+            openingAxisProgress = 1f,
+            dragStartRect = Rect.Zero,
+        )
+        assertEquals(expected, actual)
+        assertTrue("first predictive frame must not jump half-screen", actual.width > rootW * 0.95f)
+        assertEquals(
+            "zero first-frame touch delta must keep the window vertically centered",
+            (rootH - actual.height) / 2f,
+            actual.top,
+            0.001f,
+        )
     }
 
     @Test
@@ -412,14 +555,14 @@ class ContainerMotionMathTest {
 
     @Test
     fun `surface color keeps source tint until landing and dashed backing fades only in final 0_14f`() {
-        assertEquals(0f, ContainerMotionTokens.computeSurfaceColorBlendProgress(0f, isClosing = false), 0.0001f)
-        assertEquals(0.5f, ContainerMotionTokens.computeSurfaceColorBlendProgress(0.11f, isClosing = false), 0.001f)
-        assertEquals(1f, ContainerMotionTokens.computeSurfaceColorBlendProgress(0.22f, isClosing = false), 0.0001f)
+        assertEquals(0f, ContainerMotionTokens.computeSurfaceColorBlendProgress(0.06f, isClosing = false), 0.0001f)
+        assertEquals(0.5f, ContainerMotionTokens.computeSurfaceColorBlendProgress(0.19f, isClosing = false), 0.001f)
+        assertEquals(1f, ContainerMotionTokens.computeSurfaceColorBlendProgress(0.32f, isClosing = false), 0.0001f)
 
-        // Closing: source color retained until 0.10f, fully blended to page color by 0.35f
-        assertEquals(0f, ContainerMotionTokens.computeSurfaceColorBlendProgress(0.10f, isClosing = true), 0.0001f)
-        assertEquals(0.5f, ContainerMotionTokens.computeSurfaceColorBlendProgress(0.225f, isClosing = true), 0.001f)
-        assertEquals(1f, ContainerMotionTokens.computeSurfaceColorBlendProgress(0.35f, isClosing = true), 0.0001f)
+        // Closing: source color at 0.24f, full page color by 0.50f
+        assertEquals(0f, ContainerMotionTokens.computeSurfaceColorBlendProgress(0.24f, isClosing = true), 0.0001f)
+        assertEquals(0.5f, ContainerMotionTokens.computeSurfaceColorBlendProgress(0.37f, isClosing = true), 0.001f)
+        assertEquals(1f, ContainerMotionTokens.computeSurfaceColorBlendProgress(0.50f, isClosing = true), 0.0001f)
 
         // Dashed non-current-week card: solid backing held above 0.14f, then smoothstep down to zero
         assertEquals(1f, ContainerMotionTokens.computeDashedSurfaceFillAlpha(0.50f), 0.0001f)
@@ -994,8 +1137,9 @@ class ContainerMotionMathTest {
     @Test
     fun `depth early blur and early clear stay continuous across direction flips without NaN`() {
         assertEquals(1f, ContainerMotionTokens.computeDepthOpenCurve(0.55f), 0.001f)
-        assertEquals(0f, ContainerMotionTokens.computeDepthCloseCurve(0.18f), 0.001f)
-        assertEquals(1f, ContainerMotionTokens.computeDepthCloseCurve(0.85f), 0.001f)
+        assertEquals(0f, ContainerMotionTokens.computeDepthCloseCurve(0.01f), 0.001f)
+        assertTrue(ContainerMotionTokens.computeDepthCloseCurve(0.47f) in 0.54f..0.57f)
+        assertEquals(1f, ContainerMotionTokens.computeDepthCloseCurve(0.92f), 0.001f)
 
         // 展开 p0=0.45 打断转收起：翻转瞬间严格承接，随后早清到 0
         val openAtFlip = ContainerMotionTokens.computeDepthOpenCurve(0.45f)
@@ -1006,7 +1150,7 @@ class ContainerMotionMathTest {
         )
         assertEquals(
             0f,
-            ContainerMotionTokens.computeAnchoredDepthProgress(0.18f, true, 0.45f, openAtFlip),
+            ContainerMotionTokens.computeAnchoredDepthProgress(0.01f, true, 0.45f, openAtFlip),
             0.001f,
         )
         assertEquals(
@@ -1037,23 +1181,27 @@ class ContainerMotionMathTest {
     }
 
     @Test
-    fun `footer entrance is late and predictive commit never flashes back`() {
-        assertEquals(0f, ContainerMotionTokens.computeFooterProgress(0.72f, 0f), 0.001f)
-        assertEquals(1f, ContainerMotionTokens.computeFooterProgress(0.96f, 0f), 0.001f)
-        assertEquals(0.5f, ContainerMotionTokens.computeFooterProgress(0.84f, 0f), 0.001f)
+    fun `footer entrance, predictive drag and commit follow the new staged curves`() {
+        assertEquals(0f, ContainerMotionTokens.computeFooterProgress(0.32f, 0f), 0.001f)
+        assertEquals(0.5f, ContainerMotionTokens.computeFooterProgress(0.52f, 0f), 0.001f)
+        assertEquals(1f, ContainerMotionTokens.computeFooterProgress(0.72f, 0f), 0.001f)
         assertEquals(1f, ContainerMotionTokens.computeFooterProgress(1f, 0f), 0.001f)
-        // 侧滑 >= 0.25 抢跑淡出
-        assertEquals(0f, ContainerMotionTokens.computeFooterProgress(1f, 0.25f), 0.001f)
-        assertEquals(0f, ContainerMotionTokens.computeFooterProgress(1f, 0.4f), 0.001f)
-        // 预测性提交后的收起全程锁定 0，绝不因 pBack 复位而闪回
+        // 侧滑跟手：pBack 0.60 时保留 0.25f，不直接蒸发
+        assertEquals(0.25f, ContainerMotionTokens.computeFooterProgress(1f, 0.60f), 0.001f)
+        assertTrue(ContainerMotionTokens.computeFooterProgress(1f, 0.30f) > 0.25f)
+        // 普通收起：0.92 -> 0.48 柔和退净
+        assertEquals(1f, ContainerMotionTokens.computeFooterProgress(0.92f, 0f, isClosing = true), 0.001f)
+        assertEquals(0.5f, ContainerMotionTokens.computeFooterProgress(0.70f, 0f, isClosing = true), 0.001f)
+        assertEquals(0f, ContainerMotionTokens.computeFooterProgress(0.48f, 0f, isClosing = true), 0.001f)
+        // 预测性提交：从拖拽末帧 0.25f 平滑退净，不闪回
         assertEquals(
-            0f,
-            ContainerMotionTokens.computeFooterProgress(0.9f, 0f, isPredictiveCommitClosing = true),
+            0.25f,
+            ContainerMotionTokens.computeFooterProgress(1f, 0f, isPredictiveCommitClosing = true),
             0.001f,
         )
         assertEquals(
             0f,
-            ContainerMotionTokens.computeFooterProgress(1f, 0f, isPredictiveCommitClosing = true),
+            ContainerMotionTokens.computeFooterProgress(0.48f, 0f, isPredictiveCommitClosing = true),
             0.001f,
         )
     }

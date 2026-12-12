@@ -1,6 +1,7 @@
 package app.cadence.android.ui.components
 
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.SpringSpec
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
@@ -39,8 +40,9 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import app.cadence.android.ui.haptics.LocalLinenHaptics
+import app.cadence.android.ui.motion.rememberEffectiveMotionSpeed
+import app.cadence.android.ui.theme.CadenceMotion
 import app.cadence.android.ui.theme.LinenMotion
-import app.cadence.android.ui.theme.rememberReducedMotion
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.launch
@@ -122,20 +124,24 @@ class JellyTouchState {
         private set
     private var gestureGen = 0
 
-    internal fun onPressStart(scope: CoroutineScope, reducedMotion: Boolean) {
+    internal fun onPressStart(
+        scope: CoroutineScope,
+        motionOff: Boolean,
+        pressSpring: SpringSpec<Float>,
+    ) {
         gestureGen++
         isElevated = true
         scope.launch(start = CoroutineStart.UNDISPATCHED) {
-            if (reducedMotion) {
+            if (motionOff) {
                 pressProgress.animateTo(1f, tween(LinenMotion.REDUCED_MOTION_FADE_MS / 2))
             } else {
-                pressProgress.animateTo(1f, LinenMotion.JellyPressSpring)
+                pressProgress.animateTo(1f, pressSpring)
             }
         }
     }
 
-    internal fun onDragSnap(scope: CoroutineScope, dx: Float, dy: Float, reducedMotion: Boolean) {
-        if (reducedMotion) return
+    internal fun onDragSnap(scope: CoroutineScope, dx: Float, dy: Float, motionOff: Boolean) {
+        if (motionOff) return
         scope.launch(start = CoroutineStart.UNDISPATCHED) {
             offsetX.snapTo(dx)
         }
@@ -144,27 +150,31 @@ class JellyTouchState {
         }
     }
 
-    internal fun onRelease(scope: CoroutineScope, reducedMotion: Boolean) {
+    internal fun onRelease(
+        scope: CoroutineScope,
+        motionOff: Boolean,
+        reboundSpring: SpringSpec<Float>,
+    ) {
         val gen = gestureGen
         val j1 = scope.launch {
-            if (reducedMotion) {
+            if (motionOff) {
                 offsetX.snapTo(0f)
             } else {
-                offsetX.animateTo(0f, LinenMotion.JellyReboundSpring)
+                offsetX.animateTo(0f, reboundSpring)
             }
         }
         val j2 = scope.launch {
-            if (reducedMotion) {
+            if (motionOff) {
                 offsetY.snapTo(0f)
             } else {
-                offsetY.animateTo(0f, LinenMotion.JellyReboundSpring)
+                offsetY.animateTo(0f, reboundSpring)
             }
         }
         val j3 = scope.launch {
-            if (reducedMotion) {
+            if (motionOff) {
                 pressProgress.animateTo(0f, tween(LinenMotion.REDUCED_MOTION_FADE_MS))
             } else {
-                pressProgress.animateTo(0f, LinenMotion.JellyReboundSpring)
+                pressProgress.animateTo(0f, reboundSpring)
             }
         }
         scope.launch {
@@ -193,7 +203,14 @@ fun Modifier.jellyTouchInput(
     onClick: () -> Unit,
 ): Modifier = composed {
     val haptics = LocalLinenHaptics.current
-    val reducedMotion = rememberReducedMotion()
+    val effectiveSpeed = rememberEffectiveMotionSpeed()
+    val motionOff = !CadenceMotion.isMotionEnabled(effectiveSpeed)
+    val pressSpring = remember(effectiveSpeed) {
+        CadenceMotion.spatialSpring(CadenceMotion.Spatial.Micro, effectiveSpeed)
+    }
+    val reboundSpring = remember(effectiveSpeed) {
+        CadenceMotion.spatialSpring(CadenceMotion.Spatial.Micro, effectiveSpeed)
+    }
     val scope = rememberCoroutineScope()
     val density = LocalDensity.current
     val currentOnClick by rememberUpdatedState(onClick)
@@ -215,7 +232,16 @@ fun Modifier.jellyTouchInput(
                 }
             }
         }
-        .pointerInput(enabled, spec, reducedMotion, maxOffsetPx, dampingPx, hitSlopPx) {
+        .pointerInput(
+            enabled,
+            spec,
+            motionOff,
+            pressSpring,
+            reboundSpring,
+            maxOffsetPx,
+            dampingPx,
+            hitSlopPx,
+        ) {
             if (!enabled) return@pointerInput
             val touchSlop = viewConfiguration.touchSlop
 
@@ -223,7 +249,7 @@ fun Modifier.jellyTouchInput(
                 val down = awaitFirstDown(requireUnconsumed = false)
                 if (spec.scrollSafe && down.isConsumed) return@awaitEachGesture
 
-                state.onPressStart(scope, reducedMotion)
+                state.onPressStart(scope, motionOff, pressSpring)
                 if (currentHapticOnPress) {
                     haptics.tick()
                 }
@@ -271,18 +297,18 @@ fun Modifier.jellyTouchInput(
                             }
                             val dx = JellyPhysics.rubberBand(rawDx, maxOffsetPx, dampingPx)
                             val dy = JellyPhysics.rubberBand(rawDy, maxOffsetPx, dampingPx)
-                            state.onDragSnap(scope, dx, dy, reducedMotion)
+                            state.onDragSnap(scope, dx, dy, motionOff)
                         } else {
                             if (hypot(rawDx.toDouble(), rawDy.toDouble()) > touchSlop * 0.4f) {
                                 change.consume()
                             }
                             val dx = JellyPhysics.rubberBand(rawDx, maxOffsetPx, dampingPx)
                             val dy = JellyPhysics.rubberBand(rawDy, maxOffsetPx, dampingPx)
-                            state.onDragSnap(scope, dx, dy, reducedMotion)
+                            state.onDragSnap(scope, dx, dy, motionOff)
                         }
                     }
                 } finally {
-                    state.onRelease(scope, reducedMotion)
+                    state.onRelease(scope, motionOff, reboundSpring)
                 }
             }
         }
@@ -299,14 +325,14 @@ fun Modifier.jellySurfaceTransform(
     luminousOverlayColor: Color,
     luminousRimColor: Color = Color.Unspecified,
 ): Modifier = composed {
-    val reducedMotion = rememberReducedMotion()
+    val motionOff = !CadenceMotion.isMotionEnabled(rememberEffectiveMotionSpeed())
     val density = LocalDensity.current
     val maxOffsetPx = remember(density, spec.maxOffset) { with(density) { spec.maxOffset.toPx() } }
     val rimStroke = remember(density) { Stroke(width = with(density) { 0.75.dp.toPx() }) }
 
     this.drawWithContent {
-        val dx = if (reducedMotion) 0f else state.offsetX.value
-        val dy = if (reducedMotion) 0f else state.offsetY.value
+        val dx = if (motionOff) 0f else state.offsetX.value
+        val dy = if (motionOff) 0f else state.offsetY.value
         val press = state.pressProgress.value.coerceIn(0f, 1.4f)
 
         // 静息态快路径：99% 空闲帧零 JellyStretchTransform 分配、零矩阵压栈
@@ -315,7 +341,7 @@ fun Modifier.jellySurfaceTransform(
             return@drawWithContent
         }
 
-        val stretch = if (reducedMotion) {
+        val stretch = if (motionOff) {
             JellyStretchTransform(0f, 0f, 0f, 1f, 1f, 0f)
         } else {
             JellyPhysics.computeDirectionalStretch(
@@ -326,7 +352,7 @@ fun Modifier.jellySurfaceTransform(
                 areaMode = spec.areaMode,
             )
         }
-        val swell = if (reducedMotion) 1f else 1f + (spec.pressSwellScale - 1f) * press
+        val swell = if (motionOff) 1f else 1f + (spec.pressSwellScale - 1f) * press
 
         withTransform({
             translate(left = dx, top = dy)
@@ -373,9 +399,9 @@ fun Modifier.jellyContentTransform(
     state: JellyTouchState,
     spec: JellyTouchSpec,
 ): Modifier = composed {
-    val reducedMotion = rememberReducedMotion()
+    val motionOff = !CadenceMotion.isMotionEnabled(rememberEffectiveMotionSpeed())
     this.graphicsLayer {
-        if (reducedMotion) return@graphicsLayer
+        if (motionOff) return@graphicsLayer
         val dx = state.offsetX.value
         val dy = state.offsetY.value
         val press = state.pressProgress.value.coerceIn(0f, 1.4f)

@@ -1,6 +1,5 @@
 package app.cadence.android.ui.schedule
 
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
@@ -62,9 +61,10 @@ import app.cadence.android.ui.motion.LocalMotionAnchorRegistry
 import app.cadence.android.ui.motion.LocalMotionSilentScroll
 import app.cadence.android.ui.motion.LocalMotionTabIndex
 import app.cadence.android.ui.motion.SharedMotionKeys
+import app.cadence.android.ui.motion.rememberEffectiveMotionSpeed
+import app.cadence.android.ui.theme.CadenceMotion
 import app.cadence.android.ui.theme.LinenCobaltSpacing
 import app.cadence.android.ui.theme.LinenCobaltTypography
-import app.cadence.android.ui.theme.LinenMotion
 import app.cadence.android.ui.theme.LocalLinenColors
 import app.cadence.android.ui.theme.rememberReducedMotion
 import kotlinx.coroutines.Job
@@ -133,6 +133,10 @@ fun TodayScheduleScreen(
     val colors = LocalLinenColors.current
     val haptics = LocalLinenHaptics.current
     val reducedMotion = rememberReducedMotion()
+    val effectiveMotionSpeed = rememberEffectiveMotionSpeed()
+    val surfaceSpring = remember(effectiveMotionSpeed) {
+        CadenceMotion.spatialSpring(CadenceMotion.Spatial.Surface, effectiveMotionSpeed)
+    }
     val scope = rememberCoroutineScope()
     val lifecycleOwner = LocalLifecycleOwner.current
     var today by remember { mutableStateOf(LocalDate.now()) }
@@ -182,7 +186,13 @@ fun TodayScheduleScreen(
 
     // 程序化翻日动画的 Job 句柄：任意新触摸按下即取消，保证动画可被手势立刻打断
     val jumpJobHolder = remember { arrayOfNulls<Job>(1) }
-    val stableJumpToDate: (LocalDate) -> Unit = remember(today, dayPagerState, scope, reducedMotion) {
+    val stableJumpToDate: (LocalDate) -> Unit = remember(
+        today,
+        dayPagerState,
+        scope,
+        reducedMotion,
+        surfaceSpring,
+    ) {
         { targetDate ->
             val offsetDays = ChronoUnit.DAYS.between(today, targetDate).toInt()
             val targetPage = (DAY_PAGER_CENTER + offsetDays).coerceIn(0, DAY_PAGER_COUNT - 1)
@@ -195,7 +205,7 @@ fun TodayScheduleScreen(
                         reducedMotion -> dayPagerState.scrollToPage(targetPage)
                         abs(delta) <= 6 -> dayPagerState.animateScrollToPage(
                             page = targetPage,
-                            animationSpec = tween(durationMillis = 250, easing = LinenMotion.EmphasizedEasing),
+                            animationSpec = surfaceSpring,
                         )
                         else -> {
                             // 跨周或大跨度回到今日：先静默落到相邻 1 页再顺滑滑入目标页，避免连滚几十页
@@ -204,7 +214,7 @@ fun TodayScheduleScreen(
                             dayPagerState.scrollToPage(prePage)
                             dayPagerState.animateScrollToPage(
                                 page = targetPage,
-                                animationSpec = tween(durationMillis = 230, easing = LinenMotion.EmphasizedEasing),
+                                animationSpec = surfaceSpring,
                             )
                         }
                     }

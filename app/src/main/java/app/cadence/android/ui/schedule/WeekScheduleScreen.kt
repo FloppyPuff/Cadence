@@ -5,7 +5,6 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateDpAsState
-import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandHorizontally
 import androidx.compose.animation.fadeIn
@@ -128,6 +127,7 @@ import app.cadence.android.ui.motion.MotionSpeedPreset
 import app.cadence.android.ui.motion.SharedMotionKeys
 import app.cadence.android.ui.motion.motionAnchor
 import app.cadence.android.ui.motion.rememberEffectiveMotionSpeed
+import app.cadence.android.ui.theme.CadenceMotion
 import app.cadence.android.ui.theme.DisplayFontFamily
 import app.cadence.android.ui.theme.LinenCobaltRadius
 import app.cadence.android.ui.theme.LinenCobaltSpacing
@@ -1380,6 +1380,8 @@ private fun TodayDateBadge(
 ) {
     val colors = LocalLinenColors.current
     val haptics = LocalLinenHaptics.current
+    val speed = rememberEffectiveMotionSpeed()
+    val pulseSpring = CadenceMotion.spatialSpring(CadenceMotion.Spatial.Micro, speed)
     val scale = remember { Animatable(1f) }
     var lastToken by remember { mutableIntStateOf(pulseState.token) }
 
@@ -1389,17 +1391,14 @@ private fun TodayDateBadge(
         lastToken = token
         scale.animateTo(
             targetValue = 0.86f,
-            animationSpec = tween(70, easing = LinenMotion.EmphasizedEasing),
+            animationSpec = tween(
+                CadenceMotion.effectsExitMs(speed, baseMs = 70),
+                easing = CadenceMotion.EffectsExitEasing,
+            ),
         )
         haptics.tick()
-        scale.animateTo(
-            targetValue = 1.08f,
-            animationSpec = spring(dampingRatio = 0.65f, stiffness = 420f),
-        )
-        scale.animateTo(
-            targetValue = 1f,
-            animationSpec = spring(dampingRatio = 0.65f, stiffness = 420f),
-        )
+        scale.animateTo(targetValue = 1.08f, animationSpec = pulseSpring)
+        scale.animateTo(targetValue = 1f, animationSpec = pulseSpring)
     }
 
     Box(

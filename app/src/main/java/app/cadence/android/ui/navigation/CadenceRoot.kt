@@ -11,6 +11,7 @@ import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -59,6 +60,7 @@ import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.onGloballyPositioned
@@ -66,6 +68,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.zIndex
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -147,6 +150,7 @@ import app.cadence.android.ui.schedule.TodayScheduleScreen
 import app.cadence.android.ui.schedule.WeekScheduleScreen
 import app.cadence.android.ui.swap.SwapScreen
 import app.cadence.android.ui.widget.WidgetHubScreen
+import app.cadence.android.ui.theme.CadenceMotion
 import app.cadence.android.ui.theme.LinenCobaltRadius
 import app.cadence.android.ui.theme.LinenCobaltSpacing
 import app.cadence.android.ui.theme.LinenCobaltStroke
@@ -161,6 +165,8 @@ import app.cadence.android.widget.TodayListWidgetReceiver
 import app.cadence.android.widget.WeekGridWidgetReceiver
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -247,6 +253,8 @@ fun CadenceRoot(
     var tabSwitchJob by remember { mutableStateOf<Job?>(null) }
     var tabSwitchTargetPage by remember { mutableIntStateOf(-1) }
     var tabSwitchToken by remember { mutableLongStateOf(0L) }
+    val tabCrossfadeAlpha = remember { Animatable(1f) }
+    val tabCrossfadeScale = remember { Animatable(1f) }
 
     // 首帧渲染完成后在后台线程预热全应用线性图标，消除冷启动首次切去「设置 / 今日」时的 lazy 矢量构建毛刺
     LaunchedEffect(Unit) {
@@ -284,13 +292,55 @@ fun CadenceRoot(
         isProgrammaticTabSwitch = true
 
         val scrollMs = motionProfile.tabPagerScrollMs
+        val distance = (clamped - tabPagerState.currentPage).absoluteValue
+        val crossJump = distance == 2 &&
+            animate &&
+            !reducedMotion &&
+            !liveDragSwitch &&
+            !fromDragRelease &&
+            motionProfile.isContainerTransformEnabled
 
-        // 0↔2 与 0↔1 / 1↔2 使用同一套 Pager 横向切页动画，保证点击任意 Tab 的切页语言一致
         tabSwitchJob = coroutineScope.launch(start = CoroutineStart.UNDISPATCHED) {
             try {
-                if (!animate || reducedMotion || scrollMs <= 0) {
+                if (crossJump) {
+                    // 0↔2 不扫过中间课表：EffectsExit 50ms 快速淡出 → 静默切页 → EffectsEnter 120ms 淡入
+                    // 高频连点时保留当前淡出进度，避免重新 snap 到 1 造成闪白
+                    tabCrossfadeAlpha.animateTo(
+                        targetValue = 0f,
+                        animationSpec = tween(
+                            durationMillis = CadenceMotion.effectsExitMs(effectiveMotionSpeed, baseMs = 50),
+                            easing = CadenceMotion.EffectsExitEasing,
+                        ),
+                    )
+                    tabPagerState.scrollToPage(clamped)
+                    tabCrossfadeScale.snapTo(0.988f)
+                    kotlinx.coroutines.coroutineScope {
+                        launch {
+                            tabCrossfadeAlpha.animateTo(
+                                targetValue = 1f,
+                                animationSpec = tween(
+                                    durationMillis = CadenceMotion.effectsEnterMs(effectiveMotionSpeed, baseMs = 120),
+                                    easing = CadenceMotion.EffectsEnterEasing,
+                                ),
+                            )
+                        }
+                        launch {
+                            tabCrossfadeScale.animateTo(
+                                targetValue = 1f,
+                                animationSpec = tween(
+                                    durationMillis = CadenceMotion.effectsEnterMs(effectiveMotionSpeed, baseMs = 120),
+                                    easing = CadenceMotion.EffectsEnterEasing,
+                                ),
+                            )
+                        }
+                    }
+                } else if (!animate || reducedMotion || scrollMs <= 0) {
+                    tabCrossfadeAlpha.snapTo(1f)
+                    tabCrossfadeScale.snapTo(1f)
                     tabPagerState.scrollToPage(clamped)
                 } else {
+                    tabCrossfadeAlpha.snapTo(1f)
+                    tabCrossfadeScale.snapTo(1f)
                     tabPagerState.animateScrollToPage(
                         page = clamped,
                         animationSpec = tween(
@@ -301,6 +351,10 @@ fun CadenceRoot(
                 }
             } finally {
                 if (tabSwitchToken == myToken) {
+                    withContext(NonCancellable) {
+                        tabCrossfadeAlpha.snapTo(1f)
+                        tabCrossfadeScale.snapTo(1f)
+                    }
                     tabSwitchTargetPage = -1
                     isProgrammaticTabSwitch = false
                 }
@@ -369,6 +423,12 @@ fun CadenceRoot(
     }
     DisposableEffect(anchorRegistry, primaryController, editorController) {
         anchorRegistry.bindHiddenKeyProvider { derivedHiddenAnchorKey }
+        anchorRegistry.bindSourceAlphaProvider { key ->
+            minOf(
+                editorController.sourceAlphaForKey(key),
+                primaryController.sourceAlphaForKey(key),
+            )
+        }
         anchorRegistry.bindFreezeUpdatesProvider {
             MotionConcurrencyPolicy.shouldFreezeAnchorUpdates(
                 entryVisible = primaryController.isVisible || editorController.isVisible,
@@ -382,6 +442,7 @@ fun CadenceRoot(
         }
         onDispose {
             anchorRegistry.bindHiddenKeyProvider { null }
+            anchorRegistry.bindSourceAlphaProvider(null)
             anchorRegistry.bindFreezeUpdatesProvider { false }
         }
     }
@@ -766,7 +827,10 @@ fun CadenceRoot(
                         },
                         reducedMotion = reducedMotion,
                         isOccludedProvider = {
-                            primaryController.isRestingOpaqueFullscreen || editorController.isRestingOpaqueFullscreen
+                            !primaryController.isPredictiveBackInFlight &&
+                                !editorController.isPredictiveBackInFlight &&
+                                (primaryController.isRestingOpaqueFullscreen ||
+                                    editorController.isRestingOpaqueFullscreen)
                         },
                     )
                     .background(colors.paper)
@@ -781,7 +845,13 @@ fun CadenceRoot(
                     userScrollEnabled = canSwipeToSchedule,
                     beyondViewportPageCount = 2,
                     key = { it },
-                    modifier = Modifier.fillMaxSize(),
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .graphicsLayer {
+                            alpha = tabCrossfadeAlpha.value
+                            scaleX = tabCrossfadeScale.value
+                            scaleY = tabCrossfadeScale.value
+                        },
                 ) { page ->
                     CompositionLocalProvider(LocalMotionTabIndex provides page) {
                         Box(modifier = Modifier.fillMaxSize()) {
@@ -855,7 +925,17 @@ fun CadenceRoot(
                     onBarTopPositioned = { barTopPx ->
                         anchorRegistry.updateBottomOccludingTopPx(barTopPx)
                     },
-                    modifier = Modifier.align(Alignment.BottomCenter),
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .graphicsLayer {
+                            // 仅做绘制期退让，不改变布局测量，不影响 onBarTopPositioned 的锚点保护
+                            val depth = maxOf(
+                                primaryController.effectiveDepthProgress,
+                                editorController.effectiveDepthProgress,
+                            )
+                            translationY = 20.dp.toPx() * depth
+                            alpha = (1f - depth * 1.15f).coerceIn(0f, 1f)
+                        },
                 )
             }
 
@@ -870,8 +950,12 @@ fun CadenceRoot(
                 isDark = colors.isDark,
                 reducedMotion = reducedMotion,
                 isOccludedProvider = {
-                    primaryController.isRestingOpaqueFullscreen || editorController.isRestingOpaqueFullscreen
+                    !primaryController.isPredictiveBackInFlight &&
+                        !editorController.isPredictiveBackInFlight &&
+                        (primaryController.isRestingOpaqueFullscreen ||
+                            editorController.isRestingOpaqueFullscreen)
                 },
+                modifier = Modifier.zIndex(0.5f),
             )
 
             // Z=1 第一层容器变形浮层：承载 7 个二级设置页 + 同窗口全屏 CourseDetailScreen；
@@ -884,10 +968,14 @@ fun CadenceRoot(
                 blockTouches = editorController.shouldBlockUnderlyingTouches,
                 modifier = Modifier
                     .fillMaxSize()
+                    .zIndex(1f)
                     .depthBackgroundTransition(
                         depthProgressProvider = { editorController.effectiveDepthProgress },
                         reducedMotion = reducedMotion,
-                        isOccludedProvider = { editorController.isRestingOpaqueFullscreen },
+                        isOccludedProvider = {
+                            !editorController.isPredictiveBackInFlight &&
+                                editorController.isRestingOpaqueFullscreen
+                        },
                     ),
             ) { route, dismissPrimary ->
                 when (route) {
@@ -1055,14 +1143,20 @@ fun CadenceRoot(
                 depthProgressProvider = { editorController.effectiveDepthProgress },
                 isDark = colors.isDark,
                 reducedMotion = reducedMotion,
-                isOccludedProvider = { editorController.isRestingOpaqueFullscreen },
+                isOccludedProvider = {
+                    !editorController.isPredictiveBackInFlight &&
+                        editorController.isRestingOpaqueFullscreen
+                },
+                modifier = Modifier.zIndex(1.5f),
             )
 
             // Z=2 第二层容器变形浮层：承载全屏课程新建 / 编辑页（支持从顶栏 `+` 原位展开或从详情页双层叠加推入）
             ContainerTransformHost(
                 controller = editorController,
                 predictiveBackEnabled = pendingDeleteItem == null && !showNotificationGuide,
-                modifier = Modifier.fillMaxSize(),
+                modifier = Modifier
+                    .fillMaxSize()
+                    .zIndex(2f),
             ) { currentTarget, dismissEditor ->
                 if (activeSchedule != null) {
                     CourseEditorScreen(

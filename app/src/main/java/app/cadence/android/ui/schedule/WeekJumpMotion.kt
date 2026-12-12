@@ -1,10 +1,8 @@
 package app.cadence.android.ui.schedule
 
 import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.Easing
 import androidx.compose.animation.core.SpringSpec
-import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.pager.PagerState
 import androidx.compose.runtime.Stable
@@ -15,6 +13,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import app.cadence.android.ui.motion.MotionSpeedPreset
+import app.cadence.android.ui.theme.CadenceMotion
 import app.cadence.android.ui.theme.LinenMotion
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
@@ -57,15 +56,14 @@ internal data class WeekJumpMotionSpec(
     val exitScale: Float,
     val enterScale: Float,
     val adjacentSpring: SpringSpec<Float>,
+    val enterSpring: SpringSpec<Float>,
+    val enterTranslationSpring: SpringSpec<Float>,
 ) {
-    val exitEasing: Easing = CubicBezierEasing(0.4f, 0f, 1f, 1f)
-    val enterEasing: Easing = CubicBezierEasing(0.16f, 1f, 0.30f, 1f)
+    val exitEasing: Easing = CadenceMotion.EffectsExitEasing
 
-    // EaseInCubic / EaseOutCubic：只作用于 alpha，位移与缩放仍走原有长尾曲线
-    val alphaExitEasing: Easing = Easing { t -> t * t * t }
-    val alphaEnterEasing: Easing = Easing { t ->
-        1f - (1f - t) * (1f - t) * (1f - t)
-    }
+    // 特效 Token：alpha 用陡峭退场 / 快速清晰入场，位移与缩放走 Surface 弹簧
+    val alphaExitEasing: Easing = CadenceMotion.EffectsExitEasing
+    val alphaEnterEasing: Easing = CadenceMotion.EffectsEnterEasing
 
     companion object {
         /** 旧周退场只压到近乎透明，避免交接瞬间出现纯白帧 */
@@ -79,53 +77,22 @@ internal data class WeekJumpMotionSpec(
         private const val EXIT_SCALE = 0.984f
         private const val ENTER_SCALE = 0.986f
 
-        fun forPreset(preset: MotionSpeedPreset): WeekJumpMotionSpec? = when (preset) {
-            MotionSpeedPreset.ELEGANT -> WeekJumpMotionSpec(
-                exitMs = 110,
-                enterMs = 270,
-                alphaInMs = 110,
+        fun forPreset(preset: MotionSpeedPreset): WeekJumpMotionSpec? {
+            if (!CadenceMotion.isMotionEnabled(preset)) return null
+            val effectsScale = CadenceMotion.effectiveEffectsScale(preset)
+            val surfaceSpring = CadenceMotion.spatialSpring(CadenceMotion.Spatial.Surface, preset)
+            return WeekJumpMotionSpec(
+                exitMs = CadenceMotion.effectsExitMs(preset, baseMs = 95),
+                enterMs = (270f * effectsScale).roundToInt(),
+                alphaInMs = CadenceMotion.effectsEnterMs(preset, baseMs = 110),
                 exitOffsetDp = EXIT_OFFSET_DP,
                 enterOffsetDp = ENTER_OFFSET_DP,
                 exitScale = EXIT_SCALE,
                 enterScale = ENTER_SCALE,
-                adjacentSpring = spring(
-                    dampingRatio = 0.90f,
-                    stiffness = 280f,
-                    visibilityThreshold = 0.001f,
-                ),
+                adjacentSpring = surfaceSpring,
+                enterSpring = surfaceSpring,
+                enterTranslationSpring = CadenceMotion.pixelSpring(CadenceMotion.Spatial.Surface, preset),
             )
-
-            MotionSpeedPreset.SMOOTH -> WeekJumpMotionSpec(
-                exitMs = 135,
-                enterMs = 335,
-                alphaInMs = 138,
-                exitOffsetDp = EXIT_OFFSET_DP,
-                enterOffsetDp = ENTER_OFFSET_DP,
-                exitScale = EXIT_SCALE,
-                enterScale = ENTER_SCALE,
-                adjacentSpring = spring(
-                    dampingRatio = 0.90f,
-                    stiffness = 360f,
-                    visibilityThreshold = 0.001f,
-                ),
-            )
-
-            MotionSpeedPreset.SNAPPY -> WeekJumpMotionSpec(
-                exitMs = 85,
-                enterMs = 205,
-                alphaInMs = 83,
-                exitOffsetDp = EXIT_OFFSET_DP,
-                enterOffsetDp = ENTER_OFFSET_DP,
-                exitScale = EXIT_SCALE,
-                enterScale = ENTER_SCALE,
-                adjacentSpring = spring(
-                    dampingRatio = 0.90f,
-                    stiffness = 520f,
-                    visibilityThreshold = 0.001f,
-                ),
-            )
-
-            MotionSpeedPreset.OFF -> null
         }
     }
 }
@@ -310,13 +277,13 @@ internal class WeekJumpAnimator(private val density: Density) {
             launch {
                 translationX.animateTo(
                     targetValue = 0f,
-                    animationSpec = tween(spec.enterMs, easing = spec.enterEasing),
+                    animationSpec = spec.enterTranslationSpring,
                 )
             }
             launch {
                 scale.animateTo(
                     targetValue = 1f,
-                    animationSpec = tween(spec.enterMs, easing = spec.enterEasing),
+                    animationSpec = spec.enterSpring,
                 )
             }
             launch {

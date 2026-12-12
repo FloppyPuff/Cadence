@@ -9,6 +9,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Paint
 import androidx.compose.ui.graphics.drawscope.ContentDrawScope
 import androidx.compose.ui.graphics.layer.GraphicsLayer
 import androidx.compose.ui.graphics.layer.drawLayer
@@ -71,6 +72,12 @@ class MotionAnchorRegistry {
     /** 单一隐藏态数据源提供器：由根级容器控制器绑定并在绘制阶段实时读取 */
     internal var hiddenKeyProvider: () -> String? by mutableStateOf({ null })
 
+    /**
+     * 源控件交叉淡变 alpha 提供器：
+     * 未绑定时退化为旧版 0/1 隐藏语义；绑定后展开首段 / 收起末段可在绘制阶段平滑过渡。
+     */
+    internal var sourceAlphaProvider: ((String) -> Float)? = null
+
     /** 坐标冻结门控：母页处于景深缩放（`progress > 0f`）期间冻结边界更新，防止 0.95x 偏移坐标污染静止槽位 */
     internal var freezeUpdatesProvider: () -> Boolean by mutableStateOf({ false })
 
@@ -107,11 +114,20 @@ class MotionAnchorRegistry {
         hiddenKeyProvider = provider
     }
 
+    fun bindSourceAlphaProvider(provider: ((String) -> Float)?) {
+        sourceAlphaProvider = provider
+    }
+
     fun bindFreezeUpdatesProvider(provider: () -> Boolean) {
         freezeUpdatesProvider = provider
     }
 
     fun isHidden(key: String): Boolean = hiddenKeyProvider() == key
+
+    fun sourceAlpha(key: String): Float {
+        sourceAlphaProvider?.let { return it(key).coerceIn(0f, 1f) }
+        return if (isHidden(key)) 0f else 1f
+    }
 
     val isUpdatesFrozen: Boolean
         get() = freezeUpdatesProvider()
@@ -423,6 +439,7 @@ private class MotionAnchorNode(
     private var lastCoordinates: LayoutCoordinates? = null
     private var registeredKey: String? = null
     private var registeredRegistry: MotionAnchorRegistry? = null
+    private val sourcePaint = Paint()
 
     fun updateParams(
         key: String,
@@ -512,7 +529,18 @@ private class MotionAnchorNode(
             drawContent()
             return
         }
-        if (registry.isHidden(key)) return
+        val sourceAlpha = registry.sourceAlpha(key)
+        if (sourceAlpha <= 0.001f) return
+        if (sourceAlpha < 0.999f) {
+            sourcePaint.alpha = sourceAlpha
+            drawContext.canvas.saveLayer(
+                Rect(0f, 0f, size.width, size.height),
+                sourcePaint,
+            )
+            drawContent()
+            drawContext.canvas.restore()
+            return
+        }
 
         if (captureSnapshot && registry.captureRequestKey == key && !registry.captureCompleted) {
             val layer = registry.captureTargetLayer

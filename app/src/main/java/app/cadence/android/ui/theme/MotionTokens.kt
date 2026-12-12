@@ -7,9 +7,8 @@ import android.provider.Settings
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.Easing
 import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.SpringSpec
-import androidx.compose.animation.core.spring
+import app.cadence.android.ui.motion.MotionSpeedPreset
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.ReadOnlyComposable
@@ -51,53 +50,40 @@ object LinenMotion {
     /** 卡片斜向扫光走过一遍的时长 */
     const val CARD_SHIMMER_MS = 620
 
-    /** 按压回弹弹簧：短促干脆，带轻微分量感 */
-    val PressSpring: SpringSpec<Float> = spring(
-        dampingRatio = 0.72f,
-        stiffness = 700f,
-    )
+    /** 按压回弹：Micro 空间弹簧（SMOOTH 基准）。 */
+    val PressSpring: SpringSpec<Float> =
+        CadenceMotion.spatialSpring(CadenceMotion.Spatial.Micro, MotionSpeedPreset.SMOOTH)
 
-    /** 开关滑块物理弹簧：微阻尼过冲收尾 */
-    val SwitchThumbSpring: SpringSpec<Float> = spring(
-        dampingRatio = 0.70f,
-        stiffness = 520f,
-    )
+    /** 开关滑块：Micro 空间弹簧。 */
+    val SwitchThumbSpring: SpringSpec<Float> =
+        CadenceMotion.spatialSpring(CadenceMotion.Spatial.Micro, MotionSpeedPreset.SMOOTH)
 
-    /** 弹窗与结果图标入场弹簧：克制抬升与自然落位 */
-    val PopSpring: SpringSpec<Float> = spring(
-        dampingRatio = 0.76f,
-        stiffness = Spring.StiffnessMediumLow,
-    )
+    /** 弹窗与结果图标入场：Micro 空间弹簧。 */
+    val PopSpring: SpringSpec<Float> =
+        CadenceMotion.spatialSpring(CadenceMotion.Spatial.Micro, MotionSpeedPreset.SMOOTH)
 
-    /** Tab 选中图标轻弹弹簧 */
-    val IconBounceSpring: SpringSpec<Float> = spring(
-        dampingRatio = 0.52f,
-        stiffness = 460f,
-    )
+    /** Tab 选中图标轻弹：Micro 空间弹簧。 */
+    val IconBounceSpring: SpringSpec<Float> =
+        CadenceMotion.spatialSpring(CadenceMotion.Spatial.Micro, MotionSpeedPreset.SMOOTH)
 
-    /** 液态果冻按钮按压微胀弹簧 */
-    val JellyPressSpring: SpringSpec<Float> = spring(
-        dampingRatio = 0.72f,
-        stiffness = 620f,
-    )
+    /** 液态果冻按压：Micro 空间弹簧。 */
+    val JellyPressSpring: SpringSpec<Float> =
+        CadenceMotion.spatialSpring(CadenceMotion.Spatial.Micro, MotionSpeedPreset.SMOOTH)
 
-    /** 液态果冻松手二阶弹性回弹弹簧（克制干脆、去晃动感） */
-    val JellyReboundSpring: SpringSpec<Float> = spring(
-        dampingRatio = 0.68f,
-        stiffness = 460f,
-    )
+    /** 液态果冻回弹：Micro 空间弹簧。 */
+    val JellyReboundSpring: SpringSpec<Float> =
+        CadenceMotion.spatialSpring(CadenceMotion.Spatial.Micro, MotionSpeedPreset.SMOOTH)
 
-    /** 底部悬浮导航栏液态滑块停靠回正弹簧 */
-    val TabLiquidSpring: SpringSpec<Float> = spring(
-        dampingRatio = 0.62f,
-        stiffness = 420f,
-    )
+    /** 底栏液态胶囊：Compact 空间弹簧。 */
+    val TabLiquidSpring: SpringSpec<Float> =
+        CadenceMotion.spatialSpring(CadenceMotion.Spatial.Compact, MotionSpeedPreset.SMOOTH)
 
-    /** 方案 B 横向展开极简液态胶囊槽位与滑块追随弹簧 */
-    val TabExpandSpring: SpringSpec<Float> = spring(
-        dampingRatio = 0.68f,
-        stiffness = 420f,
-    )
+    /** 底栏横向展开胶囊 / 分段滑块：Compact 空间弹簧。 */
+    val TabExpandSpring: SpringSpec<Float> =
+        CadenceMotion.spatialSpring(CadenceMotion.Spatial.Compact, MotionSpeedPreset.SMOOTH)
+
+    /** 颜色切换：临界阻尼，连点无跳色。 */
+    val ColorShiftSpring: SpringSpec<Float> = CadenceMotion.ColorShift
 }
 
 @Composable

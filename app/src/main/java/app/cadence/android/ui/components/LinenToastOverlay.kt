@@ -2,8 +2,6 @@ package app.cadence.android.ui.components
 
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.Spring
-import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -123,10 +121,10 @@ fun LinenToastOverlay(
             fadeIn(tween(durationMillis = 190, easing = LinenMotion.EmphasizedEasing)) +
                 scaleIn(
                     initialScale = 0.92f,
-                    animationSpec = spring(dampingRatio = 0.72f, stiffness = Spring.StiffnessMediumLow),
+                    animationSpec = LinenMotion.PopSpring,
                 ) +
                 slideInVertically(
-                    animationSpec = spring(dampingRatio = 0.75f, stiffness = Spring.StiffnessMediumLow),
+                    animationSpec = tween(220, easing = LinenMotion.EmphasizedEasing),
                 ) { with(density) { 10.dp.roundToPx() } }
         },
         exit = if (reducedMotion) {

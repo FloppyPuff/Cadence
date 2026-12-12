@@ -1,0 +1,73 @@
+package app.cadence.android.ui.theme
+
+import app.cadence.android.ui.motion.MotionSpeedPreset
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import kotlin.math.PI
+
+class CadenceMotionTest {
+
+    @Test
+    fun `responseToStiffness matches iOS physical conversion`() {
+        assertEquals(1754.6f, CadenceMotion.responseToStiffness(0.15f), 0.5f)
+        assertEquals(815.9f, CadenceMotion.responseToStiffness(0.22f), 0.5f)
+        assertEquals(438.6f, CadenceMotion.responseToStiffness(0.30f), 0.5f)
+
+        val response = 0.42f
+        val omega = (2.0 * PI / response).toFloat()
+        assertEquals(omega * omega, CadenceMotion.responseToStiffness(response), 0.0001f)
+        // 最低 50ms 护栏
+        assertEquals(CadenceMotion.responseToStiffness(0.05f), CadenceMotion.responseToStiffness(0.01f), 0.0001f)
+    }
+
+    @Test
+    fun `speed tiers scale period and damping without linear stiffness multiplication`() {
+        val snappy = CadenceMotion.speedSpec(MotionSpeedPreset.SNAPPY)
+        val elegant = CadenceMotion.speedSpec(MotionSpeedPreset.ELEGANT)
+        val smooth = CadenceMotion.speedSpec(MotionSpeedPreset.SMOOTH)
+
+        assertTrue(snappy.timeScale < smooth.timeScale)
+        assertTrue(smooth.timeScale < elegant.timeScale)
+
+        val snappySpring = CadenceMotion.spatialSpring(CadenceMotion.Spatial.Surface, MotionSpeedPreset.SNAPPY)
+        val elegantSpring = CadenceMotion.spatialSpring(CadenceMotion.Spatial.Surface, MotionSpeedPreset.ELEGANT)
+        val smoothSpring = CadenceMotion.spatialSpring(CadenceMotion.Spatial.Surface, MotionSpeedPreset.SMOOTH)
+        assertTrue(snappySpring.stiffness > smoothSpring.stiffness)
+        assertTrue(smoothSpring.stiffness > elegantSpring.stiffness)
+
+        listOf(
+            MotionSpeedPreset.ELEGANT,
+            MotionSpeedPreset.SMOOTH,
+            MotionSpeedPreset.SNAPPY,
+        ).forEach { preset ->
+            val damping = CadenceMotion.effectiveDamping(
+                CadenceMotion.Spatial.ContainerEnter.baseDamping,
+                preset,
+            )
+            assertTrue(damping in 0.68f..1f)
+        }
+    }
+
+    @Test
+    fun `off tier disables spatial and effects motion`() {
+        assertFalse(CadenceMotion.isMotionEnabled(MotionSpeedPreset.OFF))
+        assertEquals(0, CadenceMotion.effectsEnterMs(MotionSpeedPreset.OFF))
+        assertEquals(0, CadenceMotion.effectsExitMs(MotionSpeedPreset.OFF))
+        assertEquals(0f, CadenceMotion.effectiveEffectsScale(MotionSpeedPreset.OFF), 0.0001f)
+    }
+
+    @Test
+    fun `visibility thresholds are 120hz tail friendly`() {
+        assertEquals(0.0005f, CadenceMotion.NORMALIZED_VISIBILITY, 0.000001f)
+        assertEquals(0.5f, CadenceMotion.PIXEL_VISIBILITY, 0.0001f)
+        assertEquals(0.1f, CadenceMotion.DEGREE_VISIBILITY, 0.0001f)
+        assertEquals(0.25f, CadenceMotion.DP_VISIBILITY.value, 0.0001f)
+
+        val normalized = CadenceMotion.spatialSpring(CadenceMotion.Spatial.Micro, MotionSpeedPreset.ELEGANT)
+        assertEquals(0.0005f, normalized.visibilityThreshold ?: 0f, 0.000001f)
+        val pixels = CadenceMotion.pixelSpring(CadenceMotion.Spatial.Surface, MotionSpeedPreset.ELEGANT)
+        assertEquals(0.5f, pixels.visibilityThreshold ?: 0f, 0.0001f)
+    }
+}
