@@ -96,7 +96,7 @@ $env:JAVA_HOME = "C:\Program Files\Android\Android Studio\jbr"
 
 本项目采用 **GNU General Public License v3.0**，详见 [LICENSE](LICENSE)。
 
-这是一个强 copyleft 许可证：分发修改版时必须公开源代码，并以 GPL-3.0 授权，不能转为闭源分发。若你只需要保留所有权利、不允许任何复用，可改为 All Rights Reserved；若希望覆盖网络服务场景，可考虑 AGPL-3.0。
+这是一个强 copyleft 许可证：你可以自由使用、修改和分发本项目，但分发修改版时必须继续使用 GPL-3.0 并公开对应源代码，不能转为闭源分发。
 
 ## 致谢
 
