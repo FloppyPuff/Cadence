@@ -100,6 +100,7 @@ import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp as lerpColor
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
@@ -1323,6 +1324,14 @@ private fun LinenCompactSwitch(
         label = "switchThumbColor",
     )
     val drawUncheckedRim = !colors.isDark && !checked
+    // 深色近白强调色（极简墨灰）下，开关开启轨道降亮为温润浅灰白，缓解多排同开的眩光
+    val onTrackColor = remember(colors.isDark, colors.cobaltFill) {
+        if (colors.isDark && colors.cobaltFill.luminance() >= 0.70f) {
+            lerpColor(colors.cobaltFill, Color(0xFFC9C9CE), 0.30f)
+        } else {
+            colors.cobaltFill
+        }
+    }
     val density = LocalDensity.current
     val borderStrokeObj = remember(density) { Stroke(width = with(density) { LinenCobaltStroke.control.toPx() }) }
     val uncheckedRimStrokeObj = remember(density) { Stroke(width = with(density) { LinenCobaltStroke.hairline.toPx() }) }
@@ -1333,7 +1342,7 @@ private fun LinenCompactSwitch(
             .drawBehind {
                 val trackRadius = size.height / 2f
                 val progress = checkedProgressState.value.coerceIn(0f, 1f)
-                val trackColor = lerpColor(colors.well, colors.cobaltFill, progress)
+                val trackColor = lerpColor(colors.well, onTrackColor, progress)
                 drawRoundRect(
                     color = trackColor,
                     cornerRadius = CornerRadius(trackRadius, trackRadius),
@@ -1457,18 +1466,54 @@ fun LinenSegmentedPillRow(
         label = "segPillAlpha",
     )
 
-    val thumbBg = colors.segmentedThumbBg
-    // 深色轨道与胶囊原本只差约 3% 明度：胶囊底已由 Token 提亮，这里再把 0.75dp 描边从 15% 白提到 26% 白
-    val thumbBorder = if (colors.isDark) colors.borderControl.copy(alpha = 0.26f) else colors.borderControl
-    val trackBorder = colors.hairline
+    val trackBrush = if (colors.isDark) {
+        Brush.verticalGradient(
+            listOf(
+                lerpColor(colors.paper, Color.Black, 0.18f),
+                lerpColor(colors.paper, Color.Black, 0.10f),
+            ),
+        )
+    } else {
+        Brush.verticalGradient(
+            listOf(colors.well, lerpColor(colors.well, Color.Black, 0.045f)),
+        )
+    }
+    val trackBorderBrush = if (colors.isDark) {
+        Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.05f), Color.White.copy(alpha = 0.02f)))
+    } else {
+        Brush.verticalGradient(listOf(Color.Black.copy(alpha = 0.05f), Color.Black.copy(alpha = 0.02f)))
+    }
+    val thumbBrush = if (colors.isDark) {
+        Brush.verticalGradient(
+            listOf(
+                lerpColor(colors.card, Color.White, 0.11f),
+                lerpColor(colors.card, Color.White, 0.045f),
+            ),
+        )
+    } else {
+        Brush.verticalGradient(listOf(colors.card, lerpColor(colors.card, colors.well, 0.55f)))
+    }
+    val thumbBorderBrush = if (colors.isDark) {
+        Brush.verticalGradient(
+            0f to Color.White.copy(alpha = 0.18f),
+            1f to Color.White.copy(alpha = 0.02f),
+        )
+    } else {
+        Brush.verticalGradient(
+            0f to Color.White.copy(alpha = 0.85f),
+            1f to Color.Black.copy(alpha = 0.04f),
+        )
+    }
     val count = options.size
+    val selectedFg = if (colors.isDark) Color(0xFFF4F4F6) else colors.ink
+    val unselectedFg = if (colors.isDark) Color(0xFF8C8C92) else colors.secondary
 
     Box(
         modifier = modifier
             .fillMaxWidth()
             .height(38.dp)
-            .background(colors.well, CircleShape)
-            .border(LinenCobaltStroke.hairline, trackBorder, CircleShape)
+            .background(trackBrush, CircleShape)
+            .border(0.75.dp, trackBorderBrush, CircleShape)
             .padding(3.5.dp),
     ) {
         Row(
@@ -1488,15 +1533,17 @@ fun LinenSegmentedPillRow(
                         val radius = thumbH / 2f
 
                         drawRoundRect(
-                            color = thumbBg.copy(alpha = thumbBg.alpha * alpha),
+                            brush = thumbBrush,
+                            alpha = alpha,
                             topLeft = Offset(thumbLeft, 0f),
                             size = Size(thumbW, thumbH),
                             cornerRadius = CornerRadius(radius, radius),
                         )
-                        val strokePx = LinenCobaltStroke.control.toPx()
+                        val strokePx = 0.75.dp.toPx()
                         val halfStroke = strokePx / 2f
                         drawRoundRect(
-                            color = thumbBorder.copy(alpha = thumbBorder.alpha * alpha),
+                            brush = thumbBorderBrush,
+                            alpha = alpha,
                             topLeft = Offset(thumbLeft + halfStroke, halfStroke),
                             size = Size((thumbW - strokePx).coerceAtLeast(0f), (thumbH - strokePx).coerceAtLeast(0f)),
                             cornerRadius = CornerRadius(
@@ -1513,7 +1560,7 @@ fun LinenSegmentedPillRow(
                 val selected = index == selectedIndex
                 val slotInteraction = remember { MutableInteractionSource() }
                 val fgColor by animateColorAsState(
-                    targetValue = if (selected) colors.ink else colors.secondary,
+                    targetValue = if (selected) selectedFg else unselectedFg,
                     animationSpec = if (reducedMotion) {
                         tween(LinenMotion.REDUCED_MOTION_FADE_MS)
                     } else {
@@ -1526,8 +1573,8 @@ fun LinenSegmentedPillRow(
                 )
                 val reducedThumbModifier = if (reducedMotion && selected) {
                     Modifier
-                        .background(thumbBg, LinenCobaltRadius.BadgeShape)
-                        .border(LinenCobaltStroke.control, thumbBorder, LinenCobaltRadius.BadgeShape)
+                        .background(thumbBrush, LinenCobaltRadius.BadgeShape)
+                        .border(0.75.dp, thumbBorderBrush, LinenCobaltRadius.BadgeShape)
                 } else {
                     Modifier
                 }
@@ -1901,8 +1948,10 @@ private val TabBarLabelStyle = TextStyle(
 
 /**
  * 极简紧凑型悬浮 Tab 栏（液态弹簧 + 双层蒙版反色 + 恒定总宽槽位数学模型）：
+ * - 外层为「方案 A：统一悬浮玻璃底托」：顶光实体卵石胶囊（深色暗玻璃微渐变 / 浅色柔白悬浮胶囊 + 柔和投影），
+ *   内边距 `4dp`、总高 `60dp`；
  * - 固定几何：`compact = 58dp`、`expanded = 114dp`、内边距 `4dp`；任意 progress 下槽宽总和恒定；
- * - Layer 1 仅绘制未选中线框图标；Layer 2 绘制实心液态胶囊；Layer 3 用同一胶囊路径裁剪实心图标与标签，
+ * - Layer 1 仅绘制未选中线框图标；Layer 2 绘制抬升顶光磨砂胶囊；Layer 3 用同一胶囊路径裁剪实心图标与标签，
  *   胶囊内部绝不会残留深灰线框或半透明灰字；
  * - 单一 `Animatable<Float>` 驱动 progress，速度拉伸、纵向压扁、按压缩放、图标落定微表情全部在
  *   Layout / Draw / graphicsLayer 阶段读取，动画全程零重组；
@@ -1971,7 +2020,7 @@ fun LinenFloatingTabBar(
         totalInnerWidthPx
     }
 
-    val iconBoxDp = 22.dp
+    val iconBoxDp = 21.dp
     val iconBoxPx = with(density) { iconBoxDp.toPx() }
     val iconLabelGapPx = with(density) { 6.dp.toPx() }
     val labelSlideMaxPx = with(density) { 5.dp.toPx() }
@@ -2207,9 +2256,31 @@ fun LinenFloatingTabBar(
         }
     }
 
-    // C 方案「无界渐隐」：选中项为紧致墨黑/反色胶囊丸；Layer 3 使用 invertedInk 作为反色前景
-    val activePillBg = colors.invertedBg
-    val activePillContent = colors.invertedInk
+    // 方案 A：全暗玻璃底托 + 抬升磨砂灰选中胶囊（由主题 Dock 底色派生，三套暗色主题一致）
+    val activePillBrush = if (colors.isDark) {
+        Brush.verticalGradient(
+            listOf(
+                lerpColor(colors.tabBarSurfaceTop, Color.White, 0.10f),
+                lerpColor(colors.tabBarSurfaceTop, Color.White, 0.035f),
+            ),
+        )
+    } else {
+        Brush.verticalGradient(listOf(Color(0xFFEFEFF3), Color(0xFFE7E7EC)))
+    }
+    val activePillBorderBrush = if (colors.isDark) {
+        Brush.verticalGradient(
+            0f to Color.White.copy(alpha = 0.22f),
+            1f to Color.White.copy(alpha = 0.03f),
+        )
+    } else {
+        // 浅色底托为白色：选中胶囊改用冷浅灰 + 中性微描边，确保边界清晰不融底
+        Brush.verticalGradient(
+            0f to Color.Black.copy(alpha = 0.04f),
+            1f to Color.Black.copy(alpha = 0.08f),
+        )
+    }
+    val activePillContent = if (colors.isDark) Color(0xFFF4F4F6) else colors.ink
+    val inactivePillContent = if (colors.isDark) Color(0xFF8C8C92) else colors.tabUnselectedFg
 
     // 所有 provider 仅在 Layout / Draw / graphicsLayer 阶段读取，动画全程不触发三页树重组
     val progressProvider: () -> Float = { currentVisualProgress() }
@@ -2253,6 +2324,21 @@ fun LinenFloatingTabBar(
                 .padding(bottom = LinenCobaltSpacing.floatingDockBottomMargin)
                 .width(outerWidthDp)
                 .height(LinenCobaltSpacing.bottomNavHeight)
+                .drawBehind {
+                    // 柔和悬浮投影：仅绘制期，不参与布局与 onBarTopPositioned
+                    val shadowColor = if (colors.isDark) Color.Black else Color(0xFF969CA8)
+                    val baseAlpha = if (colors.isDark) 0.26f else 0.10f
+                    for (i in 1..3) {
+                        val expand = i * 3.5.dp.toPx()
+                        drawRoundRect(
+                            color = shadowColor.copy(alpha = baseAlpha / (i + 2)),
+                            topLeft = Offset(-expand, 2.dp.toPx() + expand * 0.35f),
+                            size = Size(size.width + expand * 2f, size.height + expand * 1.2f),
+                            cornerRadius = CornerRadius(size.height / 2f + expand, size.height / 2f + expand),
+                        )
+                    }
+                }
+                .linenPebbleSurface(shape = CircleShape, tone = LinenPebbleTone.ELEVATED)
                 .onGloballyPositioned { coords ->
                     if (coords.isAttached) {
                         currentOnBarTopPositioned?.invoke(coords.boundsInRoot().top)
@@ -2436,7 +2522,7 @@ fun LinenFloatingTabBar(
                     iconBoxDp = iconBoxDp,
                     iconBoxPx = iconBoxPx,
                     iconLabelGapPx = iconLabelGapPx,
-                    unselectedColor = colors.tabUnselectedFg,
+                    unselectedColor = inactivePillContent,
                     progressProvider = progressProvider,
                     jumpingProvider = jumpingProvider,
                     jumpTProvider = jumpTProvider,
@@ -2456,7 +2542,8 @@ fun LinenFloatingTabBar(
                     labelSlideMaxPx = labelSlideMaxPx,
                     labelCoverageFadePx = labelCoverageFadePx,
                     activeColor = activePillContent,
-                    pillColor = activePillBg,
+                    pillBrush = activePillBrush,
+                    pillBorderBrush = activePillBorderBrush,
                     progressProvider = progressProvider,
                     jumpingProvider = jumpingProvider,
                     jumpTProvider = jumpTProvider,
@@ -2542,7 +2629,7 @@ private fun TabBarInactiveLayer(
             maxHeight = totalH,
         )
 
-        // 语义热区向上下各扩 innerPad，达到与 54dp 外轨一致的 ≥48dp 可点高度
+        // 语义热区向上下各扩 innerPad，达到与 60dp 外轨一致的 ≥48dp 可点高度
         val semanticHeight = (totalH + innerPadPx * 2f).roundToInt()
         val semanticTop = -innerPadPx.roundToInt()
         val semanticPlaceables = ArrayList<androidx.compose.ui.layout.Placeable>(count)
@@ -2615,7 +2702,8 @@ private fun TabBarActiveLayer(
     labelSlideMaxPx: Float,
     labelCoverageFadePx: Float,
     activeColor: Color,
-    pillColor: Color,
+    pillBrush: Brush,
+    pillBorderBrush: Brush,
     progressProvider: () -> Float,
     jumpingProvider: () -> Boolean,
     jumpTProvider: () -> Float,
@@ -2692,7 +2780,12 @@ private fun TabBarActiveLayer(
                             cornerRadius = CornerRadius(size.height / 2f, size.height / 2f),
                         ),
                     )
-                    drawPath(capsulePath, color = pillColor)
+                    drawPath(capsulePath, brush = pillBrush)
+                    drawPath(
+                        path = capsulePath,
+                        brush = pillBorderBrush,
+                        style = Stroke(width = 0.75.dp.toPx()),
+                    )
                     clipPath(capsulePath) {
                         contentScope.drawContent()
                     }
@@ -2821,8 +2914,10 @@ private fun TabBarActiveLayer(
 
 /**
  * 顶栏无投影正圆形图标按钮：
- * - `38dp` 正圆（`CircleShape`）+ `bgSubtle` 底 + `0.75dp borderControl` 超细描边，完全零阴影；
- * - 搭配 `0.985f` 清脆微缩与 `bgPressed` 按压反馈。
+ * - `38dp`（可覆写）正圆 + 顶光实体卵石材质（深色柔灰 / 浅色柔白微渐变 + 0.75dp 顶亮底隐渐变边），完全零阴影；
+ * - `surfaceVisible = false` 供聚合胶囊内的子按钮复用点击与按压，但不再画第二层圆底；
+ * - 深色模式图标统一温润高白 `#EDEDEF`，配合 `1.8dp` 圆头线性图标笔触；
+ * - 搭配 `0.985f` 清脆微缩与按压缩放反馈。
  */
 @Composable
 fun LinenTopBarIconButton(
@@ -2831,25 +2926,34 @@ fun LinenTopBarIconButton(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     isAccent: Boolean = false,
+    surfaceVisible: Boolean = true,
+    buttonSize: androidx.compose.ui.unit.Dp = 38.dp,
+    iconSize: androidx.compose.ui.unit.Dp = 20.dp,
 ) {
     val colors = LocalLinenColors.current
     val shape = CircleShape
-    val bgColor = if (isAccent) colors.cobaltSoft else colors.well
-    val borderColor = if (isAccent) colors.cobaltRest else colors.borderControl
-    val fg = if (isAccent) colors.cobalt else colors.ink
+    val fg = when {
+        isAccent -> colors.cobalt
+        colors.isDark -> Color(0xFFEDEDEF)
+        else -> colors.ink
+    }
 
-    val surfaceModifier = Modifier
-        .clip(shape)
-        .background(bgColor)
-        .border(LinenCobaltStroke.control, borderColor, shape)
+    val surfaceModifier = if (surfaceVisible) {
+        Modifier.linenPebbleSurface(
+            shape = shape,
+            tone = if (isAccent) LinenPebbleTone.ACCENT else LinenPebbleTone.SECONDARY,
+        )
+    } else {
+        Modifier
+    }
 
     JellyInteractive(
         spec = JellyTouchSpec.Circular,
         shape = shape,
         luminousOverlayColor = if (isAccent) colors.cobalt.copy(alpha = 0.08f) else colors.bgPressed.copy(alpha = 0.7f),
-        luminousRimColor = if (isAccent) colors.cobaltRest else colors.borderControl,
+        luminousRimColor = if (isAccent) colors.cobaltRest else Color.Transparent,
         onClick = onClick,
-        modifier = modifier.size(38.dp),
+        modifier = modifier.size(buttonSize),
         surfaceModifier = surfaceModifier,
         hapticOnPress = true,
         hapticOnClick = true,
@@ -2858,7 +2962,7 @@ fun LinenTopBarIconButton(
             imageVector = icon,
             contentDescription = contentDescription,
             tint = fg,
-            modifier = Modifier.size(18.dp),
+            modifier = Modifier.size(iconSize),
         )
     }
 }

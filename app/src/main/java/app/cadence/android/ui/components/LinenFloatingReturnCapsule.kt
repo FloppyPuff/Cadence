@@ -71,9 +71,7 @@ fun LinenFloatingReturnCapsule(
             ambientColor = Color.Black.copy(alpha = shadowAlpha * 0.8f),
             spotColor = Color.Black.copy(alpha = shadowAlpha),
         )
-        .clip(fabShape)
-        .background(colors.card)
-        .border(LinenCobaltStroke.control, colors.borderControl, fabShape)
+        .linenPebbleSurface(shape = fabShape, tone = LinenPebbleTone.ELEVATED)
 
     val enter = when {
         motionOff -> EnterTransition.None

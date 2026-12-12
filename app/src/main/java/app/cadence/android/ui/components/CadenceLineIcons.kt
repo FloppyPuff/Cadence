@@ -10,12 +10,12 @@ import androidx.compose.ui.graphics.vector.path
 import androidx.compose.ui.unit.dp
 
 /**
- * 全应用统一 `1.5.dp` 细线性单色空心图标集（24×24 视口），
+ * 全应用统一 `1.8.dp` 线性单色空心图标集（24×24 视口），
  * 消除实心与线性混用，保证全站图标视觉重量一致、锐利克制。
  */
 object CadenceLineIcons {
 
-    private const val STROKE = 1.5f
+    private const val STROKE = 1.8f
 
     private inline fun lineIcon(
         name: String,

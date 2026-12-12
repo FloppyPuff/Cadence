@@ -24,7 +24,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
@@ -36,8 +38,10 @@ import app.cadence.android.domain.model.DayScheduleResult
 import app.cadence.android.domain.util.WeekRangeFormatter
 import app.cadence.android.ui.components.CadenceLineIcons
 import app.cadence.android.ui.components.LinenGroupedCard
+import app.cadence.android.ui.components.LinenPebbleTone
 import app.cadence.android.ui.components.LinenPrimaryButton
 import app.cadence.android.ui.components.LinenPrimaryButtonStyle
+import app.cadence.android.ui.components.linenPebbleAnchorColor
 import app.cadence.android.ui.components.LinenTopBarIconButton
 import app.cadence.android.ui.components.linenPressScale
 import app.cadence.android.ui.haptics.LocalLinenHaptics
@@ -187,10 +191,11 @@ private fun TodayHeaderAddButton(
     val colors = LocalLinenColors.current
     Box(
         modifier = Modifier
+            .size(42.dp)
             .motionAnchor(
                 key = anchorKey,
-                cornerRadiusDp = 19f,
-                surfaceColor = colors.well,
+                cornerRadiusDp = 21f,
+                surfaceColor = linenPebbleAnchorColor(LinenPebbleTone.SECONDARY),
                 viewportClipProvider = viewportClipProvider,
                 respectBottomOccludingBar = true,
             )
@@ -200,6 +205,8 @@ private fun TodayHeaderAddButton(
             icon = CadenceLineIcons.Plus,
             contentDescription = "添加课程",
             onClick = onClick,
+            buttonSize = 42.dp,
+            iconSize = 20.dp,
         )
     }
 }
@@ -331,7 +338,20 @@ internal fun TodayWeekStrip(
                                 onSelect(date)
                             }
                         }
-                        .background(if (selected) colors.ink else Color.Transparent, cellShape)
+                        .background(
+                            when {
+                                !selected -> Brush.verticalGradient(listOf(Color.Transparent, Color.Transparent))
+                                // 深色模式：今日高亮方块由纯色升级为顶亮底柔的高反差浅色渐变（由反色 Token 派生）
+                                colors.isDark -> Brush.verticalGradient(
+                                    listOf(
+                                        lerp(colors.invertedBg, Color.White, 0.45f),
+                                        lerp(colors.invertedBg, Color.Black, 0.01f),
+                                    ),
+                                )
+                                else -> Brush.verticalGradient(listOf(colors.ink, colors.ink))
+                            },
+                            cellShape,
+                        )
                         .padding(vertical = 6.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
@@ -496,8 +516,8 @@ private fun TodayMessageCard(
                     .motionAnchor(
                         key = addAnchorKey,
                         cornerRadiusDp = 21f,
-                        surfaceColor = colors.cobaltFill,
-                        accentColor = colors.cobaltFill,
+                        surfaceColor = linenPebbleAnchorColor(LinenPebbleTone.HIGH_CONTRAST),
+                        accentColor = linenPebbleAnchorColor(LinenPebbleTone.HIGH_CONTRAST),
                         viewportClipProvider = viewportClipProvider,
                         respectBottomOccludingBar = true,
                     )
@@ -510,6 +530,7 @@ private fun TodayMessageCard(
                     text = "添加课程",
                     leadingIcon = CadenceLineIcons.PlusBold,
                     style = LinenPrimaryButtonStyle.PILL,
+                    pebbleTone = LinenPebbleTone.HIGH_CONTRAST,
                     onClick = onAdd,
                 )
             }

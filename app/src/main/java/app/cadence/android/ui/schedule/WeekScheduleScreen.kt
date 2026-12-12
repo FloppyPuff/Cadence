@@ -114,8 +114,11 @@ import app.cadence.android.ui.components.CourseGridCard
 import app.cadence.android.ui.components.LinenBottomDockContentSpacer
 import app.cadence.android.ui.components.LinenBottomDockScrim
 import app.cadence.android.ui.components.LinenFloatingReturnCapsule
+import app.cadence.android.ui.components.LinenPebbleTone
 import app.cadence.android.ui.components.LinenTopBarIconButton
 import app.cadence.android.ui.components.linenEdgeArrivalHaptics
+import app.cadence.android.ui.components.linenPebbleAnchorColor
+import app.cadence.android.ui.components.linenPebbleSurface
 import app.cadence.android.ui.components.linenPressScale
 import app.cadence.android.ui.haptics.LocalLinenHaptics
 import app.cadence.android.ui.motion.BindMotionPagerDismiss
@@ -709,38 +712,50 @@ private fun WeekScheduleTopBar(
             }
         }
 
-        // 右侧三枚无投影正圆形按键（38dp 正圆、零阴影）
-        // 「今天」快捷语义随上下文切换：浏览其他周时先折跃回当前周，已在本周则切到今日 Tab
-        LinenTopBarIconButton(
-            icon = CadenceLineIcons.CalendarToday,
-            contentDescription = if (isOtherWeek) "回到本周" else "切换今日视图",
-            isAccent = false,
-            onClick = if (isOtherWeek) onJumpToCurrentWeek else onJumpToTodayTab,
-        )
-        Spacer(Modifier.width(8.dp))
-        Box(
+        // 三键聚合胶囊：只给中间 + 保留独立 motionAnchor，其余按钮仅绘制期按压反馈
+        Row(
             modifier = Modifier
-                .motionAnchor(
-                    key = SharedMotionKeys.createAction("week_topbar_add"),
-                    cornerRadiusDp = 19f,
-                    surfaceColor = colors.well,
-                )
-                .motionPressScale(),
+                .height(42.dp)
+                .linenPebbleSurface(CircleShape, LinenPebbleTone.SECONDARY)
+                .padding(horizontal = 4.dp, vertical = 2.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(2.dp),
         ) {
             LinenTopBarIconButton(
-                icon = CadenceLineIcons.Plus,
-                contentDescription = "添加课程",
+                icon = CadenceLineIcons.CalendarToday,
+                contentDescription = if (isOtherWeek) "回到本周" else "切换今日视图",
                 isAccent = false,
-                onClick = onAddCourseClick,
+                surfaceVisible = false,
+                onClick = if (isOtherWeek) onJumpToCurrentWeek else onJumpToTodayTab,
+                modifier = Modifier.motionPressScale(),
+            )
+            Box(
+                modifier = Modifier
+                    .size(38.dp)
+                    .motionAnchor(
+                        key = SharedMotionKeys.createAction("week_topbar_add"),
+                        cornerRadiusDp = 19f,
+                        surfaceColor = linenPebbleAnchorColor(LinenPebbleTone.SECONDARY),
+                    )
+                    .motionPressScale(),
+            ) {
+                LinenTopBarIconButton(
+                    icon = CadenceLineIcons.Plus,
+                    contentDescription = "添加课程",
+                    isAccent = false,
+                    surfaceVisible = false,
+                    onClick = onAddCourseClick,
+                )
+            }
+            LinenTopBarIconButton(
+                icon = CadenceLineIcons.ArrowsSwap,
+                contentDescription = "切换课表",
+                isAccent = false,
+                surfaceVisible = false,
+                onClick = onSwitchScheduleHint,
+                modifier = Modifier.motionPressScale(),
             )
         }
-        Spacer(Modifier.width(8.dp))
-        LinenTopBarIconButton(
-            icon = CadenceLineIcons.ArrowsSwap,
-            contentDescription = "切换课表",
-            isAccent = false,
-            onClick = onSwitchScheduleHint,
-        )
     }
 }
 

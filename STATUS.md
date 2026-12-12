@@ -1,11 +1,11 @@
 # Current Status
 
-## 交接快照（2026-12-12 · 分支 `feat/ui-polish`）
+## 交接快照（2026-12-13 · 分支 `feat/ui-polish`）
 
-- 分支：`feat/ui-polish`（基线 `48a25e9`、STATUS 精简 `daa8133`）；最新系统级精修已随本次提交进入分支，未 push。
-- 验证：`compileDebugKotlin` / `assembleDebug`（D8）通过；`testDebugUnitTest` **169 tests / 0 failures**；`assembleRelease`（R8）通过，APK `2026-12-12 23:43`。
+- 分支：`feat/ui-polish`（基线 `48a25e9`、动效精修 `c058384`）；本轮「顶光实体卵石 + 功能聚合胶囊 + 全暗玻璃 Dock」材质升级尚未提交，未 push。
+- 验证：`compileDebugKotlin` / `assembleDebug`（D8）通过；`testDebugUnitTest` **169 tests / 0 failures**；`assembleRelease`（R8）通过，APK `2026-12-13 00:20`。
 - **尚未真机验收**：`adb devices` 无设备，APK 未安装到 PMW110。
-- 局域网：`http://10.33.3.248:8080/hlutnrn3qi/`；APK SHA-256 `A599FAED4603C74C226F1CD29991067EBAC9EFC7DC582DD866996F6AE5235D0E`。
+- 局域网：`http://10.33.3.248:8080/hlutnrn3qi/`；APK SHA-256 `B7635DEB01F6BA0A028FB8109B747B52F4BA0554965E56C7D23CAABAB8FFC4F7`。
 
 ## 已落地
 
@@ -15,6 +15,11 @@
 - **零命中重构**：移除保活外层 `fillMaxSize()`，使用 loose 约束 + `Constraints.fixed(maxW,maxH)` 测量内层；`layout(0,0)` 不再产生 `(+W/2,+H/2)` 首帧瞬移。
 - **已迁移场景**：今日 `+` / 空态胶囊、课程卡 ↔ 详情、设置行 ↔ 二级页、共享 BottomSheet、跨周折跃、`0↔2` 切页、作息页 Opaque Push、底栏/分段/开关/按压。
 - **UI**：主 CTA 48dp、次级 44dp、今日/周视图排版、深色对比度、小组件与吸顶渐隐等既有收口保留。
+- **顶光实体卵石材质（2026-12-13）**：新增 `Modifier.linenPebbleSurface(shape, tone)`，底色由 `card` / `tabBarSurfaceTop` / `cobalt` / `danger` / `invertedBg` 派生（三套主题零写死），描边统一 `0.75dp` 顶亮底隐纵向渐变；覆盖顶栏圆钮、聚合胶囊、次级/危险按钮、卡片操作按钮、分段轨道与滑块、悬浮返回胶囊。
+- **课表顶栏聚合胶囊**：3 个 38dp 子槽位收进 `42dp` 单枚胶囊（内边距 `4×2dp`），仅中间 `+` 挂 `motionAnchor(cornerRadiusDp = 19f)`，`surfaceColor = linenPebbleAnchorColor(SECONDARY)`。
+- **方案 A 悬浮 Dock**：`bottomNavHeight 54 → 60dp`，外层 `ELEVATED` 卵石胶囊 + 三层柔和投影；选中胶囊改为 Dock 底色抬升磨砂渐变（`White@10% → @3.5%`），选中字 `#F4F4F6`、未选中 `#8C8C92`；深色景深退让收敛为 `translationY 12dp × depth`、`alpha = (1 - depth × .55).coerceIn(.45f, 1f)`。
+- **高反差主视觉**：`+ 添加课程` 改 `HIGH_CONTRAST` 卵石（深色由 `invertedBg` 派生近白 `#F0F0F3 → #E1E1E4`；浅色保持品牌实心 CTA 并补极轻顶亮渐变），日历今日高亮方块使用同一深色顶亮底柔渐变；两者 `motionAnchor.surfaceColor` 均取 `linenPebbleAnchorColor(...)`。
+- **明暗细节收口（2026-12-13 末轮，零动效改动）**：浅色 Dock 选中胶囊 `#EFEFF3 → #E7E7EC` + `Black 4% → 8%` 描边；新增 `CARD_SECONDARY` 卵石（仅浅色 `#F4F4F7 → #ECECF0` + `Black 4% → 10%` 边，深色同 `SECONDARY`）用于纯白卡内 `编辑` / `样式 · 100%` / `添加`；配色风格选中卡改 1dp 顶深底浅渐变边（深 `White 45% → 16%` / 浅 `Black 35% → 14%`）+ 轻微抬升底色；深色近白强调色（极简墨灰）下 Switch 开启轨道降亮至约 `#DCDCE0`。
 
 ## 待办
 
@@ -27,7 +32,7 @@
 - 纯本地离线优先：不声明 `INTERNET`，禁止网络请求、埋点、广告与厂商推送 SDK。
 - Room v3（6 表）不可扁平化；调休只写 `schedule_swaps`，冲突判定过滤已结束/非本周课程。
 - 流体云：`POST_PROMOTED_NOTIFICATIONS` + `ProgressStyle`；链式单闹钟用 `setExact`，禁止 `setAlarmClock`。
-- 底部 Tab 使用墨黑/反色胶囊；三段式 Z 轴容器与 `settledPage` 手势隔离不可破坏。
+- 底部 Tab 为「全暗玻璃底托 + 抬升磨砂选中胶囊」；三段式 Z 轴容器与 `settledPage` 手势隔离不可破坏。
 - 日常构建保留 Gradle daemon + configuration cache；`--no-daemon` 仅用于 CI/冷启动复现。
 
 ## 验证命令
@@ -53,3 +58,4 @@ adb install -r app\build\outputs\apk\release\app-release.apk
 - **2026-12-10**：今日 B/C 双版式、课程详情改版、底栏 C、2×2 小组件、DB v3。
 - **2026-12-11**：CTA/顶栏/底栏统一；周视图折跃与白屏收口；容器变换、Shared Axis、BottomSheet、微观残影收口。
 - **2026-12-12**：`CadenceMotion` 全站收口；容器交接、景深、底栏退让与零命中布局修复；提交 `48a25e9`。
+- **2026-12-13**：顶光实体卵石材质体系、课表顶栏聚合胶囊、分段控制器去框、方案 A 全暗玻璃 Dock 与高反差主视觉统一；末轮浅色 Dock 选中胶囊、白卡中性按钮、配色卡选中边与墨灰 Switch 眩光收口。

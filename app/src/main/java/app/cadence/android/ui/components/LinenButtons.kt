@@ -43,7 +43,8 @@ enum class LinenPrimaryButtonTone {
 /**
  * 一级主按钮（Primary CTA — 纯平零阴影）：
  * - 全站统一为全圆角胶囊：通栏 48dp、独立紧凑 42dp，杜绝矩形黑块与胶囊语言割裂；
- * - 纯 `accent` (`cobaltFill`) 底 + 柔白字 (`onCobalt`)，禁止渐变、阴影与外发光；
+ * - 默认纯 `accent` (`cobaltFill`) 底 + 柔白字 (`onCobalt`)；传 [pebbleTone] 时改为顶光实体卵石材质
+ *   （如今日页空态 `+ 添加课程` 的高反差浅色渐变）；
  * - 按压时切入轻量 `0.985f` 弹簧微缩与极克制压暗反馈，配合触感反馈。
  */
 @Composable
@@ -56,6 +57,7 @@ fun LinenPrimaryButton(
     tone: LinenPrimaryButtonTone = LinenPrimaryButtonTone.ACCENT,
     enabled: Boolean = true,
     hapticOnClick: Boolean = true,
+    pebbleTone: LinenPebbleTone? = null,
 ) {
     val colors = LocalLinenColors.current
     val isCompact = style == LinenPrimaryButtonStyle.PILL
@@ -77,6 +79,7 @@ fun LinenPrimaryButton(
     val borderColor = if (enabled) Color.Transparent else colors.hairline
     val fg = when {
         !enabled -> colors.tertiary
+        pebbleTone == LinenPebbleTone.HIGH_CONTRAST && colors.isDark -> colors.invertedInk
         tone == LinenPrimaryButtonTone.INK -> colors.invertedInk
         else -> colors.onCobalt
     }
@@ -86,16 +89,20 @@ fun LinenPrimaryButton(
         colors.primaryLuminousOverlay
     }
 
-    val surfaceModifier = Modifier
-        .clip(shape)
-        .background(bgColor)
-        .then(
-            if (borderColor != Color.Transparent) {
-                Modifier.border(LinenCobaltStroke.control, borderColor, shape)
-            } else {
-                Modifier
-            },
-        )
+    val surfaceModifier = if (pebbleTone != null && enabled) {
+        Modifier.linenPebbleSurface(shape = shape, tone = pebbleTone)
+    } else {
+        Modifier
+            .clip(shape)
+            .background(bgColor)
+            .then(
+                if (borderColor != Color.Transparent) {
+                    Modifier.border(LinenCobaltStroke.control, borderColor, shape)
+                } else {
+                    Modifier
+                },
+            )
+    }
 
     JellyInteractive(
         spec = JellyTouchSpec.WideButton,
@@ -138,10 +145,10 @@ fun LinenPrimaryButton(
 }
 
 /**
- * 二级操作按钮 / 危险操作按钮（零阴影、同高 44dp、全圆角胶囊、同 0.75dp 细边框）：
- * - 次要态（Secondary）：`bgSubtle` (`well`) + `0.75dp borderControl` + `inkPrimary`；
- * - 危险态（Danger）：淡红 `8%` 底 (`dangerSoft`) + `0.75dp` 红边框 (`dangerBorder`) + `danger` 红字。
- * - 圆角与通栏主 CTA 统一为 `PillShape`，仅以 44dp 高度与浅底描边保持次级权重。
+ * 二级操作按钮 / 危险操作按钮（零阴影、同高 44dp、全圆角胶囊）：
+ * - 统一改用顶光实体卵石材质：次级 `SECONDARY`（深色柔灰微渐变 / 浅色柔白微渐变 + 顶亮底隐渐变边）；
+ * - 危险态：低饱和暗红实体填充（`DANGER`）+ 极细顶光微红渐变边，不再使用四周均等红框。
+ * - 圆角与通栏主 CTA 统一为 `PillShape`，仅以 44dp 高度与柔光层级保持次级权重。
  */
 @Composable
 fun LinenSecondaryButton(
@@ -156,27 +163,28 @@ fun LinenSecondaryButton(
     val colors = LocalLinenColors.current
     val shape = LinenCobaltRadius.PillShape
 
-    val bgColor: Color = when {
-        !enabled -> colors.well
-        isDanger -> colors.dangerSoft
-        else -> colors.well
-    }
-    val borderColor: Color = when {
-        !enabled -> colors.hairline
-        isDanger -> colors.dangerBorder
-        else -> colors.borderControl
-    }
     val fg: Color = when {
         !enabled -> colors.tertiary
         isDanger -> colors.danger
         else -> colors.ink
     }
-    val pressRim = if (isDanger) colors.danger.copy(alpha = 0.35f) else colors.borderControl
+    val pressRim = if (isDanger) {
+        colors.danger.copy(alpha = 0.22f)
+    } else {
+        Color.White.copy(alpha = if (colors.isDark) 0.10f else 0.35f)
+    }
 
-    val surfaceModifier = Modifier
-        .clip(shape)
-        .background(bgColor)
-        .border(LinenCobaltStroke.control, borderColor, shape)
+    val surfaceModifier = if (enabled) {
+        Modifier.linenPebbleSurface(
+            shape = shape,
+            tone = if (isDanger) LinenPebbleTone.DANGER else LinenPebbleTone.SECONDARY,
+        )
+    } else {
+        Modifier
+            .clip(shape)
+            .background(colors.well)
+            .border(LinenCobaltStroke.control, colors.hairline, shape)
+    }
 
     JellyInteractive(
         spec = JellyTouchSpec.WideButton,
@@ -234,16 +242,6 @@ fun LinenTopBarTonalButton(
 ) {
     val colors = LocalLinenColors.current
     val shape = LinenCobaltRadius.PillShape
-    val bg = when (tone) {
-        LinenCardActionTone.ACCENT -> colors.cobaltSoft
-        LinenCardActionTone.NEUTRAL -> colors.well
-        LinenCardActionTone.DANGER -> colors.dangerSoft
-    }
-    val border = when (tone) {
-        LinenCardActionTone.ACCENT -> colors.cobaltRest
-        LinenCardActionTone.NEUTRAL -> colors.borderControl
-        LinenCardActionTone.DANGER -> colors.dangerBorder
-    }
     val fg = when (tone) {
         LinenCardActionTone.ACCENT -> colors.cobalt
         LinenCardActionTone.NEUTRAL -> colors.ink
@@ -256,14 +254,18 @@ fun LinenTopBarTonalButton(
     }
     val rim = when (tone) {
         LinenCardActionTone.ACCENT -> colors.cobalt.copy(alpha = 0.36f)
-        LinenCardActionTone.NEUTRAL -> colors.borderControl
-        LinenCardActionTone.DANGER -> colors.dangerBorder
+        LinenCardActionTone.NEUTRAL -> Color.White.copy(alpha = if (colors.isDark) 0.10f else 0.35f)
+        LinenCardActionTone.DANGER -> colors.danger.copy(alpha = 0.22f)
     }
 
-    val surfaceModifier = Modifier
-        .clip(shape)
-        .background(bg)
-        .border(LinenCobaltStroke.control, border, shape)
+    val surfaceModifier = Modifier.linenPebbleSurface(
+        shape = shape,
+        tone = when (tone) {
+            LinenCardActionTone.ACCENT -> LinenPebbleTone.ACCENT
+            LinenCardActionTone.NEUTRAL -> LinenPebbleTone.SECONDARY
+            LinenCardActionTone.DANGER -> LinenPebbleTone.DANGER
+        },
+    )
 
     JellyInteractive(
         spec = JellyTouchSpec.TopBarCapsule,
@@ -286,7 +288,7 @@ fun LinenTopBarTonalButton(
                     imageVector = leadingIcon,
                     contentDescription = null,
                     tint = fg,
-                    modifier = Modifier.size(15.dp),
+                    modifier = Modifier.size(16.dp),
                 )
                 Spacer(Modifier.width(5.dp))
             }
@@ -372,17 +374,28 @@ fun LinenCompactTonalButton(
 ) {
     val colors = LocalLinenColors.current
     val shape = LinenCobaltRadius.PillShape
+    // 深色保持品牌点缀语言；浅色下位于纯白卡内，改用中性浅灰卵石避免顶边融底
+    val pebbleTone = if (colors.isDark) LinenPebbleTone.ACCENT else LinenPebbleTone.CARD_SECONDARY
+    val fg = if (colors.isDark) colors.cobalt else colors.ink
 
-    val surfaceModifier = Modifier
-        .clip(shape)
-        .background(colors.cobaltSoft)
-        .border(LinenCobaltStroke.control, colors.cobaltRest, shape)
+    val surfaceModifier = Modifier.linenPebbleSurface(
+        shape = shape,
+        tone = pebbleTone,
+    )
 
     JellyInteractive(
         spec = if (scrollSafe) JellyTouchSpec.CardAction else JellyTouchSpec.TopBarCapsule,
         shape = shape,
-        luminousOverlayColor = colors.cobalt.copy(alpha = 0.08f),
-        luminousRimColor = colors.cobalt.copy(alpha = 0.36f),
+        luminousOverlayColor = if (colors.isDark) {
+            colors.cobalt.copy(alpha = 0.08f)
+        } else {
+            colors.bgPressed.copy(alpha = 0.60f)
+        },
+        luminousRimColor = if (colors.isDark) {
+            colors.cobalt.copy(alpha = 0.36f)
+        } else {
+            Color.Black.copy(alpha = 0.10f)
+        },
         onClick = onClick,
         modifier = modifier.defaultMinSize(minHeight = 34.dp),
         surfaceModifier = surfaceModifier,
@@ -398,14 +411,14 @@ fun LinenCompactTonalButton(
                 Icon(
                     imageVector = leadingIcon,
                     contentDescription = null,
-                    tint = colors.cobalt,
+                    tint = fg,
                     modifier = Modifier.size(14.5.dp),
                 )
                 Spacer(Modifier.width(5.dp))
             }
             Text(
                 text = text,
-                color = colors.cobalt,
+                color = fg,
                 style = LinenCobaltTypography.action.copy(
                     fontSize = 13.sp,
                     fontWeight = FontWeight.Medium,
@@ -423,11 +436,10 @@ enum class LinenCardActionTone {
 }
 
 /**
- * 卡片内扁平细描边胶囊按钮（如「复制」「编辑」「删除」「设为当前」「样式 · 100%」）：
- * - 统一全圆角胶囊 + `34dp` 高 + `0.75dp` 细描边 + 完全零阴影；
- * - NEUTRAL（次要）：`bgSubtle` + `0.75dp borderControl` + `inkPrimary`；
- * - ACCENT（点缀）：淡 `accent` 底 + `0.75dp accent` 细边 + `accent` 字；
- * - DANGER（危险）：淡红 `8%` 底 + `0.75dp` 红边 + 红字。
+ * 卡片内胶囊操作按钮（如「复制」「编辑」「删除」「设为当前」「样式 · 100%」）：
+ * - 统一全圆角胶囊 + `34dp` 高 + 完全零阴影；
+ * - 顶光实体卵石材质：NEUTRAL（次要）柔灰 / ACCENT（点缀）柔和品牌填充 / DANGER（危险）低饱和暗红实体填充，
+ *   统一使用 0.75dp 顶亮底隐渐变边，去掉四周均等实线框。
  */
 @Composable
 fun LinenCardActionButton(
@@ -441,16 +453,6 @@ fun LinenCardActionButton(
     val colors = LocalLinenColors.current
     val shape = LinenCobaltRadius.PillShape
 
-    val bgColor = when (tone) {
-        LinenCardActionTone.NEUTRAL -> colors.well
-        LinenCardActionTone.ACCENT -> colors.cobaltSoft
-        LinenCardActionTone.DANGER -> colors.dangerSoft
-    }
-    val borderColor = when (tone) {
-        LinenCardActionTone.NEUTRAL -> colors.borderControl
-        LinenCardActionTone.ACCENT -> colors.cobaltRest
-        LinenCardActionTone.DANGER -> colors.dangerBorder
-    }
     val fgColor = when (tone) {
         LinenCardActionTone.NEUTRAL -> colors.ink
         LinenCardActionTone.ACCENT -> colors.cobalt
@@ -461,17 +463,26 @@ fun LinenCardActionButton(
         LinenCardActionTone.ACCENT -> colors.cobalt.copy(alpha = 0.08f)
         LinenCardActionTone.DANGER -> colors.danger.copy(alpha = 0.08f)
     }
+    val pressRim = when (tone) {
+        LinenCardActionTone.NEUTRAL -> Color.White.copy(alpha = if (colors.isDark) 0.10f else 0.35f)
+        LinenCardActionTone.ACCENT -> colors.cobalt.copy(alpha = 0.30f)
+        LinenCardActionTone.DANGER -> colors.danger.copy(alpha = 0.22f)
+    }
 
-    val surfaceModifier = Modifier
-        .clip(shape)
-        .background(bgColor)
-        .border(LinenCobaltStroke.control, borderColor, shape)
+    val surfaceModifier = Modifier.linenPebbleSurface(
+        shape = shape,
+        tone = when (tone) {
+            LinenCardActionTone.NEUTRAL -> LinenPebbleTone.CARD_SECONDARY
+            LinenCardActionTone.ACCENT -> LinenPebbleTone.ACCENT
+            LinenCardActionTone.DANGER -> LinenPebbleTone.DANGER
+        },
+    )
 
     JellyInteractive(
         spec = JellyTouchSpec.CardAction,
         shape = shape,
         luminousOverlayColor = pressOverlay,
-        luminousRimColor = borderColor,
+        luminousRimColor = pressRim,
         onClick = onClick,
         modifier = modifier.defaultMinSize(minHeight = 34.dp),
         surfaceModifier = surfaceModifier,

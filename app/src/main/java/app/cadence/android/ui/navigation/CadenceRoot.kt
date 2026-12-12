@@ -935,8 +935,9 @@ fun CadenceRoot(
                                 editorController.effectiveDepthProgress,
                             )
                             if (colors.isDark) {
-                                translationY = 20.dp.toPx() * depth
-                                alpha = (1f - depth * 1.15f).coerceIn(0f, 1f)
+                                // 深色 Dock 已无刺眼白斑，退让收敛为从容跟手的一体景深
+                                translationY = 12.dp.toPx() * depth
+                                alpha = (1f - depth * 0.55f).coerceIn(0.45f, 1f)
                             } else {
                                 // 浅色模式让底栏留在奶油模糊层内，仅做轻微景深跟随
                                 translationY = 8.dp.toPx() * depth

@@ -50,6 +50,8 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.ParentDataModifier
 import androidx.compose.ui.semantics.Role
@@ -551,8 +553,28 @@ fun AppearanceScreen(
                                     val itemInteraction = remember(preset) { MutableInteractionSource() }
                                     val canvasDot = if (colors.isDark) preset.darkCanvasPreview else preset.lightCanvasPreview
                                     val accentDot = if (colors.isDark) preset.darkAccentPreview else preset.lightAccentPreview
-                                    val itemBg = if (selected) colors.cobaltSoft else colors.well
-                                    val itemBorder = if (selected) colors.cobalt else colors.hairline
+                                    // 轻微抬升底色 + 柔和纵向渐变描边（深色顶亮、浅色顶深），与上方分段控件语言统一
+                                    val itemBg = if (selected) {
+                                        lerp(colors.card, colors.cobalt, if (colors.isDark) 0.10f else 0.06f)
+                                    } else {
+                                        colors.well
+                                    }
+                                    val selectedBorderBrush = if (colors.isDark) {
+                                        Brush.verticalGradient(
+                                            0f to Color.White.copy(alpha = 0.45f),
+                                            1f to Color.White.copy(alpha = 0.16f),
+                                        )
+                                    } else {
+                                        Brush.verticalGradient(
+                                            0f to Color.Black.copy(alpha = 0.35f),
+                                            1f to Color.Black.copy(alpha = 0.14f),
+                                        )
+                                    }
+                                    val itemBorderBrush: Brush = if (selected) {
+                                        selectedBorderBrush
+                                    } else {
+                                        SolidColor(colors.hairline)
+                                    }
                                     val itemBorderWidth = if (selected) 1.dp else LinenCobaltStroke.hairline
 
                                     Column(
@@ -561,7 +583,7 @@ fun AppearanceScreen(
                                             .linenPressScale(itemInteraction, pressedScale = 0.97f)
                                             .clip(LinenCobaltRadius.ButtonShape)
                                             .background(itemBg)
-                                            .border(itemBorderWidth, itemBorder, LinenCobaltRadius.ButtonShape)
+                                            .border(itemBorderWidth, itemBorderBrush, LinenCobaltRadius.ButtonShape)
                                             .clickable(
                                                 interactionSource = itemInteraction,
                                                 indication = null,

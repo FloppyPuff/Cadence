@@ -642,7 +642,7 @@ object LinenCobaltSpacing {
     /** 与文字左边缘严格对齐的细分割线起始缩进（16dp 行距 + 18dp 裸露图标 + 12dp 间距） */
     val insetDividerStart = 46.dp
     /** 底部紧凑悬浮胶囊导航栏高度与安全底距 */
-    val bottomNavHeight = 54.dp
+    val bottomNavHeight = 60.dp
     val floatingDockBottomMargin = 12.dp
     /** 底部悬浮底栏后方纯画布色渐变遮罩高度（上缘柔和渐隐，底栏区域严格 100% 不透明，防滚动内容穿帮） */
     val floatingDockScrimHeight = 104.dp
