@@ -31,29 +31,46 @@
 - **`release`**：启用 R8 混淆与资源收缩（AOT 满血 120Hz）；当前保留 `signingConfig = signingConfigs.getByName("debug")`，便于个人真机无缝覆盖安装并保留本地课表数据（变更签名配置前须征得用户确认）。
 - **`harness`**：独立包名 `app.cadence.android.harness` 与独立数据库，仅该变体编译 `app/src/harness/` 下的 `HarnessSeedReceiver`，用于无损真机测试「正在上课」流体云实况通知与后台恢复链路，绝不触碰真实课表数据。
 
-### 2.3 常用命令（Windows PowerShell 7 / `pwsh`）
+### 2.3 分场景构建流程（Windows PowerShell 7 / `pwsh`）
+
+> 统一先设置 JDK；所有命令都保留 Gradle/Kotlin daemon 与 configuration cache。
+> 实测基线：纯 Kotlin 增量 `1–2s`（含 KSP 约 `8–11s`）；Release（R8 + lintVital）`1–2 分钟`。
+> 本机已对项目根目录、`C:\Users\fjh28\.gradle`、Android SDK、JBR 添加 Windows Defender 排除；新机器需以管理员身份补做，否则全量构建会明显变慢。
+
 ```powershell
-# 统一使用 Android Studio 内置 JBR 21
+# 统一使用 Android Studio 内置 JBR 21（每个新终端执行一次）
 $env:JAVA_HOME = "D:\Software\Tool\AndroidStudio\jbr"
+```
 
-# 日常增量编译：保留 Gradle/Kotlin daemon + configuration cache，避免单次 daemon 启动税
-.\gradlew.bat compileDebugKotlin
+| 场景 | 命令 | 说明 |
+| :--- | :--- | :--- |
+| 改 UI / 颜色 / 文案（内循环） | `.\gradlew.bat compileDebugKotlin` | 默认选择，保留 KSP 正确性 |
+| 纯 Compose 迭代且本轮未碰注解 | `.\gradlew.bat compileDebugKotlin -x kspDebugKotlin` | 复用上次生成代码，省约 7s；**改过 Room/Hilt 注解后严禁使用** |
+| 本轮有逻辑 / 单测改动 | `.\gradlew.bat testDebugUnitTest` | 27 个测试类 / 169 tests |
+| 只跑核心单测 | `.\gradlew.bat testDebugUnitTest --tests "app.cadence.android.ui.motion.*" --tests "app.cadence.android.reminder.*" --tests "app.cadence.android.widget.*"` | 动效 / 提醒 / 小组件快速回归 |
+| 发版 / 真机验收 / 局域网分发 | `.\gradlew.bat assembleRelease` | **只跑这一个**，不要再串 `assembleDebug` |
+| 内部快速 Release（赶时间） | `.\gradlew.bat assembleRelease -x lintVitalAnalyzeRelease -x lintVitalRelease` | lint 不改变 APK 字节；里程碑 / 正式验收必须跑完整版 |
+| 需要断点调试 / Layout Inspector | `.\gradlew.bat assembleDebug` | Debug 含 `material-icons-extended`，dex 约 13s、APK 约 34MB，非必要不打 |
+| 真机流体云播种 | `.\gradlew.bat assembleHarness` 后执行下方 broadcast | 独立包名与数据库，不触碰真实课表 |
+| 排查任务耗时 | `.\gradlew.bat assembleRelease --profile` | 报告在 `build/reports/profile/`，仅在 Release 输入有变化时跑一次 |
+| 依赖离线（可选） | 任意命令追加 `--offline` | 本轮不新增依赖时使用，避免镜像抖动 |
 
-# 全量单元测试（25 个测试类）+ R8 Release 打包
-.\gradlew.bat testDebugUnitTest assembleRelease
-
-# 仅运行动效、提醒与小组件核心单元测试
-.\gradlew.bat testDebugUnitTest --tests "app.cadence.android.ui.motion.*" --tests "app.cadence.android.reminder.*" --tests "app.cadence.android.widget.*"
-
+```powershell
 # 构建 harness 测试包并现场播种「正在上课」流体云数据
 .\gradlew.bat assembleHarness
 adb shell am broadcast -a app.cadence.harness.SEED -n app.cadence.android.harness/app.cadence.android.harness.HarnessSeedReceiver
 ```
-> 日常开发不要再加 `--no-daemon`：该参数会为每次构建 fork 一次性 daemon，配置/启动开销显著。仅在 CI 或需要完全冷启动复现时临时追加。
+
+> 构建纪律（禁止项）：
+> - 不要加 `--no-daemon`：该参数会为每次构建 fork 一次性 daemon，配置/启动开销显著。仅在 CI 或需要完全冷启动复现时临时追加。
+> - 不要用 `clean` 解决缓存问题，优先 `--rerun-tasks` 精确定位。
+> - 不要为提速关闭 R8 / full mode。
+> - `-x kspDebugKotlin` 仅限「本轮未改任何 Room/Hilt 注解」的纯 UI 迭代；单测与发版不得跳过 KSP。
 
 ### 2.4 局域网发版（用户固定要求）
 - **每次完成代码修改并构建通过后，自动将最新 Release APK 重新发布到局域网**，无需用户再次提醒。
-- 若本轮只运行了 `compileDebugKotlin` / `testDebugUnitTest` 而未重建 release，先补 `assembleRelease`，再分发；不要分享过期 APK。
+- 发版只跑 `.\gradlew.bat assembleRelease`，不要串跑 `assembleDebug`；若本轮只运行了 `compileDebugKotlin` / `testDebugUnitTest` 而未重建 release，先补 `assembleRelease`，再分发；不要分享过期 APK。
+- 平时可用 `-x lintVitalAnalyzeRelease -x lintVitalRelease` 缩短内部 Release；但每个里程碑 / 正式验收轮次必须跑一次完整 `assembleRelease`（含 lintVital）后再分发。
 - 复用现有临时分享服务：`%TEMP%\opencode\cadence-lan-share`（端口 `8080`，页面 token `hlutnrn3qi`，绑定 `0.0.0.0`）。重启服务以加载新 APK，并回报下载页、直链和 SHA-256。
 - 分享脚本、页面与 APK 副本只放临时目录，不写入仓库；不得提交 token、临时产物或个人课表导出。
 
