@@ -100,5 +100,5 @@ $env:JAVA_HOME = "C:\Program Files\Android\Android Studio\jbr"
 
 ## 致谢
 
-- [Space Grotesk](https://github.com/floriankarsten/space-grotesk)（SIL Open Font License 1.1）
+- [Space Grotesk](https://github.com/floriankarsten/space-grotesk)（SIL Open Font License 1.1，全文见 [licenses/OFL-SpaceGrotesk.txt](licenses/OFL-SpaceGrotesk.txt)）
 - Jetpack Compose、Room、Hilt、Glance、WorkManager 等 Android 开源项目
