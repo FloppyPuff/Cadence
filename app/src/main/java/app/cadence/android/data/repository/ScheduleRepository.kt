@@ -59,7 +59,6 @@ interface ScheduleRepository {
 
     suspend fun setThemeMode(mode: LinenThemeMode)
     suspend fun setColorScheme(scheme: LinenColorScheme)
-    suspend fun setUseDynamicColor(enabled: Boolean)
     suspend fun setHapticsEnabled(enabled: Boolean)
     suspend fun setMotionSpeed(preset: MotionSpeedPreset)
     suspend fun setTodayLayoutStyle(style: TodayLayoutStyle)

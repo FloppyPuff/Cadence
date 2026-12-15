@@ -30,7 +30,7 @@ enum class WidgetPreviewKind {
 
 /**
  * 4 款桌面小组件的纯 Compose 微型骨架预览（零图片依赖，天然适配浅色/深色与动态取色）：
- * - `2×2` 聚焦进度条卡
+ * - `2×2` 聚焦 Hero 卡
  * - `4×2` 左侧时间轴今日日程
  * - `4×2` 今明双列对比卡
  * - `4×4` 整周莫兰迪色块网格
@@ -46,8 +46,7 @@ fun WidgetMiniSkeletonPreview(
     Box(
         modifier = modifier
             .size(width = 94.dp, height = 82.dp)
-            .background(colors.well, bayShape)
-            .border(LinenCobaltStroke.hairline, colors.hairline, bayShape),
+            .background(colors.well, bayShape),
         contentAlignment = Alignment.Center,
     ) {
         Canvas(modifier = Modifier.size(width = 82.dp, height = 70.dp)) {
@@ -85,14 +84,12 @@ private fun DrawScope.drawMiniWidgetFrame(
     )
 }
 
-/** 2×2 静态 Hero：日期/状态微页头 + 大字号教室骨架 + 底部静态剩余课光谱 */
+/** 2×2 静态 Hero：日期/状态微页头 + 占满剩余高度的大字号教室骨架 + 课名/教师 */
 private fun DrawScope.drawFocus2x2(colors: LinenCobaltColors) {
     val boxSize = size.height * 0.92f
     val left = (size.width - boxSize) / 2f
     val top = (size.height - boxSize) / 2f
     val pad = 6.dp.toPx()
-    val accent = if (colors.isDark) colors.cobalt else colors.cobaltFill
-    val teal = if (colors.isDark) Color(0xFF2DD4BF) else Color(0xFF0EA5A4)
     val inkBar = colors.ink.copy(alpha = if (colors.isDark) 0.82f else 0.74f)
     val subBar = colors.tertiary.copy(alpha = 0.52f)
 
@@ -102,7 +99,7 @@ private fun DrawScope.drawFocus2x2(colors: LinenCobaltColors) {
     drawRoundRect(
         color = colors.ink,
         topLeft = Offset(left + pad, top + pad),
-        size = Size(18.dp.toPx(), 6.dp.toPx()),
+        size = Size(24.dp.toPx(), 6.dp.toPx()),
         cornerRadius = CornerRadius(3.dp.toPx(), 3.dp.toPx()),
     )
     drawRoundRect(
@@ -112,9 +109,9 @@ private fun DrawScope.drawFocus2x2(colors: LinenCobaltColors) {
         cornerRadius = CornerRadius(3.dp.toPx(), 3.dp.toPx()),
     )
 
-    // Hero 底板：Hero 时间眉标 + 大号教室骨架 + 课名/教师
+    // Hero 底板：占满剩余高度（时间眉标 + 大号教室骨架 + 课名/教师）
     val heroTop = top + pad + 9.dp.toPx()
-    val heroBottom = top + boxSize - pad - 11.dp.toPx()
+    val heroBottom = top + boxSize - pad
     val heroLeft = left + pad
     val heroW = boxSize - pad * 2f
     drawRoundRect(
@@ -143,45 +140,9 @@ private fun DrawScope.drawFocus2x2(colors: LinenCobaltColors) {
     )
     drawRoundRect(
         color = inkBar.copy(alpha = inkBar.alpha * 0.7f),
-        topLeft = Offset(heroLeft + 4.dp.toPx(), heroTop + 21.dp.toPx()),
+        topLeft = Offset(heroLeft + 4.dp.toPx(), heroBottom - 8.dp.toPx()),
         size = Size(heroW * 0.58f, 3.dp.toPx()),
         cornerRadius = CornerRadius(1.5.dp.toPx(), 1.5.dp.toPx()),
-    )
-
-    // 底部静态光谱：轨道 + 理论/实验/理论色块 + 右侧「光谱」微标签
-    val barY = top + boxSize - pad - 4.dp.toPx()
-    val barW = heroW - 11.dp.toPx()
-    val barH = 4.dp.toPx()
-    drawRoundRect(
-        color = colors.well,
-        topLeft = Offset(heroLeft, barY),
-        size = Size(barW, barH),
-        cornerRadius = CornerRadius(barH / 2f, barH / 2f),
-    )
-    val segW = barW * 0.2f
-    drawRoundRect(
-        color = accent,
-        topLeft = Offset(heroLeft, barY),
-        size = Size(segW, barH),
-        cornerRadius = CornerRadius(barH / 2f, barH / 2f),
-    )
-    drawRoundRect(
-        color = teal,
-        topLeft = Offset(heroLeft + segW + 2.dp.toPx(), barY),
-        size = Size(segW * 0.8f, barH),
-        cornerRadius = CornerRadius(barH / 2f, barH / 2f),
-    )
-    drawRoundRect(
-        color = accent.copy(alpha = 0.42f),
-        topLeft = Offset(heroLeft + segW * 2.1f, barY),
-        size = Size(segW * 1.2f, barH),
-        cornerRadius = CornerRadius(barH / 2f, barH / 2f),
-    )
-    drawRoundRect(
-        color = subBar,
-        topLeft = Offset(heroLeft + barW + 3.dp.toPx(), barY),
-        size = Size(6.dp.toPx(), 2.4.dp.toPx()),
-        cornerRadius = CornerRadius(1.2.dp.toPx(), 1.2.dp.toPx()),
     )
 }
 

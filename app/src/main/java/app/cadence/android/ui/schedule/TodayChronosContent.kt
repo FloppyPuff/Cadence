@@ -1,8 +1,9 @@
 package app.cadence.android.ui.schedule
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -35,8 +36,11 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.semantics.Role
@@ -48,13 +52,19 @@ import app.cadence.android.domain.model.CourseConflictGroup
 import app.cadence.android.domain.util.WeekRangeFormatter
 import app.cadence.android.ui.components.CadenceLineIcons
 import app.cadence.android.ui.components.LinenFullDivider
+import app.cadence.android.ui.components.linenBentoCardSurface
+import app.cadence.android.ui.components.linenObsidianSheenSurface
+import app.cadence.android.ui.components.linenPearlAnchorSurface
 import app.cadence.android.ui.components.linenPressScale
 import app.cadence.android.ui.haptics.LocalLinenHaptics
+import app.cadence.android.ui.motion.MotionSpeedPreset
 import app.cadence.android.ui.motion.motionAnchor
 import app.cadence.android.ui.motion.motionPressScale
+import app.cadence.android.ui.motion.rememberEffectiveMotionSpeed
+import app.cadence.android.ui.theme.CadenceMotion
+import app.cadence.android.ui.theme.LinenCobaltRadius
 import app.cadence.android.ui.theme.LinenCobaltStroke
 import app.cadence.android.ui.theme.LinenCobaltTypography
-import app.cadence.android.ui.theme.LinenMotion
 import app.cadence.android.ui.theme.LocalLinenColors
 import app.cadence.android.ui.theme.rememberReducedMotion
 import java.time.LocalDate
@@ -179,14 +189,14 @@ private fun TodayChronosPastCollapsed(
 ) {
     val colors = LocalLinenColors.current
     val haptics = LocalLinenHaptics.current
+    val effectiveSpeed = rememberEffectiveMotionSpeed()
+    val resolvedSpeed = if (reducedMotion) MotionSpeedPreset.OFF else effectiveSpeed
+    val motionOff = !CadenceMotion.isMotionEnabled(resolvedSpeed)
     var expanded by remember(pageDate) { mutableStateOf(false) }
     val interaction = remember { MutableInteractionSource() }
     val chevronRotation by animateFloatAsState(
         targetValue = if (expanded) 180f else 0f,
-        animationSpec = tween(
-            durationMillis = if (reducedMotion) 0 else 220,
-            easing = LinenMotion.EmphasizedEasing,
-        ),
+        animationSpec = CadenceMotion.angleSpec(CadenceMotion.Spatial.Surface, resolvedSpeed),
         label = "chronosPastChevron",
     )
     val last = doneCourses.last()
@@ -194,9 +204,10 @@ private fun TodayChronosPastCollapsed(
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(TodayCourseShape)
-            .background(colors.card)
-            .border(LinenCobaltStroke.hairline, colors.hairline, TodayCourseShape),
+            .linenBentoCardSurface(
+                shape = TodayCourseShape,
+                elevation = 12.dp,
+            ),
     ) {
         Row(
             modifier = Modifier
@@ -247,19 +258,32 @@ private fun TodayChronosPastCollapsed(
         }
         AnimatedVisibility(
             visible = expanded,
-            enter = if (reducedMotion) {
-                fadeIn(tween(LinenMotion.REDUCED_MOTION_FADE_MS))
+            enter = if (motionOff) {
+                EnterTransition.None
             } else {
                 expandVertically(
-                    tween(LinenMotion.PANEL_EXPAND_MS, easing = LinenMotion.EmphasizedEasing),
-                ) + fadeIn(tween(180, delayMillis = 80))
+                    CadenceMotion.spatialSpecIntSize(CadenceMotion.Spatial.Surface, resolvedSpeed),
+                ) + fadeIn(
+                    CadenceMotion.Effects.enterSpec(
+                        preset = resolvedSpeed,
+                        spatial = CadenceMotion.Spatial.Surface,
+                        ratio = 0.40f,
+                        delayMillis = 50,
+                    ),
+                )
             },
-            exit = if (reducedMotion) {
-                fadeOut(tween(LinenMotion.REDUCED_MOTION_FADE_MS))
+            exit = if (motionOff) {
+                ExitTransition.None
             } else {
                 shrinkVertically(
-                    tween(LinenMotion.PANEL_COLLAPSE_MS, easing = LinenMotion.EmphasizedEasing),
-                ) + fadeOut(tween(100))
+                    CadenceMotion.spatialSpecIntSize(CadenceMotion.Spatial.ContainerExit, resolvedSpeed),
+                ) + fadeOut(
+                    CadenceMotion.Effects.exitSpec(
+                        preset = resolvedSpeed,
+                        spatial = CadenceMotion.Spatial.ContainerExit,
+                        ratio = 0.35f,
+                    ),
+                )
             },
         ) {
             Column(modifier = Modifier.fillMaxWidth()) {
@@ -273,7 +297,7 @@ private fun TodayChronosPastCollapsed(
                             .fillMaxWidth()
                             .motionAnchor(
                                 key = course.anchorKey(sourceTag),
-                                cornerRadiusDp = 12f,
+                                cornerRadiusDp = LinenCobaltRadius.card.value,
                                 surfaceColor = colors.card,
                                 accentColor = Color.Transparent,
                                 viewportClipProvider = viewportClipProvider,
@@ -332,8 +356,9 @@ private fun TodayChronosHero(
 ) {
     val colors = LocalLinenColors.current
     val interaction = remember { MutableInteractionSource() }
-    val bg = if (isOngoing) colors.cobaltFill else colors.invertedBg
-    val fg = if (isOngoing) colors.onCobalt else colors.invertedInk
+    // 浅色曜石黑顶光核心锚点；深色 1:1 镜像温润珍珠白核心锚点（进行中均由薰衣草紫雾进度条点亮）
+    val bg = if (!colors.isDark) colors.obsidian else colors.invertedBg
+    val fg = if (!colors.isDark) Color.White else colors.invertedInk
     val badgeText = when {
         isOngoing -> "进行中 · 剩余 ${course.minutesUntilEnd(nowTime)} 分钟"
         !isToday -> "首节 · ${course.startClock ?: "--:--"}"
@@ -354,14 +379,26 @@ private fun TodayChronosHero(
             )
             .motionPressScale()
             .linenPressScale(interaction, pressedScale = 0.985f)
-            .clip(TodayHeroShape)
+            .then(
+                if (!colors.isDark) {
+                    Modifier.linenObsidianSheenSurface(
+                        shape = TodayHeroShape,
+                        backgroundColor = bg,
+                        elevation = 14.dp,
+                    )
+                } else {
+                    Modifier.linenPearlAnchorSurface(
+                        shape = TodayHeroShape,
+                        elevation = 10.dp,
+                    )
+                },
+            )
             .clickable(
                 interactionSource = interaction,
                 indication = null,
                 role = Role.Button,
                 onClick = onClick,
             )
-            .background(bg, TodayHeroShape)
             .padding(20.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -448,17 +485,36 @@ private fun TodayChronosHero(
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(5.dp)
+                    .height(6.dp)
                     .clip(CircleShape)
-                    .background(fg.copy(alpha = 0.22f)),
-            ) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth(progress)
-                        .fillMaxHeight()
-                        .background(fg, CircleShape),
-                )
-            }
+                    .background(fg.copy(alpha = 0.20f))
+                    .drawBehind {
+                        val fillW = (size.width * progress.coerceIn(0f, 1f)).coerceAtLeast(0f)
+                        if (fillW > 0.5f) {
+                            val r = size.height / 2f
+                            drawRoundRect(
+                                brush = Brush.horizontalGradient(
+                                    colors = listOf(
+                                        colors.lavenderPeak.copy(alpha = 0.36f),
+                                        colors.lavenderPeak,
+                                    ),
+                                    startX = 0f,
+                                    endX = fillW,
+                                ),
+                                topLeft = Offset.Zero,
+                                size = Size(fillW, size.height),
+                                cornerRadius = CornerRadius(r, r),
+                            )
+                            val capW = 3.dp.toPx().coerceAtMost(fillW)
+                            drawRoundRect(
+                                color = colors.lavenderPeak,
+                                topLeft = Offset((fillW - capW).coerceAtLeast(0f), 0f),
+                                size = Size(capW, size.height),
+                                cornerRadius = CornerRadius(r, r),
+                            )
+                        }
+                    },
+            )
             Spacer(Modifier.height(6.dp))
             Row {
                 Text(
@@ -567,7 +623,7 @@ private fun TodayChronosRailCard(
         modifier = modifier
             .motionAnchor(
                 key = course.anchorKey(sourceTag),
-                cornerRadiusDp = 16f,
+                cornerRadiusDp = 20f,
                 surfaceColor = colors.card,
                 accentColor = Color.Transparent,
                 viewportClipProvider = viewportClipProvider,
@@ -575,14 +631,15 @@ private fun TodayChronosRailCard(
             )
             .motionPressScale()
             .linenPressScale(interaction, pressedScale = 0.985f)
-            .clip(TodayCourseShape)
+            .linenBentoCardSurface(
+                shape = TodayCourseShape,
+                elevation = 12.dp,
+            )
             .clickable(
                 interactionSource = interaction,
                 indication = null,
                 role = Role.Button,
             ) { onOpenDetail(course) }
-            .background(colors.card, TodayCourseShape)
-            .border(LinenCobaltStroke.hairline, colors.hairline, TodayCourseShape)
             .padding(14.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -640,14 +697,12 @@ private fun TodayChronosAllDone(
 ) {
     val colors = LocalLinenColors.current
     val haptics = LocalLinenHaptics.current
-    val reducedMotion = rememberReducedMotion()
+    val effectiveSpeed = rememberEffectiveMotionSpeed()
+    val motionOff = !CadenceMotion.isMotionEnabled(effectiveSpeed)
     var reviewExpanded by remember(pageDate) { mutableStateOf(false) }
     val chevronRotation by animateFloatAsState(
         targetValue = if (reviewExpanded) 180f else 0f,
-        animationSpec = tween(
-            durationMillis = if (reducedMotion) 0 else 220,
-            easing = LinenMotion.EmphasizedEasing,
-        ),
+        animationSpec = CadenceMotion.angleSpec(CadenceMotion.Spatial.Surface, effectiveSpeed),
         label = "chronosReviewChevron",
     )
     val reviewInteraction = remember { MutableInteractionSource() }
@@ -669,9 +724,10 @@ private fun TodayChronosAllDone(
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(TodayBentoShape)
-            .background(colors.card)
-            .border(LinenCobaltStroke.hairline, colors.hairline, TodayBentoShape)
+            .linenBentoCardSurface(
+                shape = TodayBentoShape,
+                elevation = 14.dp,
+            )
             .padding(20.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -736,19 +792,32 @@ private fun TodayChronosAllDone(
         }
         AnimatedVisibility(
             visible = reviewExpanded,
-            enter = if (reducedMotion) {
-                fadeIn(tween(LinenMotion.REDUCED_MOTION_FADE_MS))
+            enter = if (motionOff) {
+                EnterTransition.None
             } else {
                 expandVertically(
-                    tween(LinenMotion.PANEL_EXPAND_MS, easing = LinenMotion.EmphasizedEasing),
-                ) + fadeIn(tween(180, delayMillis = 80))
+                    CadenceMotion.spatialSpecIntSize(CadenceMotion.Spatial.Surface, effectiveSpeed),
+                ) + fadeIn(
+                    CadenceMotion.Effects.enterSpec(
+                        preset = effectiveSpeed,
+                        spatial = CadenceMotion.Spatial.Surface,
+                        ratio = 0.40f,
+                        delayMillis = 50,
+                    ),
+                )
             },
-            exit = if (reducedMotion) {
-                fadeOut(tween(LinenMotion.REDUCED_MOTION_FADE_MS))
+            exit = if (motionOff) {
+                ExitTransition.None
             } else {
                 shrinkVertically(
-                    tween(LinenMotion.PANEL_COLLAPSE_MS, easing = LinenMotion.EmphasizedEasing),
-                ) + fadeOut(tween(100))
+                    CadenceMotion.spatialSpecIntSize(CadenceMotion.Spatial.ContainerExit, effectiveSpeed),
+                ) + fadeOut(
+                    CadenceMotion.Effects.exitSpec(
+                        preset = effectiveSpeed,
+                        spatial = CadenceMotion.Spatial.ContainerExit,
+                        ratio = 0.35f,
+                    ),
+                )
             },
         ) {
             Column(modifier = Modifier.padding(top = 12.dp)) {
@@ -762,7 +831,7 @@ private fun TodayChronosAllDone(
                             .fillMaxWidth()
                             .motionAnchor(
                                 key = course.anchorKey(sourceTag),
-                                cornerRadiusDp = 12f,
+                                cornerRadiusDp = LinenCobaltRadius.card.value,
                                 surfaceColor = colors.card,
                                 accentColor = Color.Transparent,
                                 viewportClipProvider = viewportClipProvider,
@@ -846,7 +915,10 @@ private fun TodayChronosAllDone(
             modifier = Modifier
                 .fillMaxWidth()
                 .linenPressScale(tomorrowInteraction, pressedScale = 0.985f)
-                .clip(TodayCourseShape)
+                .linenBentoCardSurface(
+                    shape = TodayCourseShape,
+                    elevation = 12.dp,
+                )
                 .clickable(
                     interactionSource = tomorrowInteraction,
                     indication = null,
@@ -855,8 +927,6 @@ private fun TodayChronosAllDone(
                     haptics.tick()
                     onJumpToDate(tomorrowDate)
                 }
-                .background(colors.card, TodayCourseShape)
-                .border(LinenCobaltStroke.hairline, colors.hairline, TodayCourseShape)
                 .padding(16.dp),
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {

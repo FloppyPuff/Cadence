@@ -40,9 +40,15 @@ data class WidgetCourseColors(
 
 object WidgetThemeResolver {
 
-    fun resolve(context: Context, config: WidgetInstanceConfig): ResolvedWidgetPalette {
-        val systemDark = (context.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) ==
-            Configuration.UI_MODE_NIGHT_YES
+    fun resolve(
+        context: Context,
+        config: WidgetInstanceConfig,
+        forceDarkOverride: Boolean? = null,
+    ): ResolvedWidgetPalette {
+        val systemDark = forceDarkOverride ?: (
+            (context.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) ==
+                Configuration.UI_MODE_NIGHT_YES
+            )
 
         val useDarkBase = when (config.themeMode) {
             WidgetThemeMode.PAPER_LIGHT -> false

@@ -2,10 +2,12 @@ package app.cadence.android.ui.schedule
 
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateDpAsState
-import androidx.compose.animation.core.tween
+import androidx.compose.animation.core.snap
 import androidx.compose.animation.expandHorizontally
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -63,10 +65,13 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.graphicsLayer
@@ -138,7 +143,6 @@ import app.cadence.android.ui.theme.LinenCobaltSpacing
 import app.cadence.android.ui.theme.LinenCobaltStroke
 import app.cadence.android.ui.theme.LinenCobaltTypography
 import app.cadence.android.ui.theme.LinenCoursePalette
-import app.cadence.android.ui.theme.LinenMotion
 import app.cadence.android.ui.theme.LinenUiFont
 import app.cadence.android.ui.theme.LocalLinenColors
 import app.cadence.android.ui.theme.rememberReducedMotion
@@ -574,13 +578,16 @@ private fun WeekScheduleTopBar(
 ) {
     val colors = LocalLinenColors.current
     val haptics = LocalLinenHaptics.current
+    val effectiveSpeed = rememberEffectiveMotionSpeed()
     val density = LocalDensity.current
     val rollOffsetPx = with(density) { 10.dp.roundToPx() }
     val displayedWeek by remember(pagerState) {
         derivedStateOf { pagerState.targetPage + 1 }
     }
     // 手动拖拽翻周保持原有硬切；仅编程式跳转时启用数字滚轮与副标题收放
-    val titleTransitionsEnabled = animationsEnabled && isProgrammaticJump()
+    val titleTransitionsEnabled = animationsEnabled &&
+        CadenceMotion.isMotionEnabled(effectiveSpeed) &&
+        isProgrammaticJump()
     val isOtherWeek = displayedWeek != realCurrentWeek
     val baseSubtitle = when {
         isOtherWeek -> scheduleName
@@ -594,13 +601,8 @@ private fun WeekScheduleTopBar(
             .fillMaxWidth()
             .zIndex(4f)
             .drawBehind {
+                // 与下方星期栏自然贯通画布色，移除生硬底线割裂
                 drawRect(chromeBgColor)
-                val lineH = LinenCobaltStroke.hairline.toPx()
-                drawRect(
-                    color = topHairline,
-                    topLeft = Offset(0f, size.height - lineH),
-                    size = Size(size.width, lineH),
-                )
             }
             .statusBarsPadding()
             .padding(horizontal = LinenCobaltSpacing.margin, vertical = 9.dp),
@@ -632,20 +634,41 @@ private fun WeekScheduleTopBar(
                     targetState = displayedWeek,
                     transitionSpec = {
                         if (!titleTransitionsEnabled) {
-                            (fadeIn(tween(0)) togetherWith fadeOut(tween(0))).using(
-                                SizeTransform(clip = true) { _, _ -> tween(0) },
+                            (EnterTransition.None togetherWith ExitTransition.None).using(
+                                SizeTransform(clip = true) { _, _ -> snap() },
                             )
                         } else {
                             val movingLater = targetState > initialState
-                            val enter = fadeIn(tween(170, easing = LinenMotion.EmphasizedEasing)) +
-                                slideInVertically(tween(240, easing = LinenMotion.EmphasizedEasing)) {
-                                    if (movingLater) rollOffsetPx else -rollOffsetPx
-                                }
-                            val exit = fadeOut(tween(120, easing = LinenMotion.EmphasizedEasing)) +
-                                slideOutVertically(tween(200, easing = LinenMotion.EmphasizedEasing)) {
-                                    if (movingLater) -rollOffsetPx else rollOffsetPx
-                                }
-                            (enter togetherWith exit).using(SizeTransform(clip = true))
+                            val slideSpec = CadenceMotion.spatialSpecIntOffset(
+                                CadenceMotion.Spatial.Compact,
+                                effectiveSpeed,
+                            )
+                            val enter = fadeIn(
+                                CadenceMotion.Effects.enterSpec(
+                                    preset = effectiveSpeed,
+                                    spatial = CadenceMotion.Spatial.Compact,
+                                    ratio = 0.42f,
+                                ),
+                            ) + slideInVertically(slideSpec) {
+                                if (movingLater) rollOffsetPx else -rollOffsetPx
+                            }
+                            val exit = fadeOut(
+                                CadenceMotion.Effects.exitSpec(
+                                    preset = effectiveSpeed,
+                                    spatial = CadenceMotion.Spatial.Compact,
+                                    ratio = 0.35f,
+                                ),
+                            ) + slideOutVertically(slideSpec) {
+                                if (movingLater) -rollOffsetPx else rollOffsetPx
+                            }
+                            (enter togetherWith exit).using(
+                                SizeTransform(clip = true) { _, _ ->
+                                    CadenceMotion.spatialSpecIntSize(
+                                        CadenceMotion.Spatial.Compact,
+                                        effectiveSpeed,
+                                    )
+                                },
+                            )
                         }
                     },
                     contentAlignment = Alignment.Center,
@@ -684,22 +707,38 @@ private fun WeekScheduleTopBar(
                 AnimatedVisibility(
                     visible = isOtherWeek,
                     enter = if (titleTransitionsEnabled) {
-                        fadeIn(tween(200, easing = LinenMotion.EmphasizedEasing)) +
-                            expandHorizontally(
-                                tween(220, easing = LinenMotion.EmphasizedEasing),
-                                expandFrom = Alignment.Start,
-                            )
+                        fadeIn(
+                            CadenceMotion.Effects.enterSpec(
+                                preset = effectiveSpeed,
+                                spatial = CadenceMotion.Spatial.Compact,
+                                ratio = 0.42f,
+                            ),
+                        ) + expandHorizontally(
+                            animationSpec = CadenceMotion.spatialSpecIntSize(
+                                CadenceMotion.Spatial.Compact,
+                                effectiveSpeed,
+                            ),
+                            expandFrom = Alignment.Start,
+                        )
                     } else {
-                        fadeIn(tween(0))
+                        EnterTransition.None
                     },
                     exit = if (titleTransitionsEnabled) {
-                        fadeOut(tween(140, easing = LinenMotion.EmphasizedEasing)) +
-                            shrinkHorizontally(
-                                tween(180, easing = LinenMotion.EmphasizedEasing),
-                                shrinkTowards = Alignment.Start,
-                            )
+                        fadeOut(
+                            CadenceMotion.Effects.exitSpec(
+                                preset = effectiveSpeed,
+                                spatial = CadenceMotion.Spatial.Compact,
+                                ratio = 0.35f,
+                            ),
+                        ) + shrinkHorizontally(
+                            animationSpec = CadenceMotion.spatialSpecIntSize(
+                                CadenceMotion.Spatial.Compact,
+                                effectiveSpeed,
+                            ),
+                            shrinkTowards = Alignment.Start,
+                        )
                     } else {
-                        fadeOut(tween(0))
+                        ExitTransition.None
                     },
                 ) {
                     Text(
@@ -726,6 +765,7 @@ private fun WeekScheduleTopBar(
                 contentDescription = if (isOtherWeek) "回到本周" else "切换今日视图",
                 isAccent = false,
                 surfaceVisible = false,
+                buttonSize = 38.dp,
                 onClick = if (isOtherWeek) onJumpToCurrentWeek else onJumpToTodayTab,
                 modifier = Modifier.motionPressScale(),
             )
@@ -744,6 +784,7 @@ private fun WeekScheduleTopBar(
                     contentDescription = "添加课程",
                     isAccent = false,
                     surfaceVisible = false,
+                    buttonSize = 38.dp,
                     onClick = onAddCourseClick,
                 )
             }
@@ -752,6 +793,7 @@ private fun WeekScheduleTopBar(
                 contentDescription = "切换课表",
                 isAccent = false,
                 surfaceVisible = false,
+                buttonSize = 38.dp,
                 onClick = onSwitchScheduleHint,
                 modifier = Modifier.motionPressScale(),
             )
@@ -822,7 +864,11 @@ private fun WeekGridPage(
     val timeAxisWidth = if (showTimeAxisTimes) TIME_AXIS_WIDTH_FULL else TIME_AXIS_WIDTH_COMPACT
     val headerBgColor = if (hasCustomBg) colors.paper.copy(alpha = 0.86f) else colors.paper
     val axisBgColor = if (hasCustomBg) colors.paper.copy(alpha = 0.68f) else Color.Transparent
-    val headerHairline = colors.hairline
+    val headerHairline = if (colors.isDark) {
+        Color.White.copy(alpha = 0.05f)
+    } else {
+        colors.shadowTint.copy(alpha = 0.05f)
+    }
     val todayColIndex = remember(weekGrid.columns) { weekGrid.columns.indexOfFirst { it.isToday } }
     val density = LocalDensity.current
     val nodeHeightPx = with(density) { nodeHeightDp.toPx() }
@@ -873,12 +919,35 @@ private fun WeekGridPage(
                 )
             }
             weekGrid.columns.forEach { col ->
-                val secondaryColor = if (col.isToday) colors.cobalt else colors.secondary
+                val secondaryColor = if (col.isToday) colors.lavenderPeak else colors.secondary
+                val todayPillShape = RoundedCornerShape(10.dp)
 
                 Column(
                     modifier = Modifier
                         .weight(1f)
-                        .padding(horizontal = 2.dp, vertical = 2.dp),
+                        .padding(horizontal = 2.dp)
+                        .then(
+                            if (col.isToday) {
+                                Modifier
+                                    .clip(todayPillShape)
+                                    .drawBehind {
+                                        // 呼应今日页 7 日条：顶部圆角亮紫 cap + 向下消融紫雾光柱
+                                        drawRect(brush = colors.lavenderMistBrush)
+                                        val capH = 2.5.dp.toPx()
+                                        val capInset = 5.dp.toPx()
+                                        val capW = (size.width - capInset * 2f).coerceAtLeast(0f)
+                                        drawRoundRect(
+                                            color = colors.lavenderPeak,
+                                            topLeft = Offset(capInset, 0f),
+                                            size = Size(capW, capH),
+                                            cornerRadius = CornerRadius(capH / 2f, capH / 2f),
+                                        )
+                                    }
+                            } else {
+                                Modifier
+                            },
+                        )
+                        .padding(vertical = 4.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
                     Row(
@@ -906,7 +975,6 @@ private fun WeekGridPage(
                         }
                     }
                     Spacer(Modifier.height(2.dp))
-                    // 当天日期采用正圆点缀色块 + 柔白等宽数字
                     if (col.isToday) {
                         TodayDateBadge(
                             day = col.date.dayOfMonth,
@@ -914,7 +982,7 @@ private fun WeekGridPage(
                         )
                     } else {
                         Box(
-                            modifier = Modifier.size(24.dp),
+                            modifier = Modifier.size(22.dp),
                             contentAlignment = Alignment.Center,
                         ) {
                             Text(
@@ -1007,15 +1075,23 @@ private fun WeekGridPage(
                         },
                 )
 
-                // 极简网格线收敛为 0.5dp / 5.5% 极低透明度，不抢课程视线
+                // 轻盈去表格感网格线：水平 4.5% / 垂直 2.5%，不抢课程卡主体视线
                 val colCount = weekGrid.columns.size.coerceAtLeast(1)
                 val showGridLines = schedule.appearance.showGridLines
-                val gridLineColor = if (colors.isDark) {
-                    Color.White.copy(alpha = 0.055f)
+                val hGridLineColor = if (colors.isDark) {
+                    Color.White.copy(alpha = 0.045f)
                 } else {
-                    colors.ink.copy(alpha = 0.055f)
+                    colors.shadowTint.copy(alpha = 0.045f)
                 }
-                val todayColumnTint = colors.cobalt.copy(alpha = if (colors.isDark) 0.04f else 0.03f)
+                val vGridLineColor = if (colors.isDark) {
+                    Color.White.copy(alpha = 0.025f)
+                } else {
+                    colors.shadowTint.copy(alpha = 0.025f)
+                }
+                val todayColumnTint = colors.lavenderPeak.copy(alpha = if (colors.isDark) 0.045f else 0.035f)
+                val otherColDashEffect = remember(density) {
+                    with(density) { PathEffect.dashPathEffect(floatArrayOf(3.dp.toPx(), 3.dp.toPx()), 0f) }
+                }
                 val cornerDp = schedule.appearance.cardCornerRadiusDp.coerceIn(4, 16).dp
                 val cardAlpha = schedule.appearance.cardAlpha
                 val fontSizeSp = schedule.appearance.fontSizeSp.coerceIn(9, 16)
@@ -1044,17 +1120,16 @@ private fun WeekGridPage(
                                 for (row in 1 until maxNodes) {
                                     val y = rowMetrics.rowTopPx(row)
                                     drawLine(
-                                        color = gridLineColor,
+                                        color = hGridLineColor,
                                         start = Offset(0f, y),
                                         end = Offset(size.width, y),
                                         strokeWidth = stroke,
                                     )
                                 }
-                                val vLineColor = gridLineColor.copy(alpha = gridLineColor.alpha * 0.7f)
                                 for (c in 1 until colCount) {
                                     val x = c * colW
                                     drawLine(
-                                        color = vLineColor,
+                                        color = vGridLineColor,
                                         start = Offset(x, 0f),
                                         end = Offset(x, size.height),
                                         strokeWidth = stroke,
@@ -1063,8 +1138,7 @@ private fun WeekGridPage(
                             }
 
                             // 当前时间指示层（节次网格线之上、课程卡片之下）：
-                            // 左侧时间轴右边界蓝点 + 横跨 7 列的浅色贯通细线，今日列微提亮。
-                            // 物理层级保证课程卡片（含 jellyTouch 微缩与 Z=1 容器变形）全程盖住指示层，零穿帮。
+                            // 左侧保留紫色圆点；仅今日列绘制清晰 1.5dp 实线与紫雾光晕，其余列降为极淡辅助虚线防拦腰穿插。
                             val currentTimeLineRow = if (todayColIndex in 0 until colCount) {
                                 currentTimeLineRowProvider()
                             } else {
@@ -1074,35 +1148,53 @@ private fun WeekGridPage(
                                 // 上下各留出「圆点 + 隔离环」半径（4dp），从物理上避免首末行时圆点被滚动视口裁切
                                 val y = rowMetrics.continuousRowToPx(currentTimeLineRow)
                                     .coerceIn(4.dp.toPx(), size.height - 4.dp.toPx())
-                                val indicatorColor = if (colors.isDark) colors.cobalt else colors.cobaltFill
-                                val baseAlpha = if (colors.isDark) 0.24f else 0.18f
-                                val todayAlpha = if (colors.isDark) 0.52f else 0.42f
-                                val lineStroke = 1.dp.toPx()
+                                val indicatorColor = colors.lavenderPeak
+                                val otherLineColor = indicatorColor.copy(alpha = 0.22f)
+                                val todayAlpha = if (colors.isDark) 0.85f else 0.90f
+                                val todayStroke = 1.5.dp.toPx()
+                                val otherStroke = 0.75.dp.toPx()
                                 val todayStart = todayColIndex * colW
                                 val todayEnd = todayStart + colW
-                                val baseColor = indicatorColor.copy(alpha = baseAlpha)
-                                drawLine(
-                                    color = baseColor,
-                                    start = Offset(0f, y),
-                                    end = Offset(todayStart, y),
-                                    strokeWidth = lineStroke,
-                                    cap = StrokeCap.Round,
+                                // 今日列时间线下方极淡向下薰衣草紫雾光晕
+                                val glowH = 14.dp.toPx()
+                                drawRect(
+                                    brush = Brush.verticalGradient(
+                                        colorStops = arrayOf(
+                                            0f to indicatorColor.copy(alpha = if (colors.isDark) 0.14f else 0.18f),
+                                            1f to Color.Transparent,
+                                        ),
+                                        startY = y,
+                                        endY = (y + glowH).coerceAtMost(size.height),
+                                    ),
+                                    topLeft = Offset(todayStart, y),
+                                    size = Size(colW, glowH.coerceAtMost((size.height - y).coerceAtLeast(0f))),
                                 )
+                                if (todayStart > 0f) {
+                                    drawLine(
+                                        color = otherLineColor,
+                                        start = Offset(0f, y),
+                                        end = Offset(todayStart, y),
+                                        strokeWidth = otherStroke,
+                                        pathEffect = otherColDashEffect,
+                                    )
+                                }
                                 drawLine(
                                     color = indicatorColor.copy(alpha = todayAlpha),
                                     start = Offset(todayStart, y),
                                     end = Offset(todayEnd, y),
-                                    strokeWidth = lineStroke,
+                                    strokeWidth = todayStroke,
                                     cap = StrokeCap.Round,
                                 )
-                                drawLine(
-                                    color = baseColor,
-                                    start = Offset(todayEnd, y),
-                                    end = Offset(size.width, y),
-                                    strokeWidth = lineStroke,
-                                    cap = StrokeCap.Round,
-                                )
-                                // 蓝点圆心严格落在时间轴与周一列交界 x=0：paper 隔离环保证不粘连网格线/时间文字
+                                if (todayEnd < size.width) {
+                                    drawLine(
+                                        color = otherLineColor,
+                                        start = Offset(todayEnd, y),
+                                        end = Offset(size.width, y),
+                                        strokeWidth = otherStroke,
+                                        pathEffect = otherColDashEffect,
+                                    )
+                                }
+                                // 紫点圆心严格落在时间轴与周一列交界 x=0：paper 隔离环保证不粘连网格线/时间文字
                                 val dotCenter = Offset(0f, y)
                                 val dotRadius = 2.75.dp.toPx()
                                 val ringWidth = 1.25.dp.toPx()
@@ -1159,7 +1251,9 @@ private fun WeekGridPage(
                                     colors.isDark,
                                     cardAlpha,
                                     nonCurrentAlpha,
-                                    colors.well,
+                                    colors.paper,
+                                    colors.ink,
+                                    colors.secondary,
                                 ) {
                                     if (primary.isCurrentWeek) {
                                         LinenCoursePalette.resolveCardStyle(
@@ -1200,6 +1294,7 @@ private fun WeekGridPage(
                                     centerText = centerText,
                                     nonCurrentWeekAlpha = nonCurrentAlpha,
                                     conflictBadgeCount = if (showConflictBadge) group.conflictCount else 0,
+                                    spanNodes = spanNodes,
                                     resolvedStyle = anchorStyle,
                                     onClick = {
                                         pendingSlot = null
@@ -1210,7 +1305,7 @@ private fun WeekGridPage(
                                         startNode = clampedStart,
                                         spanNodes = spanNodes,
                                     )
-                                        .padding(horizontal = cardHorizontalPad, vertical = 2.dp)
+                                        .padding(horizontal = cardHorizontalPad, vertical = 1.5.dp)
                                         .motionAnchor(
                                             key = anchorKey,
                                             cornerRadiusDp = cornerDp.value,
@@ -1232,13 +1327,13 @@ private fun WeekGridPage(
                             Box(modifier = Modifier.fillMaxSize()) {
                                 val slotTopY = rowMetrics.spanTopDp(activePending.startNode)
                                 val targetSlotHeight = rowMetrics.spanHeightDp(activePending.startNode, activePending.span)
+                                val slotSpeed = rememberEffectiveMotionSpeed()
                                 val animatedSlotHeight by animateDpAsState(
                                     targetValue = targetSlotHeight,
-                                    animationSpec = if (reducedMotion) {
-                                        tween(0)
-                                    } else {
-                                        tween(180, easing = LinenMotion.EmphasizedEasing)
-                                    },
+                                    animationSpec = CadenceMotion.spatialSpecDp(
+                                        token = CadenceMotion.Spatial.Micro,
+                                        preset = slotSpeed,
+                                    ),
                                     label = "pendingSlotHeight",
                                 )
                                 val slotInteraction = remember { MutableInteractionSource() }
@@ -1253,7 +1348,7 @@ private fun WeekGridPage(
                                             )
                                         }
                                         .size(width = colWidthDp, height = animatedSlotHeight)
-                                        .padding(horizontal = cardHorizontalPad, vertical = 2.dp)
+                                        .padding(horizontal = cardHorizontalPad, vertical = 1.5.dp)
                                         .linenPressScale(slotInteraction, pressedScale = 0.985f)
                                         .clip(sharedCardShape)
                                         .background(colors.cobaltFill)
@@ -1408,12 +1503,14 @@ private fun TodayDateBadge(
         val token = pulseState.token
         if (token == lastToken) return@LaunchedEffect
         lastToken = token
+        if (!CadenceMotion.isMotionEnabled(speed)) {
+            scale.snapTo(1f)
+            haptics.tick()
+            return@LaunchedEffect
+        }
         scale.animateTo(
             targetValue = 0.86f,
-            animationSpec = tween(
-                CadenceMotion.effectsExitMs(speed, baseMs = 70),
-                easing = CadenceMotion.EffectsExitEasing,
-            ),
+            animationSpec = CadenceMotion.interactivePressDown(speed),
         )
         haptics.tick()
         scale.animateTo(targetValue = 1.08f, animationSpec = pulseSpring)
@@ -1422,17 +1519,16 @@ private fun TodayDateBadge(
 
     Box(
         modifier = Modifier
-            .size(24.dp)
+            .size(22.dp)
             .graphicsLayer {
                 scaleX = scale.value
                 scaleY = scale.value
-            }
-            .background(colors.cobaltFill, CircleShape),
+            },
         contentAlignment = Alignment.Center,
     ) {
         Text(
             text = day.toString(),
-            color = colors.onCobalt,
+            color = colors.ink,
             style = HeaderDateTodayStyle,
             maxLines = 1,
         )

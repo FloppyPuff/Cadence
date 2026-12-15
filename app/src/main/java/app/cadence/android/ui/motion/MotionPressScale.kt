@@ -1,7 +1,6 @@
 package app.cadence.android.ui.motion
 
 import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.spring
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.interaction.InteractionSource
@@ -18,11 +17,11 @@ import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.changedToUpIgnoreConsumed
 import androidx.compose.ui.input.pointer.pointerInput
 import app.cadence.android.ui.theme.CadenceMotion
-import app.cadence.android.ui.theme.rememberReducedMotion
 
 /**
  * 源控件按压蓄力微缩：
- * - 按压 0.14s / damping 0.88 弹簧缩至 [pressedScale]，松手回弹；
+ * - 按下走 [CadenceMotion.interactivePressDown]（高刚度且慢速档钳制 <= 1.06x 防发粘），
+ *   松手走 [CadenceMotion.interactiveRelease]（完整跟随四档速度倍率）；
  * - 只改绘制期 graphicsLayer，不参与 layout / motionAnchor 的 Rect 采样；
  * - OFF / 系统移除动画直通 1f。
  *
@@ -34,26 +33,20 @@ fun Modifier.motionPressScale(
     interactionSource: InteractionSource? = null,
 ): Modifier = composed {
     val speed = rememberEffectiveMotionSpeed()
-    val reducedMotion = rememberReducedMotion()
-    if (reducedMotion || !CadenceMotion.isMotionEnabled(speed)) {
+    if (!CadenceMotion.isMotionEnabled(speed)) {
         return@composed this
     }
 
     val source: InteractionSource = interactionSource ?: remember { MutableInteractionSource() }
-    val pressSpring = remember {
-        spring<Float>(
-            dampingRatio = 0.88f,
-            stiffness = CadenceMotion.responseToStiffness(0.14f),
-            visibilityThreshold = CadenceMotion.NORMALIZED_VISIBILITY,
-        )
-    }
+    val pressDownSpring = remember(speed) { CadenceMotion.interactivePressDown(speed) }
+    val releaseSpring = remember(speed) { CadenceMotion.interactiveRelease(speed) }
     val scale = remember { Animatable(1f) }
     val isPressed by source.collectIsPressedAsState()
 
-    LaunchedEffect(isPressed) {
+    LaunchedEffect(isPressed, pressDownSpring, releaseSpring) {
         scale.animateTo(
             targetValue = if (isPressed) pressedScale else 1f,
-            animationSpec = pressSpring,
+            animationSpec = if (isPressed) pressDownSpring else releaseSpring,
         )
     }
 

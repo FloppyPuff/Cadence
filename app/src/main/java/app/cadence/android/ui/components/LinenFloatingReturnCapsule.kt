@@ -3,7 +3,6 @@ package app.cadence.android.ui.components
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
-import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
@@ -11,8 +10,6 @@ import androidx.compose.animation.scaleOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.slideOutVertically
-import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -25,20 +22,16 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import app.cadence.android.ui.motion.LocalMotionSpeedPreset
-import app.cadence.android.ui.motion.MotionSpeedPreset
-import app.cadence.android.ui.theme.LinenCobaltStroke
+import app.cadence.android.ui.motion.rememberEffectiveMotionSpeed
+import app.cadence.android.ui.theme.CadenceMotion
 import app.cadence.android.ui.theme.LinenCobaltTypography
-import app.cadence.android.ui.theme.LinenMotion
 import app.cadence.android.ui.theme.LocalLinenColors
-import app.cadence.android.ui.theme.rememberReducedMotion
 
 /**
  * 悬浮返回胶囊共享组件（「回到今日」/「回到本周」同一套样式与出入场）：
@@ -56,37 +49,61 @@ fun LinenFloatingReturnCapsule(
     modifier: Modifier = Modifier,
 ) {
     val colors = LocalLinenColors.current
-    val reducedMotion = rememberReducedMotion()
-    val motionOff = !reducedMotion && LocalMotionSpeedPreset.current == MotionSpeedPreset.OFF
+    val effectiveSpeed = rememberEffectiveMotionSpeed()
+    val motionOff = !CadenceMotion.isMotionEnabled(effectiveSpeed)
     val density = LocalDensity.current
     val driftPx = with(density) { 8.dp.roundToPx() }
     val fabShape = CircleShape
-    // 全应用唯一允许的浮层层级阴影：仅「回到今日 / 回到本周」这枚悬浮胶囊，绝不进入滚动网格
-    val shadowAlpha = if (colors.isDark) 0.42f else 0.09f
+    // 浅色模式由 linenPebbleSurface(ELEVATED) 统一提供单层冷调柔影，深色模式补充暗调悬浮影
     val surfaceModifier = Modifier
-        .shadow(
-            elevation = 6.dp,
-            shape = fabShape,
-            clip = false,
-            ambientColor = Color.Black.copy(alpha = shadowAlpha * 0.8f),
-            spotColor = Color.Black.copy(alpha = shadowAlpha),
+        .then(
+            if (colors.isDark) {
+                Modifier.shadow(
+                    elevation = 8.dp,
+                    shape = fabShape,
+                    clip = false,
+                    ambientColor = Color.Black.copy(alpha = 0.34f),
+                    spotColor = Color.Black.copy(alpha = 0.42f),
+                )
+            } else {
+                Modifier
+            },
         )
         .linenPebbleSurface(shape = fabShape, tone = LinenPebbleTone.ELEVATED)
 
-    val enter = when {
-        motionOff -> EnterTransition.None
-        reducedMotion -> fadeIn(tween(LinenMotion.REDUCED_MOTION_FADE_MS))
-        else -> fadeIn(tween(200, easing = LinenMotion.EmphasizedEasing)) +
-            scaleIn(tween(240, easing = LinenMotion.EmphasizedEasing), initialScale = 0.92f) +
-            slideInVertically(tween(240, easing = LinenMotion.EmphasizedEasing)) { driftPx }
+    val enter = if (motionOff) {
+        EnterTransition.None
+    } else {
+        fadeIn(
+            CadenceMotion.Effects.enterSpec(
+                preset = effectiveSpeed,
+                spatial = CadenceMotion.Spatial.Compact,
+                ratio = 0.42f,
+            ),
+        ) + scaleIn(
+            animationSpec = CadenceMotion.spatialSpec(CadenceMotion.Spatial.Compact, effectiveSpeed),
+            initialScale = 0.92f,
+        ) + slideInVertically(
+            animationSpec = CadenceMotion.spatialSpecIntOffset(CadenceMotion.Spatial.Compact, effectiveSpeed),
+        ) { driftPx }
     }
-    val exit = when {
-        motionOff -> ExitTransition.None
-        reducedMotion -> fadeOut(tween(LinenMotion.REDUCED_MOTION_FADE_MS))
-        else -> fadeOut(tween(160, easing = LinenMotion.EmphasizedEasing)) +
-            scaleOut(tween(180, easing = LinenMotion.EmphasizedEasing), targetScale = 0.92f) +
-            slideOutVertically(tween(180, easing = LinenMotion.EmphasizedEasing)) { driftPx } +
-            slideOutHorizontally(tween(180, easing = LinenMotion.EmphasizedEasing)) { driftPx }
+    val exit = if (motionOff) {
+        ExitTransition.None
+    } else {
+        fadeOut(
+            CadenceMotion.Effects.exitSpec(
+                preset = effectiveSpeed,
+                spatial = CadenceMotion.Spatial.Compact,
+                ratio = 0.36f,
+            ),
+        ) + scaleOut(
+            animationSpec = CadenceMotion.spatialSpec(CadenceMotion.Spatial.Compact, effectiveSpeed),
+            targetScale = 0.92f,
+        ) + slideOutVertically(
+            animationSpec = CadenceMotion.spatialSpecIntOffset(CadenceMotion.Spatial.Compact, effectiveSpeed),
+        ) { driftPx } + slideOutHorizontally(
+            animationSpec = CadenceMotion.spatialSpecIntOffset(CadenceMotion.Spatial.Compact, effectiveSpeed),
+        ) { driftPx }
     }
 
     AnimatedVisibility(

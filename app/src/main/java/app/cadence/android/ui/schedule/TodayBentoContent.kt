@@ -45,6 +45,7 @@ import androidx.compose.ui.unit.sp
 import app.cadence.android.domain.model.CourseConflictGroup
 import app.cadence.android.ui.components.CadenceLineIcons
 import app.cadence.android.ui.components.LinenFullDivider
+import app.cadence.android.ui.components.linenBentoCardSurface
 import app.cadence.android.ui.components.linenPressScale
 import app.cadence.android.ui.haptics.LocalLinenHaptics
 import app.cadence.android.ui.motion.motionAnchor
@@ -52,7 +53,8 @@ import app.cadence.android.ui.motion.motionPressScale
 import app.cadence.android.ui.theme.DisplayFontFamily
 import app.cadence.android.ui.theme.LinenCobaltStroke
 import app.cadence.android.ui.theme.LinenCobaltTypography
-import app.cadence.android.ui.theme.LinenMotion
+import app.cadence.android.ui.motion.rememberEffectiveMotionSpeed
+import app.cadence.android.ui.theme.CadenceMotion
 import app.cadence.android.ui.theme.LocalLinenColors
 import app.cadence.android.ui.theme.rememberReducedMotion
 import java.time.LocalTime
@@ -78,7 +80,7 @@ internal fun TodayAmbientGlow(
     modifier: Modifier = Modifier,
 ) {
     val colors = LocalLinenColors.current
-    val reducedMotion = rememberReducedMotion()
+    val effectiveSpeed = rememberEffectiveMotionSpeed()
     val minutes = nowTime.hour * 60 + nowTime.minute
     val targetColor = when {
         minutes < 11 * 60 -> colors.warning.copy(alpha = if (colors.isDark) 0.10f else 0.16f)
@@ -87,10 +89,7 @@ internal fun TodayAmbientGlow(
     }
     val glowColor by animateColorAsState(
         targetValue = targetColor,
-        animationSpec = tween(
-            durationMillis = if (reducedMotion) 0 else 700,
-            easing = LinenMotion.EmphasizedEasing,
-        ),
+        animationSpec = CadenceMotion.Effects.colorTween(effectiveSpeed, baseMs = 700),
         label = "todayAmbientGlow",
     )
     Box(
@@ -135,7 +134,7 @@ internal fun TodayBentoBody(
     val totalPeriods = remember(uiCourses) { uiCourses.sumOf { it.periods } }
     val labCount = remember(uiCourses) { uiCourses.count { it.isLab } }
 
-    val blocks = remember(uiCourses, colors.cobalt, labAccent) {
+    val blocks = remember(uiCourses, colors.lavenderPeak, labAccent) {
         uiCourses.mapNotNull { course ->
             val start = course.start ?: return@mapNotNull null
             val end = course.end ?: return@mapNotNull null
@@ -147,7 +146,7 @@ internal fun TodayBentoBody(
             BentoBlock(
                 startFraction = (startMinutes - SPECTRUM_START_MINUTES).toFloat() / SPECTRUM_SPAN_MINUTES,
                 widthFraction = (endMinutes - startMinutes).toFloat() / SPECTRUM_SPAN_MINUTES,
-                color = if (course.isLab) labAccent else colors.cobalt,
+                color = if (course.isLab) labAccent else colors.lavenderPeak,
             )
         }
     }
@@ -178,9 +177,10 @@ internal fun TodayBentoBody(
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(TodayBentoShape)
-            .background(colors.card)
-            .border(LinenCobaltStroke.hairline, colors.hairline, TodayBentoShape)
+            .linenBentoCardSurface(
+                shape = TodayBentoShape,
+                elevation = 14.dp,
+            )
             .padding(16.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -193,7 +193,7 @@ internal fun TodayBentoBody(
                 ),
                 modifier = Modifier.weight(1f),
             )
-            BentoLegendDot(color = colors.cobalt, label = "理论")
+            BentoLegendDot(color = colors.lavenderPeak, label = "理论")
             Spacer(Modifier.width(12.dp))
             BentoLegendDot(color = labAccent, label = "实验")
         }
@@ -218,25 +218,40 @@ internal fun TodayBentoBody(
                             .coerceAtLeast(2.dp.toPx())
                             .coerceAtMost((size.width - left).coerceAtLeast(0f))
                         if (blockWidth > 0f) {
+                            // 紫雾/柔和渐变填充 + 顶部 2dp 细亮线
                             drawRoundRect(
-                                color = block.color,
+                                brush = Brush.verticalGradient(
+                                    colorStops = arrayOf(
+                                        0f to block.color.copy(alpha = if (colors.isDark) 0.42f else 0.36f),
+                                        0.7f to block.color.copy(alpha = if (colors.isDark) 0.14f else 0.14f),
+                                        1f to block.color.copy(alpha = 0.04f),
+                                    ),
+                                    startY = trackTop,
+                                    endY = trackTop + trackHeight,
+                                ),
                                 topLeft = Offset(left, trackTop),
                                 size = Size(blockWidth, trackHeight),
                                 cornerRadius = CornerRadius(4.dp.toPx(), 4.dp.toPx()),
+                            )
+                            drawRoundRect(
+                                color = block.color,
+                                topLeft = Offset(left, trackTop),
+                                size = Size(blockWidth, 2.dp.toPx()),
+                                cornerRadius = CornerRadius(1.dp.toPx(), 1.dp.toPx()),
                             )
                         }
                     }
                     if (needleFraction != null) {
                         val x = size.width * needleFraction
                         drawLine(
-                            color = colors.ink,
+                            color = colors.lavenderPeak,
                             start = Offset(x, 0f),
                             end = Offset(x, size.height),
                             strokeWidth = 2.dp.toPx(),
                             cap = StrokeCap.Round,
                         )
                         drawCircle(
-                            color = colors.ink,
+                            color = colors.lavenderPeak,
                             radius = 2.5.dp.toPx(),
                             center = Offset(x, 2.5.dp.toPx()),
                         )
@@ -359,9 +374,11 @@ private fun TodayBentoCourseCard(
     val isOngoing = phase == TodayCoursePhase.ONGOING
     val isLab = course.isLab
     val cardBg = if (isLab) labCardTint else colors.card
-    val blockColor = if (isLab) labAccent else colors.cobalt
-    val trackColor = if (isLab) labAccent else colors.cobalt
-    val borderColor = if (isOngoing) colors.cobalt else colors.hairline
+    // 已完成卡片整体以 0.55f 合成在 paper 上，锚点底色同步按真实视觉合成色对齐，避免落位亮暗跳变
+    val anchorSurfaceColor = if (isDone) lerp(colors.paper, cardBg, 0.55f) else cardBg
+    val blockColor = if (isLab) labAccent else colors.lavenderPeak
+    val trackColor = if (isLab) labAccent else colors.lavenderPeak
+    val borderColor = if (isOngoing) colors.lavenderPeak else colors.hairline
     val borderWidth = if (isOngoing) 0.9.dp else LinenCobaltStroke.hairline
     val chipShape = RoundedCornerShape(8.dp)
 
@@ -370,24 +387,28 @@ private fun TodayBentoCourseCard(
             .fillMaxWidth()
             .motionAnchor(
                 key = course.anchorKey(sourceTag),
-                cornerRadiusDp = 16f,
-                surfaceColor = cardBg,
+                cornerRadiusDp = 20f,
+                surfaceColor = anchorSurfaceColor,
                 accentColor = Color.Transparent,
                 viewportClipProvider = viewportClipProvider,
                 respectBottomOccludingBar = true,
             )
             .motionPressScale()
             .linenPressScale(interaction, pressedScale = 0.985f)
-            .clip(TodayCourseShape)
+            .graphicsLayer { alpha = if (isDone) 0.55f else 1f }
+            .linenBentoCardSurface(
+                shape = TodayCourseShape,
+                backgroundColor = cardBg,
+                elevation = 12.dp,
+                darkBorderWidth = borderWidth,
+                darkBorderColor = borderColor,
+            )
             .clickable(
                 interactionSource = interaction,
                 indication = null,
                 role = Role.Button,
                 onClick = onClick,
             )
-            .graphicsLayer { alpha = if (isDone) 0.55f else 1f }
-            .background(cardBg, TodayCourseShape)
-            .border(borderWidth, borderColor, TodayCourseShape)
             .drawBehind {
                 val x = 6.dp.toPx()
                 val top = 12.dp.toPx()
@@ -450,7 +471,7 @@ private fun TodayBentoCourseCard(
                         Box(
                             modifier = Modifier
                                 .size(7.dp)
-                                .background(colors.cobalt, CircleShape),
+                                .background(colors.lavenderPeak, CircleShape),
                         )
                         Spacer(Modifier.width(5.dp))
                     }
@@ -487,12 +508,7 @@ private fun TodayBentoCourseCard(
                         Row(
                             modifier = Modifier
                                 .clip(chipShape)
-                                .background(colors.card)
-                                .border(
-                                    LinenCobaltStroke.hairline,
-                                    colors.hairline,
-                                    chipShape,
-                                )
+                                .background(colors.well)
                                 .padding(horizontal = 7.dp, vertical = 3.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {

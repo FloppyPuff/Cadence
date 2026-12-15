@@ -3,22 +3,52 @@ package app.cadence.android.ui.components
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import app.cadence.android.ui.theme.LinenCobaltColors
+import app.cadence.android.ui.theme.LinenCobaltRadius
+import app.cadence.android.ui.theme.LinenCobaltStroke
 import app.cadence.android.ui.theme.LocalLinenColors
 
+/** 标识当前处于卡片/弹窗内部表面，用于让次级按钮自动切换为浅灰实体态防白底融白。 */
+val LocalOnCardSurface = compositionLocalOf { false }
+
+internal val ObsidianTopLightBorderBrush: Brush = Brush.verticalGradient(
+    0f to Color.White.copy(alpha = 0.16f),
+    0.45f to Color.White.copy(alpha = 0.03f),
+    1f to Color.Transparent,
+)
+
+private val DarkCardTopHairlineBrush: Brush = Brush.verticalGradient(
+    0f to Color.White.copy(alpha = 0.06f),
+    0.35f to Color.Transparent,
+    1f to Color.Transparent,
+)
+private val DarkFloatingTopLightBrush: Brush = Brush.verticalGradient(
+    0f to Color.White.copy(alpha = 0.09f),
+    0.45f to Color.Transparent,
+    1f to Color.Transparent,
+)
+private val DarkElevatedTopLightBrush: Brush = Brush.verticalGradient(
+    0f to Color.White.copy(alpha = 0.07f),
+    0.45f to Color.Transparent,
+    1f to Color.Transparent,
+)
+
 /**
- * Linen Cobalt 顶光实体卵石材质：
- * - 深色：以主题 `card` / `dockSurface` 为基底做柔和纵向微渐变，叠加「顶边微亮、两侧渐隐、底边近乎消失」的
- *   `0.75dp` 渐变内描边；
- * - 浅色（对称映射）：以 `card` 为顶、向 `well` 收敛的柔白微渐变，叠加「顶白底灰」极细渐变边，
- *   不使用任何硬朗灰线框，也不写死单一主题色值，保证三套配色（暖纸 / 极简墨灰 / 鼠尾草）都不穿帮。
+ * Linen Cobalt 统一明暗实体浮岛材质：
+ * - 深色模式：冷夜幕炭灰微渐变 + 极克制顶部微光，卡片内操作胶囊全面无框；
+ * - 浅色模式：纯白悬浮岛 + 冷调弥散投影，卡片内操作胶囊全面无框。
  */
 enum class LinenPebbleTone {
     /** 常规次级控件：顶栏圆钮、胶囊按钮、卡片操作按钮。 */
@@ -43,96 +73,156 @@ enum class LinenPebbleTone {
     HIGH_CONTRAST,
 }
 
-/** 卵石渐变的上下两段底色；三套主题全部由 Token 派生，未写死单主题色值。 */
+/** 浮岛与胶囊的上下两段底色（100% 由当前配色 Token 驱动）。 */
 private data class PebbleFill(
     val top: Color,
     val bottom: Color,
 )
 
-private fun pebbleFill(colors: LinenCobaltColors, tone: LinenPebbleTone): PebbleFill {
-    val base = colors.card
-    val deep = colors.tabBarSurfaceTop
-    return if (colors.isDark) {
-        when (tone) {
-            LinenPebbleTone.SECONDARY -> PebbleFill(
-                top = lerp(base, Color.White, 0.05f),
-                bottom = lerp(base, Color.Black, 0.035f),
-            )
-            LinenPebbleTone.CARD_SECONDARY -> PebbleFill(
-                top = lerp(base, Color.White, 0.05f),
-                bottom = lerp(base, Color.Black, 0.035f),
-            )
-            LinenPebbleTone.ELEVATED -> PebbleFill(
-                top = lerp(deep, Color.White, 0.07f),
-                bottom = lerp(deep, Color.Black, 0.05f),
-            )
-            LinenPebbleTone.ACCENT -> PebbleFill(
-                top = lerp(base, colors.cobalt, 0.14f),
-                bottom = lerp(base, colors.cobalt, 0.07f),
-            )
-            LinenPebbleTone.DANGER -> PebbleFill(
-                top = lerp(base, colors.danger, 0.11f),
-                bottom = lerp(base, colors.danger, 0.055f),
-            )
-            LinenPebbleTone.HIGH_CONTRAST -> PebbleFill(
-                top = lerp(colors.invertedBg, Color.White, 0.45f),
-                bottom = lerp(colors.invertedBg, Color.Black, 0.01f),
-            )
-        }
-    } else {
-        when (tone) {
-            LinenPebbleTone.SECONDARY -> PebbleFill(
-                top = base,
-                bottom = lerp(base, colors.well, 0.65f),
-            )
-            LinenPebbleTone.CARD_SECONDARY -> PebbleFill(
-                top = Color(0xFFF4F4F7),
-                bottom = Color(0xFFECECF0),
-            )
-            LinenPebbleTone.ELEVATED -> PebbleFill(
-                top = base,
-                bottom = lerp(base, colors.well, 0.55f),
-            )
-            LinenPebbleTone.ACCENT -> PebbleFill(
-                top = lerp(base, colors.cobalt, 0.07f),
-                bottom = lerp(base, colors.cobalt, 0.035f),
-            )
-            LinenPebbleTone.DANGER -> PebbleFill(
-                top = lerp(base, colors.danger, 0.075f),
-                bottom = lerp(base, colors.danger, 0.04f),
-            )
-            LinenPebbleTone.HIGH_CONTRAST -> PebbleFill(
-                // 浅色模式维持品牌实心 CTA 语义，仅补极轻顶亮底柔渐变
-                top = lerp(colors.cobaltFill, Color.White, 0.06f),
-                bottom = lerp(colors.cobaltFill, Color.Black, 0.04f),
-            )
-        }
-    }
+private fun pebbleFill(colors: LinenCobaltColors, tone: LinenPebbleTone): PebbleFill = when (tone) {
+    LinenPebbleTone.SECONDARY -> PebbleFill(
+        top = colors.floatingIslandTop,
+        bottom = colors.floatingIslandBottom,
+    )
+    LinenPebbleTone.CARD_SECONDARY -> PebbleFill(
+        top = colors.cardActionNeutralBg,
+        bottom = colors.cardActionNeutralBg,
+    )
+    LinenPebbleTone.ELEVATED -> PebbleFill(
+        top = colors.elevatedIslandTop,
+        bottom = colors.elevatedIslandBottom,
+    )
+    LinenPebbleTone.ACCENT -> PebbleFill(
+        top = colors.cardActionAccentBg,
+        bottom = colors.cardActionAccentBg,
+    )
+    LinenPebbleTone.DANGER -> PebbleFill(
+        top = colors.dangerSoft,
+        bottom = colors.dangerSoft,
+    )
+    LinenPebbleTone.HIGH_CONTRAST -> PebbleFill(
+        top = colors.anchorGradTop,
+        bottom = colors.anchorGradBottom,
+    )
 }
 
-private fun pebbleBorder(colors: LinenCobaltColors, tone: LinenPebbleTone): Brush = when {
-    tone == LinenPebbleTone.CARD_SECONDARY && !colors.isDark -> Brush.verticalGradient(
-        0f to Color.Black.copy(alpha = 0.04f),
-        1f to Color.Black.copy(alpha = 0.10f),
-    )
-    tone == LinenPebbleTone.DANGER -> Brush.verticalGradient(
-        0f to colors.danger.copy(alpha = if (colors.isDark) 0.24f else 0.22f),
-        1f to colors.danger.copy(alpha = if (colors.isDark) 0.05f else 0.06f),
-    )
+private fun pebbleBorder(colors: LinenCobaltColors, tone: LinenPebbleTone): Brush? = when {
+    // 卡片内三阶操作胶囊（中性 / 强调 / 危险）明暗双模式全面无硬框
+    tone == LinenPebbleTone.CARD_SECONDARY -> null
+    tone == LinenPebbleTone.ACCENT -> null
+    tone == LinenPebbleTone.DANGER -> null
+    tone == LinenPebbleTone.HIGH_CONTRAST && colors.isDark -> null
     tone == LinenPebbleTone.HIGH_CONTRAST -> Brush.verticalGradient(
-        0f to Color.White.copy(alpha = if (colors.isDark) 0.32f else 0.16f),
-        1f to Color.White.copy(alpha = if (colors.isDark) 0.04f else 0.02f),
+        0f to Color.White.copy(alpha = 0.14f),
+        1f to Color.White.copy(alpha = 0.0f),
     )
-    colors.isDark -> Brush.verticalGradient(
-        0f to Color.White.copy(alpha = 0.16f),
-        0.45f to Color.White.copy(alpha = 0.05f),
-        1f to Color.White.copy(alpha = 0.015f),
-    )
-    else -> Brush.verticalGradient(
-        0f to Color.White.copy(alpha = 0.80f),
-        0.45f to Color.White.copy(alpha = 0.40f),
-        1f to Color.Black.copy(alpha = 0.08f),
-    )
+    tone == LinenPebbleTone.ELEVATED && colors.isDark -> DarkElevatedTopLightBrush
+    colors.isDark -> DarkFloatingTopLightBrush
+    else -> null
+}
+
+/**
+ * 曜石黑核心锚点顶光表面（浅色模式主 CTA / 焦点 Hero 卡 / 激活胶囊同源材质）：
+ * 纵向微渐变填充 `#232329 → #121216` + `0.75.dp` 顶部极细柔光描边，均匀克制无局部光斑。
+ */
+@Composable
+fun Modifier.linenObsidianSheenSurface(
+    shape: Shape,
+    backgroundColor: Color = LocalLinenColors.current.obsidian,
+    elevation: Dp = 0.dp,
+): Modifier {
+    val colors = LocalLinenColors.current
+    val fillBrush = Brush.verticalGradient(listOf(colors.anchorGradTop, colors.anchorGradBottom))
+    val base = if (elevation > 0.dp) {
+        this.shadow(
+            elevation = elevation,
+            shape = shape,
+            clip = false,
+            ambientColor = colors.obsidian.copy(alpha = 0.12f),
+            spotColor = colors.obsidian.copy(alpha = 0.16f),
+        )
+    } else {
+        this
+    }
+    return base
+        .clip(shape)
+        .background(fillBrush, shape)
+        .border(0.75.dp, ObsidianTopLightBorderBrush, shape)
+}
+
+/**
+ * 深色模式防眩光珍珠白核心锚点表面（镜像浅色曜石黑，100% 读 Token）。
+ */
+@Composable
+fun Modifier.linenPearlAnchorSurface(
+    shape: Shape,
+    elevation: Dp = 0.dp,
+): Modifier {
+    val colors = LocalLinenColors.current
+    val fillBrush = Brush.verticalGradient(listOf(colors.anchorGradTop, colors.anchorGradBottom))
+    val base = if (elevation > 0.dp) {
+        this.shadow(
+            elevation = elevation,
+            shape = shape,
+            clip = false,
+            ambientColor = Color.Black.copy(alpha = 0.26f),
+            spotColor = Color.Black.copy(alpha = 0.34f),
+        )
+    } else {
+        this
+    }
+    return base
+        .clip(shape)
+        .background(fillBrush, shape)
+}
+
+/**
+ * 悬浮卡片表面（100% 读当前配色 Token）：
+ * - 柔光雾紫浅色：纯白浮卡 + 宽幅冷调弥散阴影；
+ * - 极简黑白浅色：无阴影浅灰卡（`lightCardHasShadow = false`），干净贴合纯白画布；
+ * - 深色模式：去四周明显实线框 + 轻暗调投影 + 极淡 `0.5dp` 顶部微光。
+ */
+@Composable
+fun Modifier.linenBentoCardSurface(
+    shape: Shape = LinenCobaltRadius.CardShape,
+    backgroundColor: Color = LocalLinenColors.current.card,
+    elevation: Dp = 14.dp,
+    darkBorderWidth: Dp = 0.5.dp,
+    darkBorderColor: Color = Color.Transparent,
+    clipContent: Boolean = true,
+): Modifier {
+    val colors = LocalLinenColors.current
+    val withShadow = when {
+        !colors.isDark && colors.lightCardHasShadow && elevation > 0.dp -> this.shadow(
+            elevation = elevation,
+            shape = shape,
+            clip = false,
+            ambientColor = colors.shadowTint.copy(alpha = 0.06f),
+            spotColor = colors.shadowTint.copy(alpha = 0.07f),
+        )
+        colors.isDark && elevation > 0.dp -> this.shadow(
+            elevation = (elevation * 0.72f).coerceAtMost(10.dp),
+            shape = shape,
+            clip = false,
+            ambientColor = Color.Black.copy(alpha = 0.24f),
+            spotColor = Color.Black.copy(alpha = 0.30f),
+        )
+        else -> this
+    }
+    val filled = if (clipContent) {
+        withShadow.clip(shape).background(backgroundColor)
+    } else {
+        withShadow.background(backgroundColor, shape)
+    }
+    return if (colors.isDark && darkBorderWidth > 0.dp) {
+        if (darkBorderColor != Color.Transparent) {
+            filled.border(darkBorderWidth, darkBorderColor, shape)
+        } else {
+            filled.border(darkBorderWidth, DarkCardTopHairlineBrush, shape)
+        }
+    } else {
+        filled
+    }
 }
 
 @Composable
@@ -142,16 +232,89 @@ fun Modifier.linenPebbleSurface(
     borderWidth: Dp = 0.75.dp,
 ): Modifier {
     val colors = LocalLinenColors.current
+    if (!colors.isDark) {
+        val lightIslandBorder = colors.floatingIslandLightBorder
+        return when (tone) {
+            LinenPebbleTone.SECONDARY -> this
+                .then(
+                    if (colors.lightCardHasShadow) {
+                        Modifier.shadow(
+                            elevation = 10.dp,
+                            shape = shape,
+                            clip = false,
+                            ambientColor = colors.shadowTint.copy(alpha = 0.09f),
+                            spotColor = colors.shadowTint.copy(alpha = 0.13f),
+                        )
+                    } else {
+                        Modifier
+                    },
+                )
+                .background(colors.floatingIslandTop, shape)
+                .then(
+                    if (lightIslandBorder != Color.Transparent) {
+                        Modifier.border(0.65.dp, lightIslandBorder, shape)
+                    } else {
+                        Modifier
+                    },
+                )
+            LinenPebbleTone.ELEVATED -> this
+                .shadow(
+                    elevation = 12.dp,
+                    shape = shape,
+                    clip = false,
+                    ambientColor = colors.shadowTint.copy(alpha = 0.10f),
+                    spotColor = colors.shadowTint.copy(alpha = 0.14f),
+                )
+                .background(colors.elevatedIslandTop, shape)
+                .then(
+                    if (lightIslandBorder != Color.Transparent) {
+                        Modifier.border(0.65.dp, lightIslandBorder, shape)
+                    } else {
+                        Modifier
+                    },
+                )
+            LinenPebbleTone.HIGH_CONTRAST -> this.linenObsidianSheenSurface(
+                shape = shape,
+                backgroundColor = colors.obsidian,
+                elevation = 10.dp,
+            )
+            else -> {
+                val fill = pebbleFill(colors, tone)
+                val border = pebbleBorder(colors, tone)
+                this
+                    .background(Brush.verticalGradient(listOf(fill.top, fill.bottom)), shape)
+                    .then(
+                        if (border != null) Modifier.border(borderWidth, border, shape) else Modifier,
+                    )
+            }
+        }
+    }
+    if (tone == LinenPebbleTone.HIGH_CONTRAST) {
+        return this.linenPearlAnchorSurface(shape = shape, elevation = 8.dp)
+    }
     val fill = pebbleFill(colors, tone)
+    val border = pebbleBorder(colors, tone)
+    val resolvedDarkBorderWidth = when (tone) {
+        LinenPebbleTone.SECONDARY, LinenPebbleTone.ELEVATED -> 0.5.dp
+        else -> borderWidth
+    }
     return this
         .background(Brush.verticalGradient(listOf(fill.top, fill.bottom)), shape)
-        .border(borderWidth, pebbleBorder(colors, tone), shape)
+        .then(
+            if (border != null) Modifier.border(resolvedDarkBorderWidth, border, shape) else Modifier,
+        )
 }
 
-/** 供 motionAnchor.surfaceColor 使用的实体基色（取渐变中段，确保起飞/落位底色插值无缝）。 */
+/** 供 motionAnchor.surfaceColor 使用的实体基色（100% 跟随当前配色 Token，确保起飞/落位零色差）。 */
 @Composable
 fun linenPebbleAnchorColor(tone: LinenPebbleTone = LinenPebbleTone.SECONDARY): Color {
     val colors = LocalLinenColors.current
-    val fill = pebbleFill(colors, tone)
-    return lerp(fill.top, fill.bottom, 0.5f)
+    return when (tone) {
+        LinenPebbleTone.SECONDARY -> colors.floatingIslandAnchor
+        LinenPebbleTone.HIGH_CONTRAST -> colors.invertedBg
+        else -> {
+            val fill = pebbleFill(colors, tone)
+            lerp(fill.top, fill.bottom, 0.5f)
+        }
+    }
 }

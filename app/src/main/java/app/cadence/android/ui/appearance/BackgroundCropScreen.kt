@@ -4,8 +4,8 @@ import android.graphics.Bitmap
 import android.net.Uri
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.Spring
-import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.AnimationVector1D
+import androidx.compose.animation.core.exponentialDecay
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -62,6 +62,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.PointerId
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChange
+import androidx.compose.ui.input.pointer.util.VelocityTracker
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalConfiguration
@@ -72,17 +73,23 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.cadence.android.domain.util.CourseCardFormatter
 import app.cadence.android.ui.components.LinenTopBarPrimaryButton
 import app.cadence.android.ui.components.linenPressScale
 import app.cadence.android.ui.haptics.LocalLinenHaptics
+import app.cadence.android.ui.motion.rememberEffectiveMotionSpeed
+import app.cadence.android.ui.theme.CadenceMotion
 import app.cadence.android.ui.theme.LinenCobaltTypography
 import app.cadence.android.ui.theme.LinenCoursePalette
 import app.cadence.android.ui.theme.LinenUiFont
 import app.cadence.android.ui.theme.LocalLinenColors
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
+import kotlin.math.abs
 import kotlin.math.min
 import kotlin.math.roundToInt
 
@@ -201,27 +208,80 @@ fun BackgroundCropScreen(
     }
     val maxScale = (minCoverScale * 5f).coerceAtLeast(5f)
 
+    val effectiveSpeed = rememberEffectiveMotionSpeed()
+    val motionEnabled = CadenceMotion.isMotionEnabled(effectiveSpeed)
+    val scaleSnapBackSpec = remember(effectiveSpeed) {
+        CadenceMotion.spatialSpec(CadenceMotion.Spatial.Surface, effectiveSpeed)
+    }
+    val panSnapBackSpec = remember(effectiveSpeed) {
+        CadenceMotion.pixelSpec(CadenceMotion.Spatial.Surface, effectiveSpeed)
+    }
+    val flingDecaySpec = remember { exponentialDecay<Float>(frictionMultiplier = 2.0f) }
+    val settleJobHolder = remember { arrayOfNulls<Job>(1) }
+
+    fun cancelActiveSettle() {
+        settleJobHolder[0]?.cancel()
+        settleJobHolder[0] = null
+    }
+
     // 图片或视口就绪时，自动按最小铺满倍率居中展示（零黑边）
     LaunchedEffect(editableBitmap, minCoverScale, cropRect) {
         if (editableBitmap != null && !cropRect.isEmpty) {
+            cancelActiveSettle()
             scaleAnim.snapTo(minCoverScale)
             panXAnim.snapTo(0f)
             panYAnim.snapTo(0f)
         }
     }
 
-    val snapBackSpec = remember {
-        spring<Float>(
-            dampingRatio = 0.82f,
-            stiffness = Spring.StiffnessMediumLow,
-        )
+    suspend fun animatePanAxisWithFling(
+        anim: Animatable<Float, AnimationVector1D>,
+        minBound: Float,
+        maxBound: Float,
+        rawInitialVelocity: Float,
+        scaleNeedsRebound: Boolean,
+    ) {
+        val safeV = if (rawInitialVelocity.isFinite()) {
+            rawInitialVelocity.coerceIn(-8000f, 8000f)
+        } else {
+            0f
+        }
+        val current = anim.value
+        val insideBounds = !scaleNeedsRebound && current in minBound..maxBound
+        if (insideBounds && abs(safeV) >= 80f) {
+            try {
+                // 惯性滑行期间锁定裁剪边界，触边立即 BoundReached 截停，绝不露黑边
+                anim.updateBounds(lowerBound = minBound, upperBound = maxBound)
+                anim.animateDecay(
+                    initialVelocity = safeV,
+                    animationSpec = flingDecaySpec,
+                )
+            } finally {
+                anim.updateBounds(lowerBound = null, upperBound = null)
+            }
+            val afterDecay = anim.value
+            val clamped = afterDecay.coerceIn(minBound, maxBound)
+            if (afterDecay != clamped) {
+                anim.animateTo(clamped, panSnapBackSpec)
+            }
+            return
+        }
+        val target = current.coerceIn(minBound, maxBound)
+        if (current != target) {
+            // 越界回弹：仅当速度朝向目标边界时继承初速，反向速度归零防反跳
+            val towardTarget = (target - current) * safeV > 0f
+            val reboundVelocity = if (towardTarget) safeV.coerceIn(-4000f, 4000f) else 0f
+            anim.animateTo(target, panSnapBackSpec, initialVelocity = reboundVelocity)
+        }
     }
 
-    fun settleWithinImageBounds() {
+    fun settleWithinImageBounds(initialVx: Float = 0f, initialVy: Float = 0f) {
         val bmp = editableBitmap ?: return
         if (cropRect.isEmpty || viewportSize.width <= 0 || viewportSize.height <= 0) return
 
+        cancelActiveSettle()
         val targetScale = scaleAnim.value.coerceIn(minCoverScale, maxScale)
+        val scaleNeedsRebound = scaleAnim.value != targetScale
         val bounds = CropMath.computePanBounds(
             bitmapWidth = bmp.width,
             bitmapHeight = bmp.height,
@@ -233,24 +293,36 @@ fun BackgroundCropScreen(
             cropRight = cropRect.right,
             cropBottom = cropRect.bottom,
         )
-        val targetPanX = panXAnim.value.coerceIn(bounds.minX, bounds.maxX)
-        val targetPanY = panYAnim.value.coerceIn(bounds.minY, bounds.maxY)
 
-        scope.launch {
+        settleJobHolder[0] = scope.launch {
+            if (!motionEnabled) {
+                scaleAnim.snapTo(targetScale)
+                panXAnim.snapTo(panXAnim.value.coerceIn(bounds.minX, bounds.maxX))
+                panYAnim.snapTo(panYAnim.value.coerceIn(bounds.minY, bounds.maxY))
+                return@launch
+            }
             launch {
-                if (scaleAnim.value != targetScale) {
-                    scaleAnim.animateTo(targetScale, snapBackSpec)
+                if (scaleNeedsRebound) {
+                    scaleAnim.animateTo(targetScale, scaleSnapBackSpec)
                 }
             }
             launch {
-                if (panXAnim.value != targetPanX) {
-                    panXAnim.animateTo(targetPanX, snapBackSpec)
-                }
+                animatePanAxisWithFling(
+                    anim = panXAnim,
+                    minBound = bounds.minX,
+                    maxBound = bounds.maxX,
+                    rawInitialVelocity = initialVx,
+                    scaleNeedsRebound = scaleNeedsRebound,
+                )
             }
             launch {
-                if (panYAnim.value != targetPanY) {
-                    panYAnim.animateTo(targetPanY, snapBackSpec)
-                }
+                animatePanAxisWithFling(
+                    anim = panYAnim,
+                    minBound = bounds.minY,
+                    maxBound = bounds.maxY,
+                    rawInitialVelocity = initialVy,
+                    scaleNeedsRebound = scaleNeedsRebound,
+                )
             }
         }
     }
@@ -276,14 +348,9 @@ fun BackgroundCropScreen(
             val closeInteraction = remember { MutableInteractionSource() }
             Box(
                 modifier = Modifier
-                    .size(38.dp)
+                    .size(42.dp)
                     .linenPressScale(closeInteraction, pressedScale = 0.985f)
                     .background(Color(0xFF262930), CircleShape)
-                    .border(
-                        app.cadence.android.ui.theme.LinenCobaltStroke.control,
-                        Color.White.copy(alpha = 0.14f),
-                        CircleShape,
-                    )
                     .clickable(
                         interactionSource = closeInteraction,
                         indication = null,
@@ -298,7 +365,7 @@ fun BackgroundCropScreen(
                     imageVector = Icons.Rounded.Close,
                     contentDescription = "取消",
                     tint = Color(0xFFE2E4E9),
-                    modifier = Modifier.size(18.dp),
+                    modifier = Modifier.size(20.dp),
                 )
             }
             Spacer(Modifier.width(12.dp))
@@ -382,17 +449,27 @@ fun BackgroundCropScreen(
                 .weight(1f)
                 .clipToBounds()
                 .onSizeChanged { viewportSize = it }
-                .pointerInput(editableBitmap, cropRect, minCoverScale, maxScale) {
+                .pointerInput(editableBitmap, cropRect, minCoverScale, maxScale, motionEnabled, effectiveSpeed) {
                     val bmp = editableBitmap ?: return@pointerInput
                     if (cropRect.isEmpty) return@pointerInput
 
                     awaitEachGesture {
                         val firstDown = awaitFirstDown(requireUnconsumed = false)
+                        // 任意新触摸按下瞬间立即取消进行中的惯性滑行/回弹，手指即刻定住跟手
+                        cancelActiveSettle()
                         val vpW = size.width.toFloat()
                         val vpH = size.height.toFloat()
 
+                        val velocityTracker = VelocityTracker()
+                        velocityTracker.addPosition(firstDown.uptimeMillis, firstDown.position)
+
                         var activeSinglePointerId: PointerId? = firstDown.id
                         var wasMultiTouch = false
+                        var hadMultiTouch = false
+                        var postPinchSingleFrames = 0
+                        var postPinchStartMs = 0L
+                        var lastSingleMoveMs = firstDown.uptimeMillis
+                        var singleFingerMoved = false
 
                         try {
                             while (true) {
@@ -402,7 +479,12 @@ fun BackgroundCropScreen(
 
                                 if (activeChanges.size >= 2) {
                                     wasMultiTouch = true
+                                    hadMultiTouch = true
                                     activeSinglePointerId = null
+                                    postPinchSingleFrames = 0
+                                    postPinchStartMs = 0L
+                                    singleFingerMoved = false
+                                    velocityTracker.resetTracking()
 
                                     val zoom = event.calculateZoom()
                                     val pan = event.calculatePan()
@@ -419,7 +501,7 @@ fun BackgroundCropScreen(
                                     val nextPanX = (panXAnim.value - cx) * scaleRatio + cx + pan.x
                                     val nextPanY = (panYAnim.value - cy) * scaleRatio + cy + pan.y
 
-                                    scope.launch {
+                                    scope.launch(start = CoroutineStart.UNDISPATCHED) {
                                         scaleAnim.snapTo(newScale)
                                         panXAnim.snapTo(nextPanX)
                                         panYAnim.snapTo(nextPanY)
@@ -427,10 +509,16 @@ fun BackgroundCropScreen(
                                     activeChanges.forEach { it.consume() }
                                 } else {
                                     val change = activeChanges.first()
-                                    // 双指退回单指或切换手指首帧仅重设锚点，彻底杜绝跳动
+                                    // 双指退回单指或切换手指首帧仅重设锚点并清空速度采样，杜绝重心跳变误判高速 Fling
                                     if (wasMultiTouch || activeSinglePointerId != change.id) {
                                         wasMultiTouch = false
                                         activeSinglePointerId = change.id
+                                        postPinchSingleFrames = 0
+                                        postPinchStartMs = change.uptimeMillis
+                                        lastSingleMoveMs = change.uptimeMillis
+                                        singleFingerMoved = false
+                                        velocityTracker.resetTracking()
+                                        velocityTracker.addPosition(change.uptimeMillis, change.position)
                                         change.consume()
                                         continue
                                     }
@@ -438,6 +526,12 @@ fun BackgroundCropScreen(
                                     val delta = change.positionChange()
                                     if (delta != Offset.Zero) {
                                         change.consume()
+                                        velocityTracker.addPosition(change.uptimeMillis, change.position)
+                                        singleFingerMoved = true
+                                        lastSingleMoveMs = change.uptimeMillis
+                                        if (hadMultiTouch) {
+                                            postPinchSingleFrames++
+                                        }
                                         val bounds = CropMath.computePanBounds(
                                             bitmapWidth = bmp.width,
                                             bitmapHeight = bmp.height,
@@ -454,7 +548,7 @@ fun BackgroundCropScreen(
                                         val curY = panYAnim.value
                                         val dampX = if ((curX < bounds.minX && delta.x < 0f) || (curX > bounds.maxX && delta.x > 0f)) 0.28f else 1f
                                         val dampY = if ((curY < bounds.minY && delta.y < 0f) || (curY > bounds.maxY && delta.y > 0f)) 0.28f else 1f
-                                        scope.launch {
+                                        scope.launch(start = CoroutineStart.UNDISPATCHED) {
                                             panXAnim.snapTo(curX + delta.x * dampX)
                                             panYAnim.snapTo(curY + delta.y * dampY)
                                         }
@@ -462,8 +556,20 @@ fun BackgroundCropScreen(
                                 }
                             }
                         } finally {
-                            // 松手后自动平滑弹簧归位到图片合法边界内，确保选区永不露黑边
-                            settleWithinImageBounds()
+                            // 双指刚抬手时不触发 Fling；仅纯单指或双指结束后持续有效单指拖动 >= 4 帧且 >= 60ms 才允许惯性滑行
+                            val allowFling = singleFingerMoved && (
+                                !hadMultiTouch ||
+                                    (postPinchSingleFrames >= 4 && (lastSingleMoveMs - postPinchStartMs) >= 60L)
+                                )
+                            val releaseVelocity = if (allowFling) {
+                                velocityTracker.calculateVelocity()
+                            } else {
+                                Velocity.Zero
+                            }
+                            settleWithinImageBounds(
+                                initialVx = releaseVelocity.x,
+                                initialVy = releaseVelocity.y,
+                            )
                         }
                     }
                 },
@@ -608,10 +714,17 @@ fun BackgroundCropScreen(
                         role = Role.Button,
                     ) {
                         haptics.tick()
-                        scope.launch {
-                            launch { scaleAnim.animateTo(minCoverScale, snapBackSpec) }
-                            launch { panXAnim.animateTo(0f, snapBackSpec) }
-                            launch { panYAnim.animateTo(0f, snapBackSpec) }
+                        cancelActiveSettle()
+                        settleJobHolder[0] = scope.launch {
+                            if (!motionEnabled) {
+                                scaleAnim.snapTo(minCoverScale)
+                                panXAnim.snapTo(0f)
+                                panYAnim.snapTo(0f)
+                            } else {
+                                launch { scaleAnim.animateTo(minCoverScale, scaleSnapBackSpec) }
+                                launch { panXAnim.animateTo(0f, panSnapBackSpec) }
+                                launch { panYAnim.animateTo(0f, panSnapBackSpec) }
+                            }
                         }
                     }
                     .padding(horizontal = 16.dp),

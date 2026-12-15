@@ -52,7 +52,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalGraphicsContext
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
-import app.cadence.android.ui.theme.LinenMotion
+import app.cadence.android.ui.theme.CadenceMotion
 import app.cadence.android.ui.theme.LocalLinenColors
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -185,9 +185,7 @@ class ContainerTransformController<T : Any>(
     private var depthAnchorDepth = 0f
 
     // ===== 预测性手势速度采样（松手提交驱动收起弹簧）=====
-    private var predictiveLastProgress = 0f
-    private var predictiveLastEventNanos = 0L
-    private var predictiveVelocity = 0f
+    private val predictiveVelocityTracker = PredictiveBackVelocityTracker()
 
     /** 由 [ContainerTransformHost] 在飞行容器完成首帧布局后调用 */
     fun markOverlayReady() {
@@ -410,17 +408,12 @@ class ContainerTransformController<T : Any>(
     }
 
     private fun resetPredictiveVelocity() {
-        predictiveLastProgress = 0f
-        predictiveLastEventNanos = 0L
-        predictiveVelocity = 0f
+        predictiveVelocityTracker.reset()
     }
 
-    /** 松手提交速度：忽略 <4ms 噪声；距最后一次有效采样超过 80ms（手指已停稳）归零；正向推进取反并收敛至 [-4.5f, 0f] */
-    private fun resolvePredictiveReleaseVelocity(): Float {
-        if (predictiveLastEventNanos == 0L) return 0f
-        if (System.nanoTime() - predictiveLastEventNanos > 80_000_000L) return 0f
-        return ContainerMotionTokens.computePredictiveReleaseVelocity(predictiveVelocity)
-    }
+    /** 松手提交速度：flightProgress 从 1f -> 0f，directionSign = -1f 返回 [-4.5f, 0f] */
+    private fun resolvePredictiveReleaseVelocity(): Float =
+        predictiveVelocityTracker.computeReleaseVelocity(directionSign = -1f)
 
     /** 绘制期记录当前外框，供方向反转 / 侧滑提交时作为无跳变插值起点 */
     internal fun recordDrawnRect(transitionId: Long, rect: Rect) {
@@ -760,19 +753,7 @@ class ContainerTransformController<T : Any>(
         predictiveTouchYDeltaPx = touchYDeltaPx
         val clamped = progress.coerceIn(0f, 1f)
         // 手势进度速度采样：忽略 <4ms 噪声；提交时若已停稳 >80ms 则归零
-        val now = System.nanoTime()
-        if (predictiveLastEventNanos == 0L) {
-            predictiveLastProgress = clamped
-            predictiveLastEventNanos = now
-        } else {
-            val dtNanos = now - predictiveLastEventNanos
-            if (dtNanos >= 4_000_000L) {
-                val velocityPerSecond = (clamped - predictiveLastProgress) * 1_000_000_000f / dtNanos.toFloat()
-                predictiveVelocity = velocityPerSecond.coerceIn(-8f, 8f)
-                predictiveLastProgress = clamped
-                predictiveLastEventNanos = now
-            }
-        }
+        predictiveVelocityTracker.record(clamped)
         predictiveProgress.snapTo(clamped)
     }
 
@@ -934,7 +915,7 @@ class ContainerTransformController<T : Any>(
                         value = session.targetValue,
                         animationSpec = tween(
                             durationMillis = profile.silentScrollMs,
-                            easing = LinenMotion.EmphasizedEasing,
+                            easing = CadenceMotion.EffectsEnterEasing,
                         ),
                     )
                 } else {
@@ -1143,6 +1124,14 @@ fun <T : Any> ContainerTransformHost(
                 controller.markOverlayReady()
             }
             val pagePaperColor = colors.paper.copy(alpha = 1f)
+            val startSurface = if (entry.sourceSurfaceColor.alpha > 0.01f) {
+                entry.sourceSurfaceColor.copy(alpha = 1f)
+            } else {
+                pagePaperColor
+            }
+            val isHighContrastSource = remember(startSurface, pagePaperColor) {
+                abs(startSurface.luminance() - pagePaperColor.luminance()) >= 0.35f
+            }
             // 一旦进入收起态且目标页硬件快照已完成至少 1 帧有效提交，切换为外层 0×0 clip 零命中保活 + 快照绘制：
             // 1. 外层 0×0 + clip=true 使 NodeCoordinator.hitTest 瞬间短路，Z=0 母页保持 0ms 高频连点抢占；
             // 2. 内层 content 始终保留全屏 w×h 挂载不被卸载，所有子 RenderNode 100% 存活，杜绝 HWUI 回放变纯白/纯黑空板。
@@ -1258,10 +1247,24 @@ fun <T : Any> ContainerTransformHost(
                         progress = axisT,
                     )
                 }
+                val cornerTargetRect = if (controller.isClosing && lockedCommitRect != null) {
+                    lockedCommitRect
+                } else {
+                    fullRect
+                }
+                val cornerEndDp = if (controller.isClosing && lockedCommitRect != null) {
+                    controller.commitStartCornerDp ?: screenCornerDp
+                } else {
+                    screenCornerDp
+                }
                 val corner = ContainerMotionTokens.computeContainerCornerRadiusDp(
                     sourceCornerDp = entry.sourceCornerDp,
-                    screenCornerDp = screenCornerDp,
+                    screenCornerDp = cornerEndDp,
                     progress = rectProgress,
+                    sourceRect = targetAnchorRect,
+                    targetRect = cornerTargetRect,
+                    currentRect = rect,
+                    density = density.density,
                 )
                 return rect to corner
             }
@@ -1313,13 +1316,6 @@ fun <T : Any> ContainerTransformHost(
                         val cornerPx = (cornerDp.dp.toPx()).coerceAtMost(minOf(curRect.width, curRect.height) / 2f)
                         val hasAnchor = !controller.fallbackFadeOut &&
                             (entry.initialRect != null || controller.resolveLiveReturnRect(entry) != null)
-                        val startSurface = if (entry.sourceSurfaceColor.alpha > 0.01f) {
-                            entry.sourceSurfaceColor.copy(alpha = 1f)
-                        } else {
-                            pagePaperColor
-                        }
-                        val isHighContrastSource =
-                            abs(startSurface.luminance() - pagePaperColor.luminance()) >= 0.35f
 
                         // 核心保证：有锚点时只要 p >= 0.06f，或仍有目标页 / 源快照内容可见，底板严格 100% 不透明
                         val targetContentAlpha = if (simpleFadeMode || !hasAnchor) {
@@ -1448,6 +1444,7 @@ fun <T : Any> ContainerTransformHost(
                                 ContainerMotionTokens.computeSurfaceColorBlendProgress(
                                     progress = p,
                                     isClosing = controller.isClosing,
+                                    isHighContrast = isHighContrastSource,
                                 )
                             } else {
                                 1f
@@ -1500,17 +1497,39 @@ fun <T : Any> ContainerTransformHost(
                                     val srcW = layer.size.width.toFloat()
                                     val srcH = layer.size.height.toFloat()
                                     if (srcW > 1f && srcH > 1f) {
+                                        val isPillOrCircle = ContainerMotionTokens.isPillOrCircleSource(
+                                            sourceCornerDp = entry.sourceCornerDp,
+                                            sourceWidthPx = srcW,
+                                            sourceHeightPx = srcH,
+                                            density = density.density,
+                                        )
+                                        val isHighContrastClosingPill = controller.isClosing &&
+                                            isHighContrastSource &&
+                                            isPillOrCircle
                                         // 大尺寸卡片/设置行顶贴容器上沿；紧凑按钮/胶囊继续垂直居中
                                         val isLargeSource = srcW > size.width * 0.38f ||
                                             srcH > 72.dp.toPx()
-                                        val snapshotScale = ContainerMotionTokens.computeSourceSnapshotScale(
-                                            containerWidthPx = curRect.width,
-                                            sourceWidthPx = srcW,
-                                            maxScale = if (isLargeSource) 1.04f else 1f,
-                                        )
-                                        val drawOffsetX = ((curRect.width - srcW * snapshotScale) / 2f)
-                                            .coerceAtLeast(0f)
-                                        val drawOffsetY = if (isLargeSource) {
+                                        val snapshotScale = if (isHighContrastClosingPill) {
+                                            // 高反差胶囊收起：等比居中铺满容器边界并平滑回到 1f，杜绝内外双边界套娃胶囊
+                                            ContainerMotionTokens.computeHighContrastPillSnapshotScale(
+                                                containerWidthPx = curRect.width,
+                                                containerHeightPx = curRect.height,
+                                                sourceWidthPx = srcW,
+                                                sourceHeightPx = srcH,
+                                            )
+                                        } else {
+                                            ContainerMotionTokens.computeSourceSnapshotScale(
+                                                containerWidthPx = curRect.width,
+                                                sourceWidthPx = srcW,
+                                                maxScale = if (isLargeSource) 1.04f else 1f,
+                                            )
+                                        }
+                                        val drawOffsetX = if (isHighContrastClosingPill) {
+                                            (curRect.width - srcW * snapshotScale) / 2f
+                                        } else {
+                                            ((curRect.width - srcW * snapshotScale) / 2f).coerceAtLeast(0f)
+                                        }
+                                        val drawOffsetY = if (isLargeSource && !isHighContrastClosingPill) {
                                             0f
                                         } else {
                                             (curRect.height - srcH * snapshotScale) / 2f
@@ -1652,7 +1671,11 @@ fun <T : Any> ContainerTransformHost(
                                     if (pBack > 0.001f && !controller.isClosing && p >= 0.95f) {
                                         1f
                                     } else {
-                                        ContainerMotionTokens.computeTargetContentAlpha(p, controller.isClosing)
+                                        ContainerMotionTokens.computeTargetContentAlpha(
+                                            progress = p,
+                                            isClosing = controller.isClosing,
+                                            isHighContrast = isHighContrastSource,
+                                        )
                                     }
                                 } else {
                                     p

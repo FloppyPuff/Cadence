@@ -353,12 +353,6 @@ class MainViewModel @Inject constructor(
         }
     }
 
-    fun setUseDynamicColor(enabled: Boolean) {
-        viewModelScope.launch {
-            repository.setUseDynamicColor(enabled)
-        }
-    }
-
     fun setHapticsEnabled(enabled: Boolean) {
         viewModelScope.launch {
             repository.setHapticsEnabled(enabled)

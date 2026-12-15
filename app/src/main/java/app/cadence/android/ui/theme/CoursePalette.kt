@@ -39,54 +39,54 @@ object LinenCoursePalette {
 
     private val mineralFogBlue = MineralColorSpec(
         seedHex = "#3B6FD4",
-        lightBg = Color(0xFFEDF3FB),
-        lightBar = Color(0xFF3B6FD4),
-        lightTitle = Color(0xFF1E3A6E),
+        lightBg = Color(0xFFE7EFFD),
+        lightBar = Color(0xFF5A86E2),
+        lightTitle = Color(0xFF1D3566),
         darkBg = Color(0xFF1E2836),
         darkBar = Color(0xFF6FA0F5),
         darkTitle = Color(0xFFD6E4FA),
     )
     private val mineralSageGreen = MineralColorSpec(
         seedHex = "#2E855E",
-        lightBg = Color(0xFFECF6F0),
-        lightBar = Color(0xFF2E855E),
-        lightTitle = Color(0xFF194733),
+        lightBg = Color(0xFFE4F4EC),
+        lightBar = Color(0xFF479C76),
+        lightTitle = Color(0xFF174531),
         darkBg = Color(0xFF1C2A24),
         darkBar = Color(0xFF5AC092),
         darkTitle = Color(0xFFD2EFE1),
     )
     private val mineralWarmAmber = MineralColorSpec(
         seedHex = "#C87A19",
-        lightBg = Color(0xFFFDF4E7),
-        lightBar = Color(0xFFC87A19),
-        lightTitle = Color(0xFF6E3F08),
+        lightBg = Color(0xFFFCEFD9),
+        lightBar = Color(0xFFD99038),
+        lightTitle = Color(0xFF633708),
         darkBg = Color(0xFF2E251B),
         darkBar = Color(0xFFE8A64B),
         darkTitle = Color(0xFFF7E4C8),
     )
     private val mineralDustyRose = MineralColorSpec(
         seedHex = "#C94D65",
-        lightBg = Color(0xFFFBF0F2),
-        lightBar = Color(0xFFC94D65),
-        lightTitle = Color(0xFF6E2231),
+        lightBg = Color(0xFFFBE9EE),
+        lightBar = Color(0xFFD96980),
+        lightTitle = Color(0xFF68202F),
         darkBg = Color(0xFF2F1F24),
         darkBar = Color(0xFFE87C91),
         darkTitle = Color(0xFFF8D8DF),
     )
     private val mineralSmokyPurple = MineralColorSpec(
         seedHex = "#725AC1",
-        lightBg = Color(0xFFF3F0FA),
-        lightBar = Color(0xFF725AC1),
-        lightTitle = Color(0xFF3B2B6E),
+        lightBg = Color(0xFFEDE6FF),
+        lightBar = Color(0xFF886BFF),
+        lightTitle = Color(0xFF36246E),
         darkBg = Color(0xFF252132),
         darkBar = Color(0xFFA28DF0),
         darkTitle = Color(0xFFE3DCFA),
     )
     private val mineralTealStone = MineralColorSpec(
         seedHex = "#277F8C",
-        lightBg = Color(0xFFEBF6F7),
-        lightBar = Color(0xFF277F8C),
-        lightTitle = Color(0xFF15454D),
+        lightBg = Color(0xFFE3F3F5),
+        lightBar = Color(0xFF4097A5),
+        lightTitle = Color(0xFF14424A),
         darkBg = Color(0xFF1B2A2D),
         darkBar = Color(0xFF57B8C4),
         darkTitle = Color(0xFFD2EFF3),
@@ -154,7 +154,7 @@ object LinenCoursePalette {
                 CourseCardVisualStyle(
                     seedHex = colorHex,
                     container = matched.darkBg.copy(alpha = clampedAlpha),
-                    border = matched.darkBar.copy(alpha = (0.22f * clampedAlpha).coerceIn(0.12f, 0.26f)),
+                    border = matched.darkBar.copy(alpha = 0.18f),
                     accentBar = matched.darkBar,
                     titleColor = matched.darkTitle,
                     subtitleColor = matched.darkTitle.copy(alpha = 0.72f),
@@ -163,10 +163,10 @@ object LinenCoursePalette {
                 CourseCardVisualStyle(
                     seedHex = colorHex,
                     container = matched.lightBg.copy(alpha = clampedAlpha),
-                    border = matched.lightBar.copy(alpha = (0.22f * clampedAlpha).coerceIn(0.12f, 0.26f)),
+                    border = matched.lightBar.copy(alpha = 0.14f),
                     accentBar = matched.lightBar,
                     titleColor = matched.lightTitle,
-                    subtitleColor = matched.lightTitle.copy(alpha = 0.74f),
+                    subtitleColor = lerp(matched.lightTitle, matched.lightBar, 0.22f).copy(alpha = 0.76f),
                 )
             }
         }
@@ -174,50 +174,59 @@ object LinenCoursePalette {
         // 用户手动输入的自定义 HEX：采用同样低眩光、防发泥的明度收敛算法
         val seed = parseHexColorOrDefault(colorHex)
         return if (isDark) {
-            val darkBase = Color(0xFF1B1D20)
-            val container = lerp(darkBase, seed, 0.16f).copy(alpha = clampedAlpha)
+            val darkBase = Color(0xFF1A1A24)
+            val container = lerp(darkBase, seed, 0.18f).copy(alpha = clampedAlpha)
             val accentBar = lerp(seed, Color(0xFFE6E8EE), 0.28f)
             val titleColor = lerp(seed, Color(0xFFE8ECF2), 0.76f)
             CourseCardVisualStyle(
                 seedHex = colorHex,
                 container = container,
-                border = accentBar.copy(alpha = (0.22f * clampedAlpha).coerceIn(0.12f, 0.26f)),
+                border = accentBar.copy(alpha = 0.18f),
                 accentBar = accentBar,
                 titleColor = titleColor,
                 subtitleColor = titleColor.copy(alpha = 0.72f),
             )
         } else {
             val lightBase = Color(0xFFFFFFFF)
-            val container = lerp(lightBase, seed, 0.10f).copy(alpha = clampedAlpha)
-            val titleColor = lerp(seed, Color(0xFF141820), 0.56f)
+            val container = lerp(lightBase, seed, 0.13f).copy(alpha = clampedAlpha)
+            val titleColor = lerp(seed, Color(0xFF121216), 0.56f)
             CourseCardVisualStyle(
                 seedHex = colorHex,
                 container = container,
-                border = seed.copy(alpha = (0.22f * clampedAlpha).coerceIn(0.12f, 0.26f)),
+                border = seed.copy(alpha = 0.14f),
                 accentBar = seed,
                 titleColor = titleColor,
-                subtitleColor = titleColor.copy(alpha = 0.74f),
+                subtitleColor = lerp(titleColor, seed, 0.22f).copy(alpha = 0.76f),
             )
         }
     }
 
-    /** 非本周课程极低对比度弱化样式：极淡细虚线（35%–45%）+ inkMuted 文字 */
+    /** 非本周课程超低视觉噪音样式：极淡半透明底 + 柔和细虚线，确保第一眼聚焦本周真实课程 */
     fun resolveNonCurrentWeekStyle(
         colors: LinenCobaltColors,
-        cardAlpha: Float = 0.90f,
+        cardAlpha: Float = 0.94f,
         nonCurrentAlpha: Float = 0.50f,
     ): CourseCardVisualStyle {
         val ratio = nonCurrentAlpha.coerceIn(0.25f, 0.80f)
-        val bgAlpha = (cardAlpha * (ratio * 0.72f)).coerceIn(0.18f, 0.65f)
-        val dashAlpha = (0.35f + (ratio - 0.25f) * 0.18f).coerceIn(0.35f, 0.45f)
-        val borderColor = colors.tertiary.copy(alpha = dashAlpha)
+        val alphaFactor = (cardAlpha / 0.94f).coerceIn(0.45f, 1.06f)
+        val userScale = (ratio / 0.50f).coerceIn(0.65f, 1.35f)
+        val containerColor = if (colors.isDark) {
+            Color.White.copy(alpha = (0.025f * alphaFactor).coerceIn(0.014f, 0.045f))
+        } else {
+            Color.White.copy(alpha = (0.42f * alphaFactor).coerceIn(0.22f, 0.52f))
+        }
+        val borderColor = if (colors.isDark) {
+            Color.White.copy(alpha = (0.12f * userScale).coerceIn(0.08f, 0.18f))
+        } else {
+            Color(0xFF8E8E98).copy(alpha = (0.24f * userScale).coerceIn(0.16f, 0.34f))
+        }
         return CourseCardVisualStyle(
             seedHex = "",
-            container = colors.well.copy(alpha = bgAlpha),
+            container = containerColor,
             border = borderColor,
-            accentBar = colors.tertiary.copy(alpha = 0.35f),
-            titleColor = colors.tertiary,
-            subtitleColor = colors.tertiary.copy(alpha = 0.85f),
+            accentBar = borderColor,
+            titleColor = colors.ink,
+            subtitleColor = colors.secondary,
         )
     }
 

@@ -506,6 +506,8 @@ private fun ScheduleEditorBottomSheet(
         )
         Spacer(Modifier.height(14.dp))
 
+        val sheetFieldBg = colors.fieldFill
+
         Column(
             modifier = Modifier
                 .fillMaxWidth()
@@ -513,123 +515,129 @@ private fun ScheduleEditorBottomSheet(
                 .verticalScroll(rememberScrollState()),
             verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
-            // 课表名称
-            Column {
-                LinenFormCaption(text = "课表名称 *")
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(44.dp)
-                        .background(colors.card, LinenCobaltRadius.FieldShape)
-                        .border(0.75.dp, colors.hairline, LinenCobaltRadius.FieldShape)
-                        .padding(horizontal = 12.dp),
-                    contentAlignment = Alignment.CenterStart,
+            // 基本信息卡片（无框纯白卡片承托无框浅灰输入框，与新建课程页完全统一）
+            LinenGroupedCard {
+                Column(
+                    modifier = Modifier.padding(LinenCobaltSpacing.cardPadding),
+                    verticalArrangement = Arrangement.spacedBy(14.dp),
                 ) {
-                    if (name.isEmpty()) {
-                        Text(
-                            text = "例如：2026秋季学期",
-                            color = colors.tertiary,
-                            style = LinenCobaltTypography.body,
-                        )
-                    }
-                    BasicTextField(
-                        value = name,
-                        onValueChange = { name = it },
-                        singleLine = true,
-                        textStyle = LinenCobaltTypography.body.copy(color = colors.ink),
-                        cursorBrush = SolidColor(colors.cobalt),
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-                }
-            }
-
-            // 开学第一周周一日期
-            Column {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    LinenFormCaption(text = "开学第一周周一", modifier = Modifier.weight(1f))
-                    if (startDate.dayOfWeek != DayOfWeek.MONDAY) {
-                        LinenPill(
-                            text = "对齐周一",
-                            tone = LinenPillTone.COBALT,
-                            onClick = {
-                                haptics.tick()
-                                startDate = startDate.with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY))
-                            },
-                        )
-                    }
-                }
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(44.dp)
-                        .background(colors.card, LinenCobaltRadius.FieldShape)
-                        .border(0.75.dp, colors.hairline, LinenCobaltRadius.FieldShape)
-                        .clickable(role = Role.Button) {
-                            haptics.click()
-                            showDatePicker = true
+                    // 课表名称
+                    Column {
+                        LinenFormCaption(text = "课表名称 *")
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(44.dp)
+                                .background(sheetFieldBg, LinenCobaltRadius.FieldShape)
+                                .padding(horizontal = 12.dp),
+                            contentAlignment = Alignment.CenterStart,
+                        ) {
+                            if (name.isEmpty()) {
+                                Text(
+                                    text = "例如：2026秋季学期",
+                                    color = colors.tertiary,
+                                    style = LinenCobaltTypography.body,
+                                )
+                            }
+                            BasicTextField(
+                                value = name,
+                                onValueChange = { name = it },
+                                singleLine = true,
+                                textStyle = LinenCobaltTypography.body.copy(color = colors.ink),
+                                cursorBrush = SolidColor(colors.cobalt),
+                                modifier = Modifier.fillMaxWidth(),
+                            )
                         }
-                        .padding(horizontal = 12.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.DateRange,
-                        contentDescription = null,
-                        tint = colors.cobalt,
-                        modifier = Modifier.size(18.dp),
-                    )
-                    Spacer(Modifier.width(10.dp))
-                    Text(
-                        text = "${startDate} · ${WeekRangeFormatter.dayOfWeekFullLabel(startDate.dayOfWeek.value)}",
-                        color = colors.ink,
-                        style = LinenCobaltTypography.mono,
-                        modifier = Modifier.weight(1f),
-                    )
-                    Text(
-                        text = "选择日期",
-                        color = colors.cobalt,
-                        style = LinenCobaltTypography.rowSub.copy(fontWeight = FontWeight.SemiBold),
-                    )
-                }
-            }
+                    }
 
-            // 总周数与每日节数
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
-                CompactNumberStepper(
-                    title = "总周数",
-                    valueText = "$totalWeeks 周",
-                    canDec = totalWeeks > 1,
-                    canInc = totalWeeks < 30,
-                    onDec = {
-                        haptics.tick()
-                        totalWeeks = (totalWeeks - 1).coerceAtLeast(1)
-                    },
-                    onInc = {
-                        haptics.tick()
-                        totalWeeks = (totalWeeks + 1).coerceAtMost(30)
-                    },
-                    modifier = Modifier.weight(1f),
-                )
-                CompactNumberStepper(
-                    title = "每日节数",
-                    valueText = "$maxNodes 节",
-                    canDec = maxNodes > 6,
-                    canInc = maxNodes < 16,
-                    onDec = {
-                        haptics.tick()
-                        maxNodes = (maxNodes - 1).coerceAtLeast(6)
-                    },
-                    onInc = {
-                        haptics.tick()
-                        maxNodes = (maxNodes + 1).coerceAtMost(16)
-                    },
-                    modifier = Modifier.weight(1f),
-                )
+                    // 开学第一周周一日期
+                    Column {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            LinenFormCaption(text = "开学第一周周一", modifier = Modifier.weight(1f))
+                            if (startDate.dayOfWeek != DayOfWeek.MONDAY) {
+                                LinenPill(
+                                    text = "对齐周一",
+                                    tone = LinenPillTone.COBALT,
+                                    onClick = {
+                                        haptics.tick()
+                                        startDate = startDate.with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY))
+                                    },
+                                )
+                            }
+                        }
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(44.dp)
+                                .background(sheetFieldBg, LinenCobaltRadius.FieldShape)
+                                .clickable(role = Role.Button) {
+                                    haptics.click()
+                                    showDatePicker = true
+                                }
+                                .padding(horizontal = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.DateRange,
+                                contentDescription = null,
+                                tint = colors.cobalt,
+                                modifier = Modifier.size(18.dp),
+                            )
+                            Spacer(Modifier.width(10.dp))
+                            Text(
+                                text = "${startDate} · ${WeekRangeFormatter.dayOfWeekFullLabel(startDate.dayOfWeek.value)}",
+                                color = colors.ink,
+                                style = LinenCobaltTypography.mono,
+                                modifier = Modifier.weight(1f),
+                            )
+                            Text(
+                                text = "选择日期",
+                                color = colors.cobalt,
+                                style = LinenCobaltTypography.rowSub.copy(fontWeight = FontWeight.SemiBold),
+                            )
+                        }
+                    }
+
+                    // 总周数与每日节数
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        CompactNumberStepper(
+                            title = "总周数",
+                            valueText = "$totalWeeks 周",
+                            canDec = totalWeeks > 1,
+                            canInc = totalWeeks < 30,
+                            onDec = {
+                                haptics.tick()
+                                totalWeeks = (totalWeeks - 1).coerceAtLeast(1)
+                            },
+                            onInc = {
+                                haptics.tick()
+                                totalWeeks = (totalWeeks + 1).coerceAtMost(30)
+                            },
+                            modifier = Modifier.weight(1f),
+                        )
+                        CompactNumberStepper(
+                            title = "每日节数",
+                            valueText = "$maxNodes 节",
+                            canDec = maxNodes > 6,
+                            canInc = maxNodes < 16,
+                            onDec = {
+                                haptics.tick()
+                                maxNodes = (maxNodes - 1).coerceAtLeast(6)
+                            },
+                            onInc = {
+                                haptics.tick()
+                                maxNodes = (maxNodes + 1).coerceAtMost(16)
+                            },
+                            modifier = Modifier.weight(1f),
+                        )
+                    }
+                }
             }
 
             // 绑定作息时间模板
@@ -791,26 +799,22 @@ private fun CompactNumberStepper(
     modifier: Modifier = Modifier,
 ) {
     val colors = LocalLinenColors.current
+    val fieldBg = colors.fieldFill
+    val btnBg = colors.stepperBtnBg
     Column(modifier = modifier) {
         LinenFormCaption(text = title)
         Row(
             modifier = Modifier
                 .fillMaxWidth()
                 .height(42.dp)
-                .background(colors.card, LinenCobaltRadius.FieldShape)
-                .border(0.75.dp, colors.hairline, LinenCobaltRadius.FieldShape)
+                .background(fieldBg, LinenCobaltRadius.FieldShape)
                 .padding(horizontal = 6.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Box(
                 modifier = Modifier
                     .size(28.dp)
-                    .background(if (canDec) colors.well else Color.Transparent, CircleShape)
-                    .border(
-                        width = if (canDec) LinenCobaltStroke.hairline else 0.dp,
-                        color = if (canDec) colors.hairline else Color.Transparent,
-                        shape = CircleShape,
-                    )
+                    .background(if (canDec) btnBg else Color.Transparent, CircleShape)
                     .clickable(enabled = canDec, role = Role.Button, onClick = onDec),
                 contentAlignment = Alignment.Center,
             ) {
@@ -834,12 +838,7 @@ private fun CompactNumberStepper(
             Box(
                 modifier = Modifier
                     .size(28.dp)
-                    .background(if (canInc) colors.well else Color.Transparent, CircleShape)
-                    .border(
-                        width = if (canInc) LinenCobaltStroke.hairline else 0.dp,
-                        color = if (canInc) colors.hairline else Color.Transparent,
-                        shape = CircleShape,
-                    )
+                    .background(if (canInc) btnBg else Color.Transparent, CircleShape)
                     .clickable(enabled = canInc, role = Role.Button, onClick = onInc),
                 contentAlignment = Alignment.Center,
             ) {

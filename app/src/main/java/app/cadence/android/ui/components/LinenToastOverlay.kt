@@ -1,8 +1,9 @@
 package app.cadence.android.ui.components
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
@@ -44,13 +45,13 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import app.cadence.android.ui.motion.rememberEffectiveMotionSpeed
+import app.cadence.android.ui.theme.CadenceMotion
 import app.cadence.android.ui.theme.LinenCobaltRadius
 import app.cadence.android.ui.theme.LinenCobaltStroke
 import app.cadence.android.ui.theme.LinenCobaltTypography
-import app.cadence.android.ui.theme.LinenMotion
 import app.cadence.android.ui.theme.LinenUiFont
 import app.cadence.android.ui.theme.LocalLinenColors
-import app.cadence.android.ui.theme.rememberReducedMotion
 import kotlinx.coroutines.delay
 
 @Immutable
@@ -74,8 +75,14 @@ fun LinenToastOverlay(
     bottomPadding: Dp = 84.dp,
 ) {
     val colors = LocalLinenColors.current
-    val reducedMotion = rememberReducedMotion()
+    val effectiveSpeed = rememberEffectiveMotionSpeed()
+    val motionOff = !CadenceMotion.isMotionEnabled(effectiveSpeed)
     val density = LocalDensity.current
+    val exitDurationMs = CadenceMotion.Effects.coupledDurationMs(
+        spatial = CadenceMotion.Spatial.Compact,
+        preset = effectiveSpeed,
+        ratio = 0.36f,
+    )
 
     var renderedToast by remember { mutableStateOf(toast) }
     var visible by remember { mutableStateOf(toast != null) }
@@ -86,7 +93,9 @@ fun LinenToastOverlay(
             visible = true
             delay(toast.durationMs)
             visible = false
-            delay(180L)
+            if (!motionOff) {
+                delay((exitDurationMs + 40L).coerceAtLeast(160L))
+            }
             renderedToast = null
             onDismiss()
         } else {
@@ -100,11 +109,14 @@ fun LinenToastOverlay(
     val toastBorder = if (current.isError) colors.dangerBorder else colors.borderControl
     val badgeColor = if (current.isError) colors.danger else colors.success
 
-    val badgePop = remember(current.id) { Animatable(if (reducedMotion) 1f else 0.6f) }
-    LaunchedEffect(current.id, visible, reducedMotion) {
-        if (visible && !reducedMotion) {
+    val badgePop = remember(current.id) { Animatable(if (motionOff) 1f else 0.6f) }
+    LaunchedEffect(current.id, visible, effectiveSpeed) {
+        if (visible && !motionOff) {
             badgePop.snapTo(0.6f)
-            badgePop.animateTo(1f, animationSpec = LinenMotion.PopSpring)
+            badgePop.animateTo(
+                targetValue = 1f,
+                animationSpec = CadenceMotion.spatialSpring(CadenceMotion.Spatial.Micro, effectiveSpeed),
+            )
         } else {
             badgePop.snapTo(1f)
         }
@@ -115,29 +127,37 @@ fun LinenToastOverlay(
         modifier = modifier
             .navigationBarsPadding()
             .padding(bottom = bottomPadding),
-        enter = if (reducedMotion) {
-            fadeIn(tween(LinenMotion.REDUCED_MOTION_FADE_MS))
+        enter = if (motionOff) {
+            EnterTransition.None
         } else {
-            fadeIn(tween(durationMillis = 190, easing = LinenMotion.EmphasizedEasing)) +
-                scaleIn(
-                    initialScale = 0.92f,
-                    animationSpec = LinenMotion.PopSpring,
-                ) +
-                slideInVertically(
-                    animationSpec = tween(220, easing = LinenMotion.EmphasizedEasing),
-                ) { with(density) { 10.dp.roundToPx() } }
+            fadeIn(
+                CadenceMotion.Effects.enterSpec(
+                    preset = effectiveSpeed,
+                    spatial = CadenceMotion.Spatial.Micro,
+                    ratio = 0.45f,
+                ),
+            ) + scaleIn(
+                initialScale = 0.92f,
+                animationSpec = CadenceMotion.spatialSpec(CadenceMotion.Spatial.Micro, effectiveSpeed),
+            ) + slideInVertically(
+                animationSpec = CadenceMotion.spatialSpecIntOffset(CadenceMotion.Spatial.Micro, effectiveSpeed),
+            ) { with(density) { 10.dp.roundToPx() } }
         },
-        exit = if (reducedMotion) {
-            fadeOut(tween(LinenMotion.REDUCED_MOTION_FADE_MS))
+        exit = if (motionOff) {
+            ExitTransition.None
         } else {
-            fadeOut(tween(durationMillis = 160, easing = LinenMotion.EmphasizedEasing)) +
-                scaleOut(
-                    targetScale = 0.95f,
-                    animationSpec = tween(durationMillis = 160, easing = LinenMotion.EmphasizedEasing),
-                ) +
-                slideOutVertically(
-                    animationSpec = tween(durationMillis = 160, easing = LinenMotion.EmphasizedEasing),
-                ) { with(density) { 8.dp.roundToPx() } }
+            fadeOut(
+                CadenceMotion.Effects.exitSpec(
+                    preset = effectiveSpeed,
+                    spatial = CadenceMotion.Spatial.Compact,
+                    ratio = 0.36f,
+                ),
+            ) + scaleOut(
+                targetScale = 0.95f,
+                animationSpec = CadenceMotion.spatialSpec(CadenceMotion.Spatial.Compact, effectiveSpeed),
+            ) + slideOutVertically(
+                animationSpec = CadenceMotion.spatialSpecIntOffset(CadenceMotion.Spatial.Compact, effectiveSpeed),
+            ) { with(density) { 8.dp.roundToPx() } }
         },
     ) {
         Box(

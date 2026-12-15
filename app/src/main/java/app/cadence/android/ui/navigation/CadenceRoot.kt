@@ -12,11 +12,6 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.tween
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.slideInVertically
-import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -157,7 +152,6 @@ import app.cadence.android.ui.theme.LinenCobaltSpacing
 import app.cadence.android.ui.theme.LinenCobaltStroke
 import app.cadence.android.ui.theme.LinenCobaltTypography
 import app.cadence.android.ui.theme.LinenColorScheme
-import app.cadence.android.ui.theme.LinenMotion
 import app.cadence.android.ui.theme.LinenThemeMode
 import app.cadence.android.ui.theme.LocalLinenColors
 import app.cadence.android.widget.DualDayWidgetReceiver
@@ -229,7 +223,6 @@ fun CadenceRoot(
     onBuildIcsContent: suspend () -> Result<Pair<String, Int>>,
     onThemeModeChange: (LinenThemeMode) -> Unit,
     onColorSchemeChange: (LinenColorScheme) -> Unit,
-    onDynamicColorChange: (Boolean) -> Unit,
     onHapticsEnabledChange: (Boolean) -> Unit,
     onMotionSpeedChange: (MotionSpeedPreset) -> Unit,
     onTodayLayoutStyleChange: (TodayLayoutStyle) -> Unit,
@@ -279,8 +272,9 @@ fun CadenceRoot(
         ) {
             return
         }
-        // 防松手顿挫：拖拽跨档已启动同目标页滚动动画且仍在途时直接复用，不取消重启 tween
-        if (animate && !reducedMotion && tabSwitchJob?.isActive == true && tabSwitchTargetPage == clamped) {
+        val motionEnabled = CadenceMotion.isMotionEnabled(effectiveMotionSpeed)
+        // 防松手顿挫：拖拽跨档已启动同目标页滚动动画且仍在途时直接复用，不取消重启弹簧
+        if (animate && motionEnabled && tabSwitchJob?.isActive == true && tabSwitchTargetPage == clamped) {
             activeTabIndex = clamped
             lastProgrammaticTarget = clamped
             return
@@ -292,25 +286,23 @@ fun CadenceRoot(
         tabSwitchTargetPage = clamped
         isProgrammaticTabSwitch = true
 
-        val scrollMs = motionProfile.tabPagerScrollMs
         val distance = (clamped - tabPagerState.currentPage).absoluteValue
         val crossJump = distance == 2 &&
             animate &&
-            !reducedMotion &&
+            motionEnabled &&
             !liveDragSwitch &&
-            !fromDragRelease &&
-            motionProfile.isContainerTransformEnabled
+            !fromDragRelease
 
         tabSwitchJob = coroutineScope.launch(start = CoroutineStart.UNDISPATCHED) {
             try {
                 if (crossJump) {
-                    // 0↔2 不扫过中间课表：EffectsExit 50ms 快速淡出 → 静默切页 → EffectsEnter 120ms 淡入
+                    // 0↔2 不扫过中间课表：Effects 速退 → 静默切页 → PagerSnap 空间入场 + Effects 同步淡入
                     // 高频连点时保留当前淡出进度，避免重新 snap 到 1 造成闪白
                     tabCrossfadeAlpha.animateTo(
                         targetValue = 0f,
-                        animationSpec = tween(
-                            durationMillis = CadenceMotion.effectsExitMs(effectiveMotionSpeed, baseMs = 50),
-                            easing = CadenceMotion.EffectsExitEasing,
+                        animationSpec = CadenceMotion.Effects.exitTween(
+                            preset = effectiveMotionSpeed,
+                            baseMs = 50,
                         ),
                     )
                     tabPagerState.scrollToPage(clamped)
@@ -319,23 +311,24 @@ fun CadenceRoot(
                         launch {
                             tabCrossfadeAlpha.animateTo(
                                 targetValue = 1f,
-                                animationSpec = tween(
-                                    durationMillis = CadenceMotion.effectsEnterMs(effectiveMotionSpeed, baseMs = 120),
-                                    easing = CadenceMotion.EffectsEnterEasing,
+                                animationSpec = CadenceMotion.Effects.enterSpec(
+                                    preset = effectiveMotionSpeed,
+                                    spatial = CadenceMotion.Spatial.PagerSnap,
+                                    ratio = 0.38f,
                                 ),
                             )
                         }
                         launch {
                             tabCrossfadeScale.animateTo(
                                 targetValue = 1f,
-                                animationSpec = tween(
-                                    durationMillis = CadenceMotion.effectsEnterMs(effectiveMotionSpeed, baseMs = 120),
-                                    easing = CadenceMotion.EffectsEnterEasing,
+                                animationSpec = CadenceMotion.spatialSpec(
+                                    token = CadenceMotion.Spatial.PagerSnap,
+                                    preset = effectiveMotionSpeed,
                                 ),
                             )
                         }
                     }
-                } else if (!animate || reducedMotion || scrollMs <= 0) {
+                } else if (!animate || !motionEnabled) {
                     tabCrossfadeAlpha.snapTo(1f)
                     tabCrossfadeScale.snapTo(1f)
                     tabPagerState.scrollToPage(clamped)
@@ -344,9 +337,9 @@ fun CadenceRoot(
                     tabCrossfadeScale.snapTo(1f)
                     tabPagerState.animateScrollToPage(
                         page = clamped,
-                        animationSpec = tween(
-                            durationMillis = scrollMs,
-                            easing = LinenMotion.EmphasizedEasing,
+                        animationSpec = CadenceMotion.spatialSpec(
+                            token = CadenceMotion.Spatial.PagerSnap,
+                            preset = effectiveMotionSpeed,
                         ),
                     )
                 }
@@ -671,19 +664,6 @@ fun CadenceRoot(
         }
     }
 
-    val overlayEnter = if (reducedMotion) {
-        fadeIn(tween(LinenMotion.REDUCED_MOTION_FADE_MS))
-    } else {
-        fadeIn(tween(220, easing = LinenMotion.EmphasizedEasing)) +
-            slideInVertically(tween(280, easing = LinenMotion.EmphasizedEasing)) { it / 14 }
-    }
-    val overlayExit = if (reducedMotion) {
-        fadeOut(tween(LinenMotion.REDUCED_MOTION_FADE_MS))
-    } else {
-        fadeOut(tween(180, easing = LinenMotion.EmphasizedEasing)) +
-            slideOutVertically(tween(220, easing = LinenMotion.EmphasizedEasing)) { it / 16 }
-    }
-
     val stableJumpToTodayTab = remember(primaryController, editorController) {
         {
             editorController.dismissImmediate()
@@ -740,7 +720,7 @@ fun CadenceRoot(
                     primaryController.open(
                         payload = PrimaryOverlayRoute.CourseDetail(group, sourceTag = sourceTag),
                         anchorKey = SharedMotionKeys.courseCard(sourceTag, p.course.id, p.node.dayOfWeek, p.startNode),
-                        fallbackCornerDp = 16f,
+                        fallbackCornerDp = 20f,
                         ownerTab = TAB_TODAY,
                     )
                 }
@@ -773,7 +753,7 @@ fun CadenceRoot(
                     primaryController.open(
                         payload = PrimaryOverlayRoute.SettingsSub(target),
                         anchorKey = SharedMotionKeys.settingItem(routeKey),
-                        fallbackCornerDp = 16f,
+                        fallbackCornerDp = LinenCobaltRadius.card.value,
                         ownerTab = TAB_SETTINGS,
                     )
                 }
@@ -935,9 +915,9 @@ fun CadenceRoot(
                                 editorController.effectiveDepthProgress,
                             )
                             if (colors.isDark) {
-                                // 深色 Dock 已无刺眼白斑，退让收敛为从容跟手的一体景深
-                                translationY = 12.dp.toPx() * depth
-                                alpha = (1f - depth * 0.55f).coerceIn(0.45f, 1f)
+                                // 深色 Dock 激活囊已恢复高辨识度珍珠白，容器过渡时顺滑下沉淡出避免暗底模糊层残留亮斑
+                                translationY = 18.dp.toPx() * depth
+                                alpha = (1f - depth * 1.15f).coerceIn(0f, 1f)
                             } else {
                                 // 浅色模式让底栏留在奶油模糊层内，仅做轻微景深跟随
                                 translationY = 8.dp.toPx() * depth
@@ -1100,12 +1080,10 @@ fun CadenceRoot(
                                 buildWeekGrid = buildWeekGrid,
                                 themeMode = uiState.preferences.themeMode,
                                 colorScheme = uiState.preferences.colorScheme,
-                                useDynamicColor = uiState.preferences.useDynamicColor,
                                 onBack = dismissPrimary,
                                 onUpdateSchedule = onUpdateScheduleDirect,
                                 onThemeModeChange = onThemeModeChange,
                                 onColorSchemeChange = onColorSchemeChange,
-                                onDynamicColorChange = onDynamicColorChange,
                                 onToast = showToast,
                             )
                         }
@@ -1526,12 +1504,7 @@ private fun SettingsTab(
         LinenThemeMode.LIGHT -> "浅色"
         LinenThemeMode.DARK -> "深色"
     }
-    val schemeShortLabel = uiState.preferences.colorScheme.label
-    val appearanceSummary = if (uiState.activeSchedule?.appearance?.backgroundUri != null) {
-        "$themeShortLabel · $schemeShortLabel · 壁纸"
-    } else {
-        "$themeShortLabel · $schemeShortLabel"
-    }
+    val appearanceSummary = "$themeShortLabel · ${uiState.preferences.colorScheme.label}"
 
     Box(
         modifier = Modifier
@@ -1567,7 +1540,7 @@ private fun SettingsTab(
                         onClick = onOpenScheduleManager,
                         modifier = Modifier.motionAnchor(
                             key = SharedMotionKeys.settingItem("schedule_manager"),
-                            cornerRadiusDp = 16f,
+                            cornerRadiusDp = LinenCobaltRadius.card.value,
                             surfaceColor = colors.card.copy(alpha = 1f),
                             viewportClipProvider = settingsViewportProvider,
                             respectBottomOccludingBar = true,
@@ -1583,7 +1556,7 @@ private fun SettingsTab(
                         onClick = onOpenTimeTemplates,
                         modifier = Modifier.motionAnchor(
                             key = SharedMotionKeys.settingItem("time_templates"),
-                            cornerRadiusDp = 16f,
+                            cornerRadiusDp = LinenCobaltRadius.card.value,
                             surfaceColor = colors.card.copy(alpha = 1f),
                             viewportClipProvider = settingsViewportProvider,
                             respectBottomOccludingBar = true,
@@ -1599,7 +1572,7 @@ private fun SettingsTab(
                         onClick = onOpenSwapManager,
                         modifier = Modifier.motionAnchor(
                             key = SharedMotionKeys.settingItem("swap_manager"),
-                            cornerRadiusDp = 16f,
+                            cornerRadiusDp = LinenCobaltRadius.card.value,
                             surfaceColor = colors.card.copy(alpha = 1f),
                             viewportClipProvider = settingsViewportProvider,
                             respectBottomOccludingBar = true,
@@ -1615,7 +1588,7 @@ private fun SettingsTab(
                         onClick = onOpenImportExport,
                         modifier = Modifier.motionAnchor(
                             key = SharedMotionKeys.settingItem("import_export"),
-                            cornerRadiusDp = 16f,
+                            cornerRadiusDp = LinenCobaltRadius.card.value,
                             surfaceColor = colors.card.copy(alpha = 1f),
                             viewportClipProvider = settingsViewportProvider,
                             respectBottomOccludingBar = true,
@@ -1637,7 +1610,7 @@ private fun SettingsTab(
                         onClick = onOpenAppearance,
                         modifier = Modifier.motionAnchor(
                             key = SharedMotionKeys.settingItem("appearance"),
-                            cornerRadiusDp = 16f,
+                            cornerRadiusDp = LinenCobaltRadius.card.value,
                             surfaceColor = colors.card.copy(alpha = 1f),
                             viewportClipProvider = settingsViewportProvider,
                             respectBottomOccludingBar = true,
@@ -1704,7 +1677,7 @@ private fun SettingsTab(
                         onClick = onOpenWidgetHub,
                         modifier = Modifier.motionAnchor(
                             key = SharedMotionKeys.settingItem("widget_hub"),
-                            cornerRadiusDp = 16f,
+                            cornerRadiusDp = LinenCobaltRadius.card.value,
                             surfaceColor = colors.card.copy(alpha = 1f),
                             viewportClipProvider = settingsViewportProvider,
                             respectBottomOccludingBar = true,
@@ -1731,7 +1704,7 @@ private fun SettingsTab(
                         onClick = onOpenReminder,
                         modifier = Modifier.motionAnchor(
                             key = SharedMotionKeys.settingItem("reminder"),
-                            cornerRadiusDp = 16f,
+                            cornerRadiusDp = LinenCobaltRadius.card.value,
                             surfaceColor = colors.card.copy(alpha = 1f),
                             viewportClipProvider = settingsViewportProvider,
                             respectBottomOccludingBar = true,

@@ -1,7 +1,6 @@
 package app.cadence.android.ui.appearance
 
 import android.net.Uri
-import android.os.Build
 import androidx.activity.compose.BackHandler
 import app.cadence.android.ui.motion.LocalContainerHandlesBack
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -50,8 +49,6 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.SolidColor
-import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.ParentDataModifier
 import androidx.compose.ui.semantics.Role
@@ -83,6 +80,7 @@ import app.cadence.android.ui.components.LinenSegmentedPillRow
 import app.cadence.android.ui.components.LinenSliderRow
 import app.cadence.android.ui.components.LinenSwitchRow
 import app.cadence.android.ui.components.LinenTopBarTonalButton
+import app.cadence.android.ui.components.linenBentoCardSurface
 import app.cadence.android.ui.components.linenEdgeArrivalHaptics
 import app.cadence.android.ui.components.linenPressScale
 import app.cadence.android.ui.haptics.LocalLinenHaptics
@@ -128,12 +126,10 @@ fun AppearanceScreen(
     buildWeekGrid: BuildWeekGridUseCase,
     themeMode: LinenThemeMode,
     colorScheme: LinenColorScheme,
-    useDynamicColor: Boolean,
     onBack: () -> Unit,
     onUpdateSchedule: (ScheduleTableEntity) -> Unit,
     onThemeModeChange: (LinenThemeMode) -> Unit,
     onColorSchemeChange: (LinenColorScheme) -> Unit,
-    onDynamicColorChange: (Boolean) -> Unit,
     onToast: (String, Boolean) -> Unit,
 ) {
     if (!LocalContainerHandlesBack.current) {
@@ -512,8 +508,8 @@ fun AppearanceScreen(
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
                 Column(modifier = Modifier.widthIn(max = 560.dp).fillMaxWidth()) {
-                    // 区块 1：主题与配色
-                    LinenRuledSectionHead(title = "主题与配色")
+                    // 区块 1：外观与配色（跟随系统 / 浅色 / 深色 + 柔光雾紫 / 极简黑白 双精品配色）
+                    LinenRuledSectionHead(title = "外观与配色")
                     LinenGroupedCard {
                         Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp)) {
                             LinenSegmentedPillRow(
@@ -523,67 +519,49 @@ fun AppearanceScreen(
                             )
                         }
                         LinenInsetDivider(startIndent = 16.dp)
-                        // 配色风格（3 套双主题内置预设，带双色预览圆点）
                         Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp)) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                Text(
-                                    text = "配色风格",
-                                    color = colors.secondary,
-                                    style = LinenCobaltTypography.rowSub,
-                                    modifier = Modifier.weight(1f),
-                                )
-                                if (useDynamicColor && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                                    Text(
-                                        text = "壁纸已覆盖点缀色",
-                                        color = colors.tertiary,
-                                        style = LinenCobaltTypography.caption,
-                                    )
-                                }
-                            }
+                            Text(
+                                text = "配色风格",
+                                color = colors.secondary,
+                                style = LinenCobaltTypography.rowSub,
+                            )
                             Spacer(Modifier.height(10.dp))
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
                             ) {
                                 LinenColorScheme.entries.forEach { preset ->
                                     val selected = preset == colorScheme
                                     val itemInteraction = remember(preset) { MutableInteractionSource() }
                                     val canvasDot = if (colors.isDark) preset.darkCanvasPreview else preset.lightCanvasPreview
                                     val accentDot = if (colors.isDark) preset.darkAccentPreview else preset.lightAccentPreview
-                                    // 轻微抬升底色 + 柔和纵向渐变描边（深色顶亮、浅色顶深），与上方分段控件语言统一
                                     val itemBg = if (selected) {
-                                        lerp(colors.card, colors.cobalt, if (colors.isDark) 0.10f else 0.06f)
+                                        colors.cardActionAccentBg
                                     } else {
-                                        colors.well
+                                        colors.cardActionNeutralBg
                                     }
-                                    val selectedBorderBrush = if (colors.isDark) {
-                                        Brush.verticalGradient(
-                                            0f to Color.White.copy(alpha = 0.45f),
-                                            1f to Color.White.copy(alpha = 0.16f),
-                                        )
-                                    } else {
-                                        Brush.verticalGradient(
-                                            0f to Color.Black.copy(alpha = 0.35f),
-                                            1f to Color.Black.copy(alpha = 0.14f),
-                                        )
-                                    }
-                                    val itemBorderBrush: Brush = if (selected) {
-                                        selectedBorderBrush
-                                    } else {
-                                        SolidColor(colors.hairline)
-                                    }
-                                    val itemBorderWidth = if (selected) 1.dp else LinenCobaltStroke.hairline
+                                    val itemShape = RoundedCornerShape(16.dp)
 
-                                    Column(
+                                    Row(
                                         modifier = Modifier
                                             .weight(1f)
                                             .linenPressScale(itemInteraction, pressedScale = 0.97f)
-                                            .clip(LinenCobaltRadius.ButtonShape)
+                                            .clip(itemShape)
                                             .background(itemBg)
-                                            .border(itemBorderWidth, itemBorderBrush, LinenCobaltRadius.ButtonShape)
+                                            .then(
+                                                if (selected) {
+                                                    Modifier.border(
+                                                        width = 1.dp,
+                                                        brush = Brush.verticalGradient(
+                                                            0f to colors.lavenderPeak.copy(alpha = if (colors.isDark) 0.55f else 0.42f),
+                                                            1f to colors.lavenderPeak.copy(alpha = if (colors.isDark) 0.16f else 0.14f),
+                                                        ),
+                                                        shape = itemShape,
+                                                    )
+                                                } else {
+                                                    Modifier
+                                                },
+                                            )
                                             .clickable(
                                                 interactionSource = itemInteraction,
                                                 indication = null,
@@ -594,52 +572,49 @@ fun AppearanceScreen(
                                                     onColorSchemeChange(preset)
                                                 }
                                             }
-                                            .padding(horizontal = 6.dp, vertical = 10.dp),
-                                        horizontalAlignment = Alignment.CenterHorizontally,
-                                        verticalArrangement = Arrangement.spacedBy(7.dp),
+                                            .padding(horizontal = 12.dp, vertical = 12.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
                                     ) {
                                         // 双色预览圆点（左：画布色温，右：点缀主色）
-                                        Row(
-                                            horizontalArrangement = Arrangement.Center,
-                                            verticalAlignment = Alignment.CenterVertically,
-                                        ) {
+                                        Row(verticalAlignment = Alignment.CenterVertically) {
                                             Box(
                                                 modifier = Modifier
-                                                    .size(15.dp)
+                                                    .size(16.dp)
                                                     .background(canvasDot, CircleShape)
-                                                    .border(0.5.dp, colors.borderControl, CircleShape),
+                                                    .border(0.75.dp, colors.borderControl, CircleShape),
                                             )
                                             Box(
                                                 modifier = Modifier
-                                                    .offset(x = (-4).dp)
-                                                    .size(15.dp)
+                                                    .offset(x = (-5).dp)
+                                                    .size(16.dp)
                                                     .background(accentDot, CircleShape)
-                                                    .border(0.5.dp, colors.borderControl, CircleShape),
+                                                    .border(0.75.dp, colors.borderControl, CircleShape),
                                             )
                                         }
-                                        Text(
-                                            text = preset.label,
-                                            color = if (selected) colors.ink else colors.secondary,
-                                            style = LinenCobaltTypography.caption.copy(
-                                                fontSize = 12.5.sp,
-                                                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
-                                            ),
-                                            maxLines = 1,
-                                            softWrap = false,
-                                            overflow = TextOverflow.Ellipsis,
-                                        )
+                                        Spacer(Modifier.width(6.dp))
+                                        Column(modifier = Modifier.weight(1f)) {
+                                            Text(
+                                                text = preset.label,
+                                                color = if (selected) colors.cardActionAccentFg else colors.ink,
+                                                style = LinenCobaltTypography.optionTitle.copy(
+                                                    fontSize = 13.5.sp,
+                                                    fontWeight = FontWeight.SemiBold,
+                                                ),
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
+                                            )
+                                            Spacer(Modifier.height(1.dp))
+                                            Text(
+                                                text = preset.subtitle,
+                                                color = colors.secondary,
+                                                style = LinenCobaltTypography.caption.copy(fontSize = 10.5.sp),
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
+                                            )
+                                        }
                                     }
                                 }
                             }
-                        }
-                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                            LinenInsetDivider(startIndent = 16.dp)
-                            LinenSwitchRow(
-                                icon = CadenceLineIcons.Palette,
-                                label = "跟随壁纸取色",
-                                checked = useDynamicColor,
-                                onCheckedChange = onDynamicColorChange,
-                            )
                         }
                     }
 
@@ -951,12 +926,11 @@ private fun AppearanceLivePreviewCard(
     val windowRowCount = minOf(4, (maxNodesPerDay - windowStartNode + 1).coerceAtLeast(1))
     val windowEndNode = windowStartNode + windowRowCount - 1
 
-    // 彻底零阴影：bgSurface + 0.65dp borderHairline + 10dp 圆角
     Box(
-        modifier = modifier
-            .clip(LinenCobaltRadius.CardShape)
-            .background(colors.card)
-            .border(LinenCobaltStroke.hairline, colors.hairline, LinenCobaltRadius.CardShape),
+        modifier = modifier.linenBentoCardSurface(
+            shape = LinenCobaltRadius.CardShape,
+            backgroundColor = colors.card,
+        ),
     ) {
         // 底层静态背景图预览
         ScheduleBackgroundLayer(
@@ -984,7 +958,6 @@ private fun AppearanceLivePreviewCard(
                 Box(
                     modifier = Modifier
                         .background(colors.well, LinenCobaltRadius.BadgeShape)
-                        .border(LinenCobaltStroke.hairline, colors.hairline, LinenCobaltRadius.BadgeShape)
                         .padding(horizontal = 6.dp, vertical = 1.5.dp),
                     contentAlignment = Alignment.Center,
                 ) {
@@ -1035,7 +1008,7 @@ private fun AppearanceLivePreviewCard(
                         ) {
                             Text(
                                 text = WeekRangeFormatter.dayOfWeekShortLabel(col.dayOfWeek),
-                                color = if (col.isToday) colors.cobalt else colors.secondary,
+                                color = if (col.isToday) colors.lavenderPeak else colors.secondary,
                                 fontFamily = LinenUiFont,
                                 fontSize = 9.5.sp,
                                 fontWeight = if (col.isToday) FontWeight.SemiBold else FontWeight.Medium,
@@ -1047,7 +1020,7 @@ private fun AppearanceLivePreviewCard(
                                     .size(18.dp)
                                     .then(
                                         if (col.isToday) {
-                                            Modifier.background(colors.cobaltFill, CircleShape)
+                                            Modifier.background(colors.lavenderPeak, CircleShape)
                                         } else {
                                             Modifier
                                         },
@@ -1056,7 +1029,7 @@ private fun AppearanceLivePreviewCard(
                             ) {
                                 Text(
                                     text = col.date.dayOfMonth.toString(),
-                                    color = if (col.isToday) colors.onCobalt else colors.ink,
+                                    color = if (col.isToday) Color.White else colors.ink,
                                     style = LinenCobaltTypography.monoSmall.copy(
                                         fontSize = 9.5.sp,
                                         fontWeight = if (col.isToday) FontWeight.Bold else FontWeight.Medium,
@@ -1188,6 +1161,7 @@ private fun AppearanceLivePreviewCard(
                                             nonCurrentWeekAlpha = nonCurrentAlpha,
                                             conflictBadgeCount = if (showConflictBadge) group.conflictCount else 0,
                                             compactPadding = true,
+                                            spanNodes = span,
                                             modifier = PreviewGridSlotModifier(
                                                 colIndex = colIndex,
                                                 rowOffset = clampedStart - windowStartNode,

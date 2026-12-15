@@ -40,6 +40,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalDensity
@@ -70,9 +71,11 @@ import app.cadence.android.ui.haptics.LocalLinenHaptics
 import app.cadence.android.ui.motion.ContainerMotionTokens
 import app.cadence.android.ui.motion.LocalContainerFlightProgress
 import app.cadence.android.ui.motion.LocalContainerHandlesBack
+import app.cadence.android.ui.motion.motionPressScale
 import app.cadence.android.ui.theme.LinenCobaltStroke
 import app.cadence.android.ui.theme.LinenCobaltTypography
-import app.cadence.android.ui.theme.LinenMotion
+import app.cadence.android.ui.motion.rememberEffectiveMotionSpeed
+import app.cadence.android.ui.theme.CadenceMotion
 import app.cadence.android.ui.theme.LocalLinenColors
 import app.cadence.android.ui.theme.rememberReducedMotion
 
@@ -181,12 +184,14 @@ fun CourseDetailScreen(
     val scrolledPastTop by remember(scrollState, hairlineThresholdPx) {
         derivedStateOf { scrollState.value > hairlineThresholdPx }
     }
+    val effectiveSpeed = rememberEffectiveMotionSpeed()
     val topHairlineAlphaState = animateFloatAsState(
         targetValue = if (scrolledPastTop) 1f else 0f,
-        animationSpec = tween(
-            durationMillis = if (reducedMotion) 0 else 180,
-            easing = LinenMotion.EmphasizedEasing,
-        ),
+        animationSpec = if (scrolledPastTop) {
+            CadenceMotion.Effects.enterTween(effectiveSpeed, baseMs = 160)
+        } else {
+            CadenceMotion.Effects.exitTween(effectiveSpeed, baseMs = 110)
+        },
         label = "courseDetailTopHairline",
     )
     val topHairline = colors.hairline
@@ -231,7 +236,7 @@ fun CourseDetailScreen(
                     modifier = Modifier.weight(1f),
                 )
                 // 与返回键等宽留白：标题保持左对齐，右侧刻意留空
-                Spacer(Modifier.size(38.dp))
+                Spacer(Modifier.size(42.dp))
             }
 
             Column(
@@ -346,17 +351,15 @@ fun CourseDetailScreen(
                             leadingIcon = CadenceLineIcons.Edit,
                             tone = LinenPrimaryButtonTone.INK,
                             onClick = { onEditCourse(activeItem.course.id) },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(52.dp),
+                        )
+                        Spacer(Modifier.height(12.dp))
+                        DeleteCourseCapsuleButton(
+                            onClick = { onRequestDelete(activeItem) },
                             modifier = Modifier.fillMaxWidth(),
                         )
-                        Spacer(Modifier.height(10.dp))
-                        Box(
-                            modifier = Modifier.fillMaxWidth(),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            DeleteTextAction(
-                                onClick = { onRequestDelete(activeItem) },
-                            )
-                        }
                     }
                 }
             }
@@ -386,7 +389,7 @@ private fun CourseDetailHero(
                 modifier = Modifier
                     .width(4.dp)
                     .height(22.dp)
-                    .background(colors.cobalt, CircleShape),
+                    .background(colors.lavenderPeak, CircleShape),
             )
             Spacer(Modifier.width(12.dp))
             Text(
@@ -423,6 +426,7 @@ private fun WeekStatusPill(isCurrentWeek: Boolean) {
     val colors = LocalLinenColors.current
     val bg = if (isCurrentWeek) colors.cobaltSoft else colors.well
     val fg = if (isCurrentWeek) colors.cobalt else colors.secondary
+    val dotColor = if (isCurrentWeek) colors.lavenderPeak else colors.secondary
     Row(
         modifier = Modifier
             .clip(CircleShape)
@@ -433,7 +437,7 @@ private fun WeekStatusPill(isCurrentWeek: Boolean) {
         Box(
             modifier = Modifier
                 .size(6.dp)
-                .background(fg, CircleShape),
+                .background(dotColor, CircleShape),
         )
         Spacer(Modifier.width(6.dp))
         Text(
@@ -672,16 +676,23 @@ private fun DetailInfoRow(
     }
 }
 
-/** 无框纯色危险文字操作：轻微按压缩放 + REJECT 触感。 */
+/** 全宽无框柔色危险胶囊（浅色 #FCECEE + #D93848 / 深色 #2E1D25 + #FF7E8A），与全站危险胶囊 100% 同源。 */
 @Composable
-private fun DeleteTextAction(onClick: () -> Unit) {
+private fun DeleteCourseCapsuleButton(
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
     val colors = LocalLinenColors.current
     val haptics = LocalLinenHaptics.current
     val interaction = remember { MutableInteractionSource() }
+    val bgColor = colors.dangerSoft
+    val fgColor = colors.danger
     Row(
-        modifier = Modifier
-            .linenPressScale(interaction, pressedScale = 0.975f)
+        modifier = modifier
+            .height(48.dp)
+            .motionPressScale()
             .clip(CircleShape)
+            .background(bgColor)
             .clickable(
                 interactionSource = interaction,
                 indication = null,
@@ -689,21 +700,24 @@ private fun DeleteTextAction(onClick: () -> Unit) {
             ) {
                 haptics.reject()
                 onClick()
-            }
-            .padding(horizontal = 16.dp, vertical = 8.dp),
+            },
+        horizontalArrangement = Arrangement.Center,
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Icon(
             imageVector = CadenceLineIcons.Trash,
             contentDescription = null,
-            tint = colors.danger,
-            modifier = Modifier.size(14.dp),
+            tint = fgColor,
+            modifier = Modifier.size(17.dp),
         )
         Spacer(Modifier.width(6.dp))
         Text(
             text = "删除课程",
-            color = colors.danger,
-            style = LinenCobaltTypography.action.copy(fontSize = 13.5.sp),
+            color = fgColor,
+            style = LinenCobaltTypography.action.copy(
+                fontSize = 14.5.sp,
+                fontWeight = FontWeight.Medium,
+            ),
             maxLines = 1,
         )
     }

@@ -482,10 +482,6 @@ class ScheduleRepositoryImpl @Inject constructor(
         prefsDataStore.setColorScheme(scheme)
     }
 
-    override suspend fun setUseDynamicColor(enabled: Boolean) {
-        prefsDataStore.setUseDynamicColor(enabled)
-    }
-
     override suspend fun setHapticsEnabled(enabled: Boolean) {
         prefsDataStore.setHapticsEnabled(enabled)
     }

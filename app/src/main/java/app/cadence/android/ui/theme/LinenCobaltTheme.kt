@@ -8,17 +8,12 @@ import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Typography
 import androidx.compose.material3.darkColorScheme
-import androidx.compose.material3.dynamicDarkColorScheme
-import androidx.compose.material3.dynamicLightColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.toArgb
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.core.view.WindowCompat
 import app.cadence.android.ui.haptics.LocalLinenHaptics
@@ -57,64 +52,20 @@ fun resolveDarkTheme(themeMode: LinenThemeMode): Boolean {
 
 /**
  * Cadence 全局主题容器：
- * 1. 支持三套内置双主题配色预设（暖纸刊物 / 极简墨灰 / 鼠尾草绿）；
- * 2. 开启 `useDynamicColor`（Android 12+）时**仅覆盖 `accent` 与派生 `accentTint` / `onAccent` Token**，
- *    严格保留所选预设的中性画布、灰阶色温、文字与超细边框；
- * 3. `LocalOverscrollFactory provides null` 保持 120Hz 零 Stretch FBO 开销；
- * 4. 联动全局触感反馈与动画速度档位。
+ * 1. 支持「柔光雾紫 / 极简黑白」双套明暗配色体系与 `跟随系统 / 浅色 / 深色` 三档外观模式；
+ * 2. `LocalOverscrollFactory provides null` 保持 120Hz 零 Stretch FBO 开销；
+ * 3. 联动全局触感反馈与动画速度档位。
  */
 @Composable
 fun LinenCobaltTheme(
     themeMode: LinenThemeMode = LinenThemeMode.SYSTEM,
-    colorScheme: LinenColorScheme = LinenColorScheme.WARM_PAPER,
-    useDynamicColor: Boolean = false,
+    colorScheme: LinenColorScheme = LinenColorScheme.SOFT_BENTO,
     hapticsEnabled: Boolean = true,
     motionSpeed: MotionSpeedPreset = MotionSpeedPreset.SMOOTH,
     content: @Composable () -> Unit,
 ) {
     val dark = resolveDarkTheme(themeMode)
-    val baseColors = resolveLinenColors(scheme = colorScheme, isDark = dark)
-    val context = LocalContext.current
-
-    val colors = remember(dark, colorScheme, useDynamicColor, context) {
-        if (useDynamicColor && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-            val dynamicScheme = if (dark) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
-            val accent = dynamicScheme.primary
-            val softAlpha = if (dark) 0.16f else 0.12f
-            val borderAlpha = if (dark) 0.26f else 0.22f
-            val onAccent = if (accent.luminance() > 0.45f) {
-                if (dark) baseColors.paper else Color(0xFF18181B)
-            } else if (dark) {
-                Color(0xFFF2F4F8)
-            } else {
-                Color(0xFFFFFFFF)
-            }
-            val tonalBg = accent.copy(alpha = softAlpha)
-            val tonalBorder = accent.copy(alpha = borderAlpha)
-            val tabCapsuleRim = accent.copy(alpha = 0.18f)
-            baseColors.copy(
-                cobalt = accent,
-                cobaltFill = accent,
-                cobaltSoft = tonalBg,
-                cobaltRest = tonalBorder,
-                onCobalt = onAccent,
-                primaryGradientTop = accent,
-                primaryGradientBottom = accent,
-                tonalAccentBg = tonalBg,
-                tonalAccentFg = accent,
-                tonalAccentTop = tonalBg,
-                tonalAccentBottom = tonalBg,
-                tonalAccentBorder = tonalBorder,
-                tabCapsuleTop = tonalBg,
-                tabCapsuleBottom = tonalBg,
-                tabCapsuleRimTop = tabCapsuleRim,
-                tabCapsuleRimBottom = tabCapsuleRim,
-                tabSelectedFg = accent,
-            )
-        } else {
-            baseColors
-        }
-    }
+    val colors = resolveLinenColors(scheme = colorScheme, isDark = dark)
 
     val reducedMotion = observeReducedMotionState()
     val haptics = rememberLinenHapticController(enabled = hapticsEnabled)

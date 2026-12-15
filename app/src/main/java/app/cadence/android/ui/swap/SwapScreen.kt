@@ -51,6 +51,7 @@ import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.zIndex
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
@@ -187,12 +188,11 @@ fun SwapScreen(
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
                 Column(modifier = Modifier.widthIn(max = 560.dp).fillMaxWidth()) {
-                    // 顶部提示条统一为 bgSubtle + 0.65dp borderHairline + 12dp 圆角 + 16dp 线性信息图标
+                    // 顶部提示条：明暗双模式统一无框填充
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
                             .background(colors.well, LinenCobaltRadius.BannerShape)
-                            .border(LinenCobaltStroke.hairline, colors.hairline, LinenCobaltRadius.BannerShape)
                             .padding(horizontal = 12.dp, vertical = 10.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
@@ -449,6 +449,7 @@ private fun SwapEditorBottomSheet(
         onDismissRequest = onDismiss,
         onDismissFinished = onDismissFinished,
         depthState = depthState,
+        containerColor = if (colors.isDark) colors.paper else colors.card,
     ) {
         Text(
             text = "添加临时调休 / 放假",
@@ -465,69 +466,90 @@ private fun SwapEditorBottomSheet(
 
         Spacer(Modifier.height(16.dp))
 
-        LinenFormCaption(text = if (typeIndex == 0) "放假日期" else "受影响的目标日期（当天改上别的课）")
-        DateFieldRow(
-            text = formatDateWithWeek(startDate, targetDate, calculateCurrentWeek),
-            onClick = {
-                haptics.click()
-                pickingField = "target"
-            },
-        )
-
-        if (typeIndex == 1) {
-            Spacer(Modifier.height(14.dp))
-            LinenFormCaption(text = "借用哪一天的课程安排")
-            DateFieldRow(
-                text = formatDateWithWeek(startDate, sourceDate, calculateCurrentWeek),
-                onClick = {
-                    haptics.click()
-                    pickingField = "source"
-                },
-            )
-        }
-
-        Spacer(Modifier.height(14.dp))
-        LinenFormCaption(text = "原因备注（可选）")
-        Box(
+        Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(42.dp)
-                .background(colors.card, LinenCobaltRadius.FieldShape)
-                .border(0.75.dp, colors.hairline, LinenCobaltRadius.FieldShape)
-                .padding(horizontal = 12.dp),
-            contentAlignment = Alignment.CenterStart,
+                .then(
+                    if (colors.isDark) {
+                        Modifier
+                            .background(colors.card, LinenCobaltRadius.CardShape)
+                            .padding(LinenCobaltSpacing.cardPadding)
+                    } else {
+                        Modifier
+                    },
+                ),
         ) {
-            if (reason.isEmpty()) {
-                Text(
-                    text = "例如：国庆节调休补周三课",
-                    color = colors.tertiary,
-                    style = LinenCobaltTypography.body,
-                )
-            }
-            BasicTextField(
-                value = reason,
-                onValueChange = { reason = it },
-                singleLine = true,
-                textStyle = LinenCobaltTypography.body.copy(color = colors.ink),
-                cursorBrush = SolidColor(colors.cobalt),
-                modifier = Modifier.fillMaxWidth(),
+            LinenFormCaption(text = if (typeIndex == 0) "放假日期" else "受影响的目标日期（当天改上别的课）")
+            DateFieldRow(
+                text = formatDateWithWeek(startDate, targetDate, calculateCurrentWeek),
+                onClick = {
+                    haptics.click()
+                    pickingField = "target"
+                },
             )
-        }
 
-        Spacer(Modifier.height(10.dp))
-        FlowRow(
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
-            verticalArrangement = Arrangement.spacedBy(6.dp),
-        ) {
-            reasonPresets.forEach { preset ->
-                LinenPill(
-                    text = preset,
-                    tone = if (reason == preset) LinenPillTone.COBALT else LinenPillTone.NEUTRAL,
+            if (typeIndex == 1) {
+                Spacer(Modifier.height(14.dp))
+                LinenFormCaption(text = "借用哪一天的课程安排")
+                DateFieldRow(
+                    text = formatDateWithWeek(startDate, sourceDate, calculateCurrentWeek),
                     onClick = {
-                        haptics.tick()
-                        reason = preset
+                        haptics.click()
+                        pickingField = "source"
                     },
                 )
+            }
+
+            Spacer(Modifier.height(14.dp))
+            LinenFormCaption(text = "原因备注（可选）")
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(42.dp)
+                    .background(colors.fieldFill, LinenCobaltRadius.FieldShape)
+                    .padding(horizontal = 12.dp),
+                contentAlignment = Alignment.CenterStart,
+            ) {
+                if (reason.isEmpty()) {
+                    Text(
+                        text = "例如：国庆节调休补周三课",
+                        color = colors.tertiary,
+                        style = LinenCobaltTypography.body,
+                    )
+                }
+                BasicTextField(
+                    value = reason,
+                    onValueChange = { reason = it },
+                    singleLine = true,
+                    textStyle = LinenCobaltTypography.body.copy(color = colors.ink),
+                    cursorBrush = SolidColor(colors.cobalt),
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
+
+            Spacer(Modifier.height(10.dp))
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                reasonPresets.forEach { preset ->
+                    val selected = reason == preset
+                    LinenPill(
+                        text = preset,
+                        tone = if (selected) LinenPillTone.COBALT else LinenPillTone.NEUTRAL,
+                        containerColor = if (selected) {
+                            colors.cardActionAccentBg
+                        } else {
+                            colors.cardActionNeutralBg
+                        },
+                        borderColor = Color.Transparent,
+                        contentColor = if (selected) colors.cardActionAccentFg else colors.secondary,
+                        onClick = {
+                            haptics.tick()
+                            reason = preset
+                        },
+                    )
+                }
             }
         }
 
@@ -604,8 +626,7 @@ private fun DateFieldRow(
         modifier = Modifier
             .fillMaxWidth()
             .height(44.dp)
-            .background(colors.card, LinenCobaltRadius.FieldShape)
-            .border(0.75.dp, colors.hairline, LinenCobaltRadius.FieldShape)
+            .background(colors.fieldFill, LinenCobaltRadius.FieldShape)
             .clickable(role = Role.Button, onClick = onClick)
             .padding(horizontal = 12.dp),
         verticalAlignment = Alignment.CenterVertically,

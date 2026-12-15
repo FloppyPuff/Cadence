@@ -1,5 +1,7 @@
 package app.cadence.android.ui.theme
 
+import androidx.compose.animation.core.SnapSpec
+import androidx.compose.animation.core.SpringSpec
 import app.cadence.android.ui.motion.MotionSpeedPreset
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -48,6 +50,77 @@ class CadenceMotionTest {
             )
             assertTrue(damping in 0.68f..1f)
         }
+    }
+
+    @Test
+    fun `pagerSnap scales across speed tiers and snaps when off`() {
+        assertEquals(0.36f, CadenceMotion.Spatial.PagerSnap.baseResponse, 0.0001f)
+        assertEquals(0.98f, CadenceMotion.Spatial.PagerSnap.baseDamping, 0.0001f)
+
+        val snappy = CadenceMotion.spatialSpec(CadenceMotion.Spatial.PagerSnap, MotionSpeedPreset.SNAPPY)
+        val smooth = CadenceMotion.spatialSpec(CadenceMotion.Spatial.PagerSnap, MotionSpeedPreset.SMOOTH)
+        val elegant = CadenceMotion.spatialSpec(CadenceMotion.Spatial.PagerSnap, MotionSpeedPreset.ELEGANT)
+        val off = CadenceMotion.spatialSpec(CadenceMotion.Spatial.PagerSnap, MotionSpeedPreset.OFF)
+
+        assertTrue(snappy is SpringSpec<Float>)
+        assertTrue(smooth is SpringSpec<Float>)
+        assertTrue(elegant is SpringSpec<Float>)
+        assertTrue(off is SnapSpec<Float>)
+
+        assertTrue((snappy as SpringSpec<Float>).stiffness > (smooth as SpringSpec<Float>).stiffness)
+        assertTrue(smooth.stiffness > (elegant as SpringSpec<Float>).stiffness)
+    }
+
+    @Test
+    fun `asymmetric press down clamps slow tier to 1_06x while release follows full scale`() {
+        val snappyPress = CadenceMotion.effectivePressDownResponse(MotionSpeedPreset.SNAPPY)
+        val smoothPress = CadenceMotion.effectivePressDownResponse(MotionSpeedPreset.SMOOTH)
+        val elegantPress = CadenceMotion.effectivePressDownResponse(MotionSpeedPreset.ELEGANT)
+
+        assertEquals(0.15f * 0.76f, snappyPress, 0.0001f)
+        assertEquals(0.15f * 1.00f, smoothPress, 0.0001f)
+        assertEquals(0.15f * 1.06f, elegantPress, 0.0001f)
+
+        val smoothDown = CadenceMotion.interactivePressDown(MotionSpeedPreset.SMOOTH)
+        assertEquals(0.95f, smoothDown.dampingRatio, 0.0001f)
+
+        val elegantDown = CadenceMotion.interactivePressDown(MotionSpeedPreset.ELEGANT)
+        val elegantRelease = CadenceMotion.interactiveRelease(MotionSpeedPreset.ELEGANT)
+        assertEquals(CadenceMotion.responseToStiffness(0.15f * 1.06f), elegantDown.stiffness, 0.01f)
+        assertEquals(
+            CadenceMotion.responseToStiffness(CadenceMotion.Spatial.Interactive.baseResponse * 1.24f),
+            elegantRelease.stiffness,
+            0.01f,
+        )
+        assertTrue(elegantDown.stiffness > elegantRelease.stiffness)
+        assertTrue(CadenceMotion.interactivePressDownSpec(MotionSpeedPreset.OFF) is SnapSpec<Float>)
+        assertTrue(CadenceMotion.interactiveReleaseSpec(MotionSpeedPreset.OFF) is SnapSpec<Float>)
+    }
+
+    @Test
+    fun `effects coupled durations stay within 35 to 50 percent of spatial period and snap when off`() {
+        val enterMs = CadenceMotion.Effects.coupledDurationMs(
+            spatial = CadenceMotion.Spatial.Surface,
+            preset = MotionSpeedPreset.SMOOTH,
+            ratio = 0.42f,
+        )
+        val lowClamped = CadenceMotion.Effects.coupledDurationMs(
+            spatial = CadenceMotion.Spatial.Surface,
+            preset = MotionSpeedPreset.SMOOTH,
+            ratio = 0.10f,
+        )
+        val highClamped = CadenceMotion.Effects.coupledDurationMs(
+            spatial = CadenceMotion.Spatial.Surface,
+            preset = MotionSpeedPreset.SMOOTH,
+            ratio = 0.90f,
+        )
+        val periodMs = CadenceMotion.Spatial.Surface.baseResponse * 1000f
+        assertTrue(enterMs in (periodMs * 0.35f).toInt()..(periodMs * 0.50f + 1f).toInt())
+        assertEquals(periodMs * 0.35f, lowClamped.toFloat(), 1f)
+        assertEquals(periodMs * 0.50f, highClamped.toFloat(), 1f)
+        assertEquals(0, CadenceMotion.Effects.coupledDurationMs(CadenceMotion.Spatial.Surface, MotionSpeedPreset.OFF, 0.42f))
+        assertTrue(CadenceMotion.Effects.enterSpec(MotionSpeedPreset.OFF) is SnapSpec<Float>)
+        assertTrue(CadenceMotion.Effects.exitSpec(MotionSpeedPreset.OFF) is SnapSpec<Float>)
     }
 
     @Test

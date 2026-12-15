@@ -133,19 +133,32 @@ object CourseCardFormatter {
         isCurrentWeek: Boolean,
         hasConflictBadge: Boolean = false,
         hasNote: Boolean = false,
+        spanNodes: Int? = null,
     ): CourseCardLayoutPolicy {
         val clampedFont = fontSizeSp.coerceIn(9, 16)
         val scale = clampedFont / 12f
-        val titleSize = (11.5f * scale).coerceIn(9.5f, 15.5f)
-        val titleLineH = titleSize * 1.24f
-        val roomSize = (10.5f * scale).coerceIn(8.5f, 13.5f)
+        val titleSize = if (spanNodes != null) {
+            (11.0f * scale).coerceIn(9.0f, 15.0f)
+        } else {
+            (11.5f * scale).coerceIn(9.5f, 15.5f)
+        }
+        val titleLineH = if (spanNodes != null) {
+            (13.5f * scale).coerceIn(11.5f, 18.5f)
+        } else {
+            titleSize * 1.24f
+        }
+        val roomSize = if (spanNodes != null) {
+            (9.5f * scale).coerceIn(8.0f, 13.0f)
+        } else {
+            (10.5f * scale).coerceIn(8.5f, 13.5f)
+        }
         val roomLineH = roomSize * 1.22f
         val teacherSize = (10f * scale).coerceIn(8.5f, 12.5f)
         val teacherLineH = teacherSize * 1.22f
         val noteSize = (9.5f * scale).coerceIn(8.0f, 12.0f)
         val noteLineH = noteSize * 1.22f
 
-        val roomGapDp = 3f
+        val roomGapDp = if (spanNodes != null) 3.5f else 3f
         val teacherGapDp = 2f
         val noteGapDp = 2f
         val badgeHeightDp = 13.5f
@@ -174,8 +187,14 @@ object CourseCardFormatter {
         val heightForTitleAndExtraRoom = (safeHeight - minRoomReserved - teacherReserved - noteReserved - badgeReserved)
             .coerceAtLeast(titleLineH)
 
+        val maxTitleLinesCap = when {
+            spanNodes == null -> 3
+            spanNodes <= 1 -> 2
+            spanNodes == 2 -> 4
+            else -> 5
+        }
         val rawTitleLines = floor(heightForTitleAndExtraRoom / titleLineH).toInt().coerceAtLeast(1)
-        val titleMaxLines = rawTitleLines.coerceIn(1, 3)
+        val titleMaxLines = rawTitleLines.coerceIn(1, maxTitleLinesCap)
 
         val leftoverAfterTitle = (heightForTitleAndExtraRoom - titleMaxLines * titleLineH).coerceAtLeast(0f)
         val roomMaxLines = if (showRoom && leftoverAfterTitle >= roomLineH) 2 else 1

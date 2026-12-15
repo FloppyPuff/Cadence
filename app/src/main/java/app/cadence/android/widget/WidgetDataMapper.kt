@@ -107,8 +107,6 @@ data class WidgetFocusProjection(
     val autoSwitchedToTomorrow: Boolean,
     val focusedCourse: WidgetCourseRowModel?,
     val nextUpcomingSummary: NextUpcomingSummary?,
-    /** 焦点日「尚未结束」的课程（已上完的自动剔除），供 2×2 静态光谱按真实时长画段。 */
-    val spectrumCourses: List<WidgetCourseRowModel> = emptyList(),
 )
 
 data class WidgetDualDayProjection(
@@ -272,13 +270,6 @@ class WidgetDataMapper @Inject constructor(
             else -> FocusResolution(FocusWidgetState.TODAY_EMPTY, null, today, false)
         }
 
-        // 已结束课程不再进入光谱：今天只看剩余课；今日完结并切到明日时看明日全天
-        val spectrumCourses = when {
-            focusDate == today -> todayRaw.rows.filter { it.status != WidgetCourseStatus.FINISHED }
-            focusDate == tomorrowDate -> tomorrowRaw.rows
-            else -> emptyList()
-        }
-
         return WidgetFocusProjection(
             scheduleId = schedule.id,
             weekBadge = "W${weekInfo.displayWeek}",
@@ -293,7 +284,6 @@ class WidgetDataMapper @Inject constructor(
             autoSwitchedToTomorrow = autoSwitched,
             focusedCourse = focusedCourse,
             nextUpcomingSummary = nextUpcoming,
-            spectrumCourses = spectrumCourses,
         )
     }
 

@@ -2,6 +2,8 @@ package app.cadence.android.ui.components
 
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.AnimationVector1D
@@ -90,12 +92,14 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
@@ -135,7 +139,6 @@ import app.cadence.android.ui.theme.LinenCobaltRadius
 import app.cadence.android.ui.theme.LinenCobaltSpacing
 import app.cadence.android.ui.theme.LinenCobaltStroke
 import app.cadence.android.ui.theme.LinenCobaltTypography
-import app.cadence.android.ui.theme.LinenMotion
 import app.cadence.android.ui.theme.LinenUiFont
 import app.cadence.android.ui.theme.LocalLinenColors
 import app.cadence.android.ui.theme.rememberReducedMotion
@@ -237,47 +240,38 @@ fun LinenCollapsingTopBar(
     val colors = LocalLinenColors.current
     val haptics = LocalLinenHaptics.current
     val reducedMotion = rememberReducedMotion()
+    val effectiveSpeed = rememberEffectiveMotionSpeed()
+    val motionOff = !CadenceMotion.isMotionEnabled(effectiveSpeed)
     val density = LocalDensity.current
     val scope = rememberCoroutineScope()
     val currentOnBoundsChanged by rememberUpdatedState(onBoundsChanged)
     val currentOnCoordinatesChanged by rememberUpdatedState(onCoordinatesChanged)
     val titleToastAlphaState = animateFloatAsState(
         targetValue = if (suppressTitle) 0f else 1f,
-        animationSpec = if (reducedMotion) {
-            tween(durationMillis = LinenMotion.REDUCED_MOTION_FADE_MS)
+        animationSpec = if (suppressTitle) {
+            CadenceMotion.Effects.exitSpec(
+                preset = effectiveSpeed,
+                spatial = CadenceMotion.Spatial.Compact,
+                ratio = 0.36f,
+            )
         } else {
-            tween(
-                durationMillis = if (suppressTitle) 150 else 220,
-                delayMillis = if (suppressTitle) 0 else 55,
-                easing = LinenMotion.EmphasizedEasing,
+            CadenceMotion.Effects.enterSpec(
+                preset = effectiveSpeed,
+                spatial = CadenceMotion.Spatial.Compact,
+                ratio = 0.42f,
+                delayMillis = 55,
             )
         },
         label = "topBarTitleToastAlpha",
     )
     val titleToastScaleState = animateFloatAsState(
-        targetValue = if (suppressTitle && !reducedMotion) 0.96f else 1f,
-        animationSpec = if (reducedMotion) {
-            tween(0)
-        } else {
-            tween(
-                durationMillis = if (suppressTitle) 150 else 220,
-                delayMillis = if (suppressTitle) 0 else 55,
-                easing = LinenMotion.EmphasizedEasing,
-            )
-        },
+        targetValue = if (suppressTitle && !motionOff) 0.96f else 1f,
+        animationSpec = CadenceMotion.spatialSpec(CadenceMotion.Spatial.Compact, effectiveSpeed),
         label = "topBarTitleToastScale",
     )
     val titleToastOffsetPxState = animateFloatAsState(
-        targetValue = if (suppressTitle && !reducedMotion) with(density) { (-4).dp.toPx() } else 0f,
-        animationSpec = if (reducedMotion) {
-            tween(0)
-        } else {
-            tween(
-                durationMillis = if (suppressTitle) 150 else 220,
-                delayMillis = if (suppressTitle) 0 else 55,
-                easing = LinenMotion.EmphasizedEasing,
-            )
-        },
+        targetValue = if (suppressTitle && !motionOff) with(density) { (-4).dp.toPx() } else 0f,
+        animationSpec = CadenceMotion.pixelSpec(CadenceMotion.Spatial.Compact, effectiveSpeed),
         label = "topBarTitleToastOffsetY",
     )
     val topBarSurfaceColor = colors.paper
@@ -285,20 +279,20 @@ fun LinenCollapsingTopBar(
     val expandedTopPx = with(density) { 16.dp.toPx() }
     val collapsedTopPx = with(density) { 10.5.dp.toPx() }
 
-    LaunchedEffect(scrollState, collapsePx, reducedMotion, haptics) {
+    LaunchedEffect(scrollState, collapsePx, motionOff, effectiveSpeed, haptics) {
         snapshotFlow { scrollState.isScrollInProgress }
             .distinctUntilChanged()
             .collect { inProgress ->
-                if (!inProgress && !reducedMotion && scrollState.maxValue >= collapsePx) {
+                if (!inProgress && !motionOff && scrollState.maxValue >= collapsePx) {
                     val fraction = scrollState.value / collapsePx
                     if (fraction in HEADER_SNAP_LOWER_FRACTION..HEADER_SNAP_UPPER_FRACTION) {
                         val target = if (fraction >= 0.5f) collapsePx.roundToInt() else 0
                         try {
                             scrollState.animateScrollTo(
                                 value = target,
-                                animationSpec = tween(
-                                    durationMillis = 200,
-                                    easing = LinenMotion.EmphasizedEasing,
+                                animationSpec = CadenceMotion.spatialSpec(
+                                    token = CadenceMotion.Spatial.Compact,
+                                    preset = effectiveSpeed,
                                 ),
                             )
                         } catch (e: CancellationException) {
@@ -323,7 +317,7 @@ fun LinenCollapsingTopBar(
     }
     val reducedCompactAlphaState = animateFloatAsState(
         targetValue = if (compactReached) 1f else 0f,
-        animationSpec = tween(durationMillis = LinenMotion.REDUCED_MOTION_FADE_MS),
+        animationSpec = tween(durationMillis = CadenceMotion.REDUCED_MOTION_FADE_MS),
         label = "reducedHeaderAlpha",
     )
     val showBackdrop by remember(scrollState, collapsePx, reducedMotion) {
@@ -344,18 +338,18 @@ fun LinenCollapsingTopBar(
             }
         }
     }
-    val onBarClick: () -> Unit = remember(haptics, scope, reducedMotion, scrollState) {
+    val onBarClick: () -> Unit = remember(haptics, scope, motionOff, effectiveSpeed, scrollState) {
         {
             haptics.tick()
             scope.launch {
-                if (reducedMotion) {
+                if (motionOff) {
                     scrollState.scrollTo(0)
                 } else {
                     scrollState.animateScrollTo(
                         value = 0,
-                        animationSpec = tween(
-                            durationMillis = 280,
-                            easing = LinenMotion.EmphasizedEasing,
+                        animationSpec = CadenceMotion.spatialSpec(
+                            token = CadenceMotion.Spatial.Surface,
+                            preset = effectiveSpeed,
                         ),
                     )
                 }
@@ -547,23 +541,13 @@ fun LinenGroupedCard(
     clipContent: Boolean = true,
     content: @Composable ColumnScope.() -> Unit,
 ) {
-    val colors = LocalLinenColors.current
     Column(
         modifier = modifier
             .fillMaxWidth()
-            .then(
-                if (clipContent) {
-                    Modifier
-                        .clip(LinenCobaltRadius.CardShape)
-                        .background(colors.card)
-                } else {
-                    Modifier.background(colors.card, LinenCobaltRadius.CardShape)
-                },
-            )
-            .border(
-                width = LinenCobaltStroke.hairline,
-                color = colors.hairline,
+            .linenBentoCardSurface(
                 shape = LinenCobaltRadius.CardShape,
+                elevation = 14.dp,
+                clipContent = clipContent,
             ),
         content = content,
     )
@@ -616,13 +600,16 @@ fun Modifier.linenPressScale(
 ): Modifier {
     val effectiveSpeed = rememberEffectiveMotionSpeed()
     if (!enabled || !CadenceMotion.isMotionEnabled(effectiveSpeed)) return this
-    val pressSpring = remember(effectiveSpeed) {
-        CadenceMotion.spatialSpring(CadenceMotion.Spatial.Micro, effectiveSpeed)
+    val pressDownSpring = remember(effectiveSpeed) {
+        CadenceMotion.interactivePressDown(effectiveSpeed)
+    }
+    val releaseSpring = remember(effectiveSpeed) {
+        CadenceMotion.interactiveRelease(effectiveSpeed)
     }
     val isPressed by interactionSource.collectIsPressedAsState()
     val scaleState = animateFloatAsState(
         targetValue = if (isPressed) pressedScale else 1f,
-        animationSpec = pressSpring,
+        animationSpec = if (isPressed) pressDownSpring else releaseSpring,
         label = "linenPressScale",
     )
     return this.graphicsLayer {
@@ -679,25 +666,36 @@ fun LinenPill(
         LinenPillTone.DANGER -> Triple(colors.dangerSoft, colors.dangerBorder, colors.danger)
         LinenPillTone.SUCCESS -> Triple(colors.successSoft, colors.successBorder, colors.success)
         LinenPillTone.COBALT -> Triple(colors.cobaltSoft, colors.cobaltRest, colors.cobalt)
-        LinenPillTone.NEUTRAL -> Triple(colors.well, colors.hairline, colors.secondary)
+        LinenPillTone.NEUTRAL -> Triple(
+            colors.well,
+            Color.Transparent,
+            colors.secondary,
+        )
     }
     // 允许调用方按「所在表面」而非 App 全局明暗主题覆盖配色（如桌面壁纸预览上的切换钮）
+    val effectiveSpeed = rememberEffectiveMotionSpeed()
+    val motionOff = !CadenceMotion.isMotionEnabled(effectiveSpeed)
+    val pillColorSpec = CadenceMotion.Effects.colorSpec(
+        preset = effectiveSpeed,
+        spatial = CadenceMotion.Spatial.Micro,
+        ratio = 0.45f,
+    )
     val targetBg = containerColor ?: toneBg
     val targetBorder = borderColor ?: toneBorder
     val targetFg = contentColor ?: toneFg
     val bgState = animateColorAsState(
         targetValue = targetBg,
-        animationSpec = tween(durationMillis = if (reducedMotion) LinenMotion.REDUCED_MOTION_FADE_MS else 180),
+        animationSpec = pillColorSpec,
         label = "linenPillBg",
     )
     val borderState = animateColorAsState(
         targetValue = targetBorder,
-        animationSpec = tween(durationMillis = if (reducedMotion) LinenMotion.REDUCED_MOTION_FADE_MS else 180),
+        animationSpec = pillColorSpec,
         label = "linenPillBorder",
     )
     val fg by animateColorAsState(
         targetValue = targetFg,
-        animationSpec = tween(durationMillis = if (reducedMotion) LinenMotion.REDUCED_MOTION_FADE_MS else 180),
+        animationSpec = pillColorSpec,
         label = "linenPillFg",
     )
 
@@ -731,14 +729,27 @@ fun LinenPill(
         AnimatedContent(
             targetState = text,
             transitionSpec = {
-                if (reducedMotion) {
-                    fadeIn(tween(LinenMotion.REDUCED_MOTION_FADE_MS)) togetherWith
-                        fadeOut(tween(LinenMotion.REDUCED_MOTION_FADE_MS))
+                if (motionOff) {
+                    EnterTransition.None togetherWith ExitTransition.None
                 } else {
-                    (fadeIn(tween(160, easing = LinenMotion.EmphasizedEasing)) +
-                        slideInVertically(tween(160, easing = LinenMotion.EmphasizedEasing)) { it / 3 }) togetherWith
-                        (fadeOut(tween(110, easing = LinenMotion.EmphasizedEasing)) +
-                            slideOutVertically(tween(110, easing = LinenMotion.EmphasizedEasing)) { -it / 3 })
+                    val slideSpec = CadenceMotion.spatialSpecIntOffset(
+                        CadenceMotion.Spatial.Micro,
+                        effectiveSpeed,
+                    )
+                    (fadeIn(
+                        CadenceMotion.Effects.enterSpec(
+                            preset = effectiveSpeed,
+                            spatial = CadenceMotion.Spatial.Micro,
+                            ratio = 0.45f,
+                        ),
+                    ) + slideInVertically(slideSpec) { it / 3 }) togetherWith
+                        (fadeOut(
+                            CadenceMotion.Effects.exitSpec(
+                                preset = effectiveSpeed,
+                                spatial = CadenceMotion.Spatial.Micro,
+                                ratio = 0.36f,
+                            ),
+                        ) + slideOutVertically(slideSpec) { -it / 3 })
                 }
             },
             label = "linenPillText",
@@ -760,21 +771,26 @@ fun LinenStatusBadge(
     modifier: Modifier = Modifier,
 ) {
     val colors = LocalLinenColors.current
-    val reducedMotion = rememberReducedMotion()
-    val animMs = if (reducedMotion) LinenMotion.REDUCED_MOTION_FADE_MS else 180
+    val effectiveSpeed = rememberEffectiveMotionSpeed()
+    val motionOff = !CadenceMotion.isMotionEnabled(effectiveSpeed)
+    val badgeColorSpec = CadenceMotion.Effects.colorSpec(
+        preset = effectiveSpeed,
+        spatial = CadenceMotion.Spatial.Micro,
+        ratio = 0.45f,
+    )
     val bgState = animateColorAsState(
         targetValue = if (isSuccess) colors.successSoft else colors.cobaltSoft,
-        animationSpec = tween(durationMillis = animMs, easing = LinenMotion.EmphasizedEasing),
+        animationSpec = badgeColorSpec,
         label = "statusBadgeBg",
     )
     val borderState = animateColorAsState(
         targetValue = if (isSuccess) colors.successBorder else colors.cobaltRest,
-        animationSpec = tween(durationMillis = animMs, easing = LinenMotion.EmphasizedEasing),
+        animationSpec = badgeColorSpec,
         label = "statusBadgeBorder",
     )
     val fg by animateColorAsState(
         targetValue = if (isSuccess) colors.success else colors.cobalt,
-        animationSpec = tween(durationMillis = animMs, easing = LinenMotion.EmphasizedEasing),
+        animationSpec = badgeColorSpec,
         label = "statusBadgeFg",
     )
 
@@ -788,19 +804,37 @@ fun LinenStatusBadge(
     ) {
         AnimatedVisibility(
             visible = isSuccess,
-            enter = if (reducedMotion) {
-                fadeIn(tween(LinenMotion.REDUCED_MOTION_FADE_MS))
+            enter = if (motionOff) {
+                EnterTransition.None
             } else {
-                expandHorizontally(tween(180, easing = LinenMotion.EmphasizedEasing)) +
-                    fadeIn(tween(160)) +
-                    scaleIn(initialScale = 0.4f, animationSpec = LinenMotion.PopSpring)
+                expandHorizontally(
+                    CadenceMotion.spatialSpecIntSize(CadenceMotion.Spatial.Micro, effectiveSpeed),
+                ) + fadeIn(
+                    CadenceMotion.Effects.enterSpec(
+                        preset = effectiveSpeed,
+                        spatial = CadenceMotion.Spatial.Micro,
+                        ratio = 0.45f,
+                    ),
+                ) + scaleIn(
+                    initialScale = 0.4f,
+                    animationSpec = CadenceMotion.spatialSpec(CadenceMotion.Spatial.Micro, effectiveSpeed),
+                )
             },
-            exit = if (reducedMotion) {
-                fadeOut(tween(LinenMotion.REDUCED_MOTION_FADE_MS))
+            exit = if (motionOff) {
+                ExitTransition.None
             } else {
-                fadeOut(tween(110)) +
-                    scaleOut(targetScale = 0.4f, animationSpec = tween(110)) +
-                    shrinkHorizontally(tween(160, easing = LinenMotion.EmphasizedEasing))
+                fadeOut(
+                    CadenceMotion.Effects.exitSpec(
+                        preset = effectiveSpeed,
+                        spatial = CadenceMotion.Spatial.Micro,
+                        ratio = 0.36f,
+                    ),
+                ) + scaleOut(
+                    targetScale = 0.4f,
+                    animationSpec = CadenceMotion.spatialSpec(CadenceMotion.Spatial.Micro, effectiveSpeed),
+                ) + shrinkHorizontally(
+                    CadenceMotion.spatialSpecIntSize(CadenceMotion.Spatial.Micro, effectiveSpeed),
+                )
             },
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -815,7 +849,23 @@ fun LinenStatusBadge(
         AnimatedContent(
             targetState = text,
             transitionSpec = {
-                fadeIn(tween(animMs)) togetherWith fadeOut(tween(animMs / 2))
+                if (motionOff) {
+                    EnterTransition.None togetherWith ExitTransition.None
+                } else {
+                    fadeIn(
+                        CadenceMotion.Effects.enterSpec(
+                            preset = effectiveSpeed,
+                            spatial = CadenceMotion.Spatial.Micro,
+                            ratio = 0.45f,
+                        ),
+                    ) togetherWith fadeOut(
+                        CadenceMotion.Effects.exitSpec(
+                            preset = effectiveSpeed,
+                            spatial = CadenceMotion.Spatial.Micro,
+                            ratio = 0.35f,
+                        ),
+                    )
+                }
             },
             label = "statusBadgeText",
         ) { labelText ->
@@ -1014,34 +1064,39 @@ fun LinenExpandableRow(
 ) {
     val colors = LocalLinenColors.current
     val haptics = LocalLinenHaptics.current
-    val reducedMotion = rememberReducedMotion()
-    val colorDuration = if (reducedMotion) LinenMotion.REDUCED_MOTION_FADE_MS else 220
+    val effectiveSpeed = rememberEffectiveMotionSpeed()
+    val motionOff = !CadenceMotion.isMotionEnabled(effectiveSpeed)
+    val expandColorSpec = CadenceMotion.Effects.colorSpec(
+        preset = effectiveSpeed,
+        spatial = CadenceMotion.Spatial.Surface,
+        ratio = 0.42f,
+    )
     val rotationState = animateFloatAsState(
         targetValue = if (expanded) 180f else 0f,
-        animationSpec = tween(
-            durationMillis = if (reducedMotion) 0 else if (expanded) LinenMotion.PANEL_EXPAND_MS else LinenMotion.PANEL_COLLAPSE_MS,
-            easing = LinenMotion.EmphasizedEasing,
+        animationSpec = CadenceMotion.angleSpec(
+            token = if (expanded) CadenceMotion.Spatial.Surface else CadenceMotion.Spatial.ContainerExit,
+            preset = effectiveSpeed,
         ),
         label = "expandChevron",
     )
     val capsuleBgState = animateColorAsState(
         targetValue = if (expanded) colors.cobaltSoft else colors.well,
-        animationSpec = tween(durationMillis = colorDuration, easing = LinenMotion.EmphasizedEasing),
+        animationSpec = expandColorSpec,
         label = "expandPillBg",
     )
     val capsuleFg by animateColorAsState(
         targetValue = if (expanded) colors.cobalt else colors.text,
-        animationSpec = tween(durationMillis = colorDuration, easing = LinenMotion.EmphasizedEasing),
+        animationSpec = expandColorSpec,
         label = "expandPillFg",
     )
     val arrowTint by animateColorAsState(
         targetValue = if (expanded) colors.cobalt else colors.secondary,
-        animationSpec = tween(durationMillis = colorDuration, easing = LinenMotion.EmphasizedEasing),
+        animationSpec = expandColorSpec,
         label = "expandArrowTint",
     )
     val leadingTint by animateColorAsState(
         targetValue = if (expanded) colors.cobalt else colors.secondary,
-        animationSpec = tween(durationMillis = colorDuration, easing = LinenMotion.EmphasizedEasing),
+        animationSpec = expandColorSpec,
         label = "expandLeadingTint",
     )
     val rowInteraction = remember { MutableInteractionSource() }
@@ -1093,7 +1148,6 @@ fun LinenExpandableRow(
                     .linenPressScale(rowInteraction, pressedScale = 0.985f)
                     .clip(LinenCobaltRadius.BadgeShape)
                     .drawBehind { drawRect(capsuleBgState.value) }
-                    .border(LinenCobaltStroke.hairline, colors.hairline, LinenCobaltRadius.BadgeShape)
                     .padding(
                         start = if (capsuleValue != null) 8.dp else 6.dp,
                         end = 6.dp,
@@ -1106,14 +1160,27 @@ fun LinenExpandableRow(
                     AnimatedContent(
                         targetState = capsuleValue,
                         transitionSpec = {
-                            if (reducedMotion) {
-                                fadeIn(tween(LinenMotion.REDUCED_MOTION_FADE_MS)) togetherWith
-                                    fadeOut(tween(LinenMotion.REDUCED_MOTION_FADE_MS))
+                            if (motionOff) {
+                                EnterTransition.None togetherWith ExitTransition.None
                             } else {
-                                (fadeIn(tween(180, easing = LinenMotion.EmphasizedEasing)) +
-                                    slideInVertically(tween(180, easing = LinenMotion.EmphasizedEasing)) { it / 4 }) togetherWith
-                                    (fadeOut(tween(110, easing = LinenMotion.EmphasizedEasing)) +
-                                        slideOutVertically(tween(110, easing = LinenMotion.EmphasizedEasing)) { -it / 4 })
+                                val slideSpec = CadenceMotion.spatialSpecIntOffset(
+                                    CadenceMotion.Spatial.Micro,
+                                    effectiveSpeed,
+                                )
+                                (fadeIn(
+                                    CadenceMotion.Effects.enterSpec(
+                                        preset = effectiveSpeed,
+                                        spatial = CadenceMotion.Spatial.Micro,
+                                        ratio = 0.45f,
+                                    ),
+                                ) + slideInVertically(slideSpec) { it / 4 }) togetherWith
+                                    (fadeOut(
+                                        CadenceMotion.Effects.exitSpec(
+                                            preset = effectiveSpeed,
+                                            spatial = CadenceMotion.Spatial.Micro,
+                                            ratio = 0.36f,
+                                        ),
+                                    ) + slideOutVertically(slideSpec) { -it / 4 })
                             }
                         },
                         label = "expandCapsuleValue",
@@ -1144,17 +1211,32 @@ fun LinenExpandableRow(
 
         AnimatedVisibility(
             visible = expanded,
-            enter = if (reducedMotion) {
-                fadeIn(tween(LinenMotion.REDUCED_MOTION_FADE_MS))
+            enter = if (motionOff) {
+                EnterTransition.None
             } else {
-                expandVertically(tween(LinenMotion.PANEL_EXPAND_MS, easing = LinenMotion.EmphasizedEasing)) +
-                    fadeIn(tween(200, delayMillis = 120, easing = LinenMotion.EmphasizedEasing))
+                expandVertically(
+                    CadenceMotion.spatialSpecIntSize(CadenceMotion.Spatial.Surface, effectiveSpeed),
+                ) + fadeIn(
+                    CadenceMotion.Effects.enterSpec(
+                        preset = effectiveSpeed,
+                        spatial = CadenceMotion.Spatial.Surface,
+                        ratio = 0.42f,
+                        delayMillis = 60,
+                    ),
+                )
             },
-            exit = if (reducedMotion) {
-                fadeOut(tween(LinenMotion.REDUCED_MOTION_FADE_MS))
+            exit = if (motionOff) {
+                ExitTransition.None
             } else {
-                fadeOut(tween(100, easing = LinenMotion.EmphasizedEasing)) +
-                    shrinkVertically(tween(LinenMotion.PANEL_COLLAPSE_MS, easing = LinenMotion.EmphasizedEasing))
+                fadeOut(
+                    CadenceMotion.Effects.exitSpec(
+                        preset = effectiveSpeed,
+                        spatial = CadenceMotion.Spatial.ContainerExit,
+                        ratio = 0.35f,
+                    ),
+                ) + shrinkVertically(
+                    CadenceMotion.spatialSpecIntSize(CadenceMotion.Spatial.ContainerExit, effectiveSpeed),
+                )
             },
         ) {
             Column(
@@ -1176,40 +1258,32 @@ fun LinenStaggeredItem(
     modifier: Modifier = Modifier,
     content: @Composable () -> Unit,
 ) {
-    val reducedMotion = rememberReducedMotion()
+    val effectiveSpeed = rememberEffectiveMotionSpeed()
+    val motionOff = !CadenceMotion.isMotionEnabled(effectiveSpeed)
     val density = LocalDensity.current
     val enterOffsetPx = with(density) { 8.dp.toPx() }
 
     val alpha by animateFloatAsState(
         targetValue = if (visible) 1f else 0f,
-        animationSpec = when {
-            reducedMotion -> tween(LinenMotion.REDUCED_MOTION_FADE_MS)
-            visible -> tween(
-                durationMillis = 180,
-                delayMillis = 140 + index * LinenMotion.STAGGER_STEP_MS,
-                easing = LinenMotion.EmphasizedEasing,
+        animationSpec = if (visible) {
+            CadenceMotion.Effects.enterSpec(
+                preset = effectiveSpeed,
+                spatial = CadenceMotion.Spatial.Micro,
+                ratio = 0.45f,
+                delayMillis = 90 + index * CadenceMotion.STAGGER_STEP_MS,
             )
-            else -> tween(
-                durationMillis = 95,
-                easing = LinenMotion.EmphasizedEasing,
+        } else {
+            CadenceMotion.Effects.exitSpec(
+                preset = effectiveSpeed,
+                spatial = CadenceMotion.Spatial.Micro,
+                ratio = 0.35f,
             )
         },
         label = "staggerAlpha$index",
     )
     val translationY by animateFloatAsState(
-        targetValue = if (visible || reducedMotion) 0f else enterOffsetPx,
-        animationSpec = when {
-            reducedMotion -> tween(0)
-            visible -> tween(
-                durationMillis = 200,
-                delayMillis = 140 + index * LinenMotion.STAGGER_STEP_MS,
-                easing = LinenMotion.EmphasizedEasing,
-            )
-            else -> tween(
-                durationMillis = 95,
-                easing = LinenMotion.EmphasizedEasing,
-            )
-        },
+        targetValue = if (visible || motionOff) 0f else enterOffsetPx,
+        animationSpec = CadenceMotion.pixelSpec(CadenceMotion.Spatial.Micro, effectiveSpeed),
         label = "staggerOffset$index",
     )
 
@@ -1294,47 +1368,44 @@ private fun LinenCompactSwitch(
     val colors = LocalLinenColors.current
     val effectiveSpeed = rememberEffectiveMotionSpeed()
     val motionEnabled = CadenceMotion.isMotionEnabled(effectiveSpeed)
-    val animMs = if (motionEnabled) {
-        CadenceMotion.effectsEnterMs(effectiveSpeed, baseMs = 190)
-    } else {
-        LinenMotion.REDUCED_MOTION_FADE_MS
-    }
-    val thumbSpring = remember(effectiveSpeed) {
-        CadenceMotion.spatialSpring(CadenceMotion.Spatial.Micro, effectiveSpeed)
+    val thumbSpec = remember(effectiveSpeed) {
+        CadenceMotion.spatialSpec(CadenceMotion.Spatial.Micro, effectiveSpeed)
     }
 
     val thumbOffsetState = animateFloatAsState(
         targetValue = if (checked) 18f else 0f,
-        animationSpec = if (motionEnabled) thumbSpring else tween(0),
+        animationSpec = thumbSpec,
         label = "switchThumbX",
     )
     val thumbStretchState = animateFloatAsState(
         targetValue = if (isPressed && motionEnabled) 2.5f else 0f,
-        animationSpec = if (motionEnabled) thumbSpring else tween(0),
+        animationSpec = if (isPressed) {
+            CadenceMotion.interactivePressDownSpec(effectiveSpeed)
+        } else {
+            CadenceMotion.interactiveReleaseSpec(effectiveSpeed)
+        },
         label = "switchThumbStretch",
     )
     val checkedProgressState = animateFloatAsState(
         targetValue = if (checked) 1f else 0f,
-        animationSpec = tween(durationMillis = animMs, easing = CadenceMotion.EffectsEnterEasing),
+        animationSpec = CadenceMotion.Effects.enterSpec(
+            preset = effectiveSpeed,
+            spatial = CadenceMotion.Spatial.Micro,
+            ratio = 0.48f,
+        ),
         label = "switchCheckedProgress",
     )
     val thumbColorState = animateColorAsState(
-        targetValue = if (checked) colors.onCobalt else colors.switchOffThumb,
-        animationSpec = tween(durationMillis = animMs, easing = CadenceMotion.EffectsEnterEasing),
+        targetValue = if (checked) colors.switchOnThumb else colors.switchOffThumb,
+        animationSpec = CadenceMotion.Effects.colorSpec(
+            preset = effectiveSpeed,
+            spatial = CadenceMotion.Spatial.Micro,
+            ratio = 0.48f,
+        ),
         label = "switchThumbColor",
     )
-    val drawUncheckedRim = !colors.isDark && !checked
-    // 深色近白强调色（极简墨灰）下，开关开启轨道降亮为温润浅灰白，缓解多排同开的眩光
-    val onTrackColor = remember(colors.isDark, colors.cobaltFill) {
-        if (colors.isDark && colors.cobaltFill.luminance() >= 0.70f) {
-            lerpColor(colors.cobaltFill, Color(0xFFC9C9CE), 0.30f)
-        } else {
-            colors.cobaltFill
-        }
-    }
-    val density = LocalDensity.current
-    val borderStrokeObj = remember(density) { Stroke(width = with(density) { LinenCobaltStroke.control.toPx() }) }
-    val uncheckedRimStrokeObj = remember(density) { Stroke(width = with(density) { LinenCobaltStroke.hairline.toPx() }) }
+    val onTrackColor = colors.switchOnTrack
+    val offTrackColor = colors.switchOffTrack
 
     Spacer(
         modifier = modifier
@@ -1342,24 +1413,11 @@ private fun LinenCompactSwitch(
             .drawBehind {
                 val trackRadius = size.height / 2f
                 val progress = checkedProgressState.value.coerceIn(0f, 1f)
-                val trackColor = lerpColor(colors.well, onTrackColor, progress)
+                val trackColor = lerpColor(offTrackColor, onTrackColor, progress)
                 drawRoundRect(
                     color = trackColor,
                     cornerRadius = CornerRadius(trackRadius, trackRadius),
                 )
-                val borderStroke = borderStrokeObj.width
-                val halfBorder = borderStroke / 2f
-                val innerRadius = (trackRadius - halfBorder).coerceAtLeast(0f)
-                val borderAlpha = (1f - progress).coerceIn(0f, 1f)
-                if (borderAlpha > 0.01f) {
-                    drawRoundRect(
-                        color = colors.borderControl.copy(alpha = colors.borderControl.alpha * borderAlpha),
-                        topLeft = Offset(halfBorder, halfBorder),
-                        size = Size(size.width - borderStroke, size.height - borderStroke),
-                        cornerRadius = CornerRadius(innerRadius, innerRadius),
-                        style = borderStrokeObj,
-                    )
-                }
 
                 val padPx = 3.dp.toPx()
                 val thumbDiameter = 18.dp.toPx()
@@ -1373,27 +1431,21 @@ private fun LinenCompactSwitch(
                 val thumbWidth = thumbDiameter + stretchPx
                 val thumbTop = (size.height - thumbDiameter) / 2f
 
-                // 零阴影纯光滑块
+                // 浅色滑块补极轻冷调微影；深色零阴影纯光滑块
+                if (!colors.isDark) {
+                    drawRoundRect(
+                        color = colors.shadowTint.copy(alpha = 0.08f),
+                        topLeft = Offset(thumbLeft, thumbTop + 0.8.dp.toPx()),
+                        size = Size(thumbWidth, thumbDiameter),
+                        cornerRadius = CornerRadius(thumbRadius, thumbRadius),
+                    )
+                }
                 drawRoundRect(
                     color = thumbColorState.value,
                     topLeft = Offset(thumbLeft, thumbTop),
                     size = Size(thumbWidth, thumbDiameter),
                     cornerRadius = CornerRadius(thumbRadius, thumbRadius),
                 )
-                if (drawUncheckedRim) {
-                    val rimStroke = uncheckedRimStrokeObj.width
-                    val halfRim = rimStroke / 2f
-                    drawRoundRect(
-                        color = colors.borderControl,
-                        topLeft = Offset(thumbLeft + halfRim, thumbTop + halfRim),
-                        size = Size(thumbWidth - rimStroke, thumbDiameter - rimStroke),
-                        cornerRadius = CornerRadius(
-                            (thumbRadius - halfRim).coerceAtLeast(0f),
-                            (thumbRadius - halfRim).coerceAtLeast(0f),
-                        ),
-                        style = uncheckedRimStrokeObj,
-                    )
-                }
             },
     )
 }
@@ -1455,65 +1507,50 @@ fun LinenSegmentedPillRow(
     )
     val highlightAlphaState = animateFloatAsState(
         targetValue = if (hasValidSelection) 1f else 0f,
-        animationSpec = if (reducedMotion) {
-            tween(LinenMotion.REDUCED_MOTION_FADE_MS)
-        } else {
-            tween(
-                durationMillis = CadenceMotion.effectsEnterMs(effectiveSpeed),
-                easing = CadenceMotion.EffectsEnterEasing,
-            )
-        },
+        animationSpec = CadenceMotion.Effects.enterSpec(
+            preset = effectiveSpeed,
+            spatial = CadenceMotion.Spatial.Compact,
+            ratio = 0.42f,
+        ),
         label = "segPillAlpha",
     )
 
     val trackBrush = if (colors.isDark) {
-        Brush.verticalGradient(
-            listOf(
-                lerpColor(colors.paper, Color.Black, 0.18f),
-                lerpColor(colors.paper, Color.Black, 0.10f),
-            ),
-        )
+        SolidColor(colors.recessedTrack)
     } else {
-        Brush.verticalGradient(
-            listOf(colors.well, lerpColor(colors.well, Color.Black, 0.045f)),
-        )
+        SolidColor(colors.well)
     }
-    val trackBorderBrush = if (colors.isDark) {
-        Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.05f), Color.White.copy(alpha = 0.02f)))
-    } else {
-        Brush.verticalGradient(listOf(Color.Black.copy(alpha = 0.05f), Color.Black.copy(alpha = 0.02f)))
-    }
+    val trackBorderBrush: Brush? = null
     val thumbBrush = if (colors.isDark) {
-        Brush.verticalGradient(
-            listOf(
-                lerpColor(colors.card, Color.White, 0.11f),
-                lerpColor(colors.card, Color.White, 0.045f),
-            ),
-        )
+        SolidColor(colors.segmentedThumbBg)
     } else {
-        Brush.verticalGradient(listOf(colors.card, lerpColor(colors.card, colors.well, 0.55f)))
+        SolidColor(Color.White)
     }
     val thumbBorderBrush = if (colors.isDark) {
         Brush.verticalGradient(
-            0f to Color.White.copy(alpha = 0.18f),
-            1f to Color.White.copy(alpha = 0.02f),
+            0f to Color.White.copy(alpha = 0.08f),
+            0.45f to Color.Transparent,
+            1f to Color.Transparent,
         )
     } else {
-        Brush.verticalGradient(
-            0f to Color.White.copy(alpha = 0.85f),
-            1f to Color.Black.copy(alpha = 0.04f),
-        )
+        null
     }
     val count = options.size
-    val selectedFg = if (colors.isDark) Color(0xFFF4F4F6) else colors.ink
-    val unselectedFg = if (colors.isDark) Color(0xFF8C8C92) else colors.secondary
+    val selectedFg = colors.ink
+    val unselectedFg = colors.secondary
 
     Box(
         modifier = modifier
             .fillMaxWidth()
             .height(38.dp)
             .background(trackBrush, CircleShape)
-            .border(0.75.dp, trackBorderBrush, CircleShape)
+            .then(
+                if (trackBorderBrush != null) {
+                    Modifier.border(0.75.dp, trackBorderBrush, CircleShape)
+                } else {
+                    Modifier
+                },
+            )
             .padding(3.5.dp),
     ) {
         Row(
@@ -1532,6 +1569,22 @@ fun LinenSegmentedPillRow(
                         val thumbW = ((maxEdge - minEdge) * slotWidthPx + slotWidthPx).coerceAtLeast(thumbH)
                         val radius = thumbH / 2f
 
+                        // 浅色无框纯白悬浮滑块：极轻冷调弥散投影
+                        if (!colors.isDark) {
+                            val shadowColor = colors.shadowTint
+                            drawRoundRect(
+                                color = shadowColor.copy(alpha = 0.055f * alpha),
+                                topLeft = Offset(thumbLeft - 0.5.dp.toPx(), 1.5.dp.toPx()),
+                                size = Size(thumbW + 1.dp.toPx(), thumbH + 0.5.dp.toPx()),
+                                cornerRadius = CornerRadius(radius, radius),
+                            )
+                            drawRoundRect(
+                                color = shadowColor.copy(alpha = 0.03f * alpha),
+                                topLeft = Offset(thumbLeft - 1.5.dp.toPx(), 2.5.dp.toPx()),
+                                size = Size(thumbW + 3.dp.toPx(), thumbH + 1.5.dp.toPx()),
+                                cornerRadius = CornerRadius(radius + 1.dp.toPx(), radius + 1.dp.toPx()),
+                            )
+                        }
                         drawRoundRect(
                             brush = thumbBrush,
                             alpha = alpha,
@@ -1539,19 +1592,21 @@ fun LinenSegmentedPillRow(
                             size = Size(thumbW, thumbH),
                             cornerRadius = CornerRadius(radius, radius),
                         )
-                        val strokePx = 0.75.dp.toPx()
-                        val halfStroke = strokePx / 2f
-                        drawRoundRect(
-                            brush = thumbBorderBrush,
-                            alpha = alpha,
-                            topLeft = Offset(thumbLeft + halfStroke, halfStroke),
-                            size = Size((thumbW - strokePx).coerceAtLeast(0f), (thumbH - strokePx).coerceAtLeast(0f)),
-                            cornerRadius = CornerRadius(
-                                (radius - halfStroke).coerceAtLeast(0f),
-                                (radius - halfStroke).coerceAtLeast(0f),
-                            ),
-                            style = Stroke(width = strokePx),
-                        )
+                        if (thumbBorderBrush != null) {
+                            val strokePx = 0.75.dp.toPx()
+                            val halfStroke = strokePx / 2f
+                            drawRoundRect(
+                                brush = thumbBorderBrush,
+                                alpha = alpha,
+                                topLeft = Offset(thumbLeft + halfStroke, halfStroke),
+                                size = Size((thumbW - strokePx).coerceAtLeast(0f), (thumbH - strokePx).coerceAtLeast(0f)),
+                                cornerRadius = CornerRadius(
+                                    (radius - halfStroke).coerceAtLeast(0f),
+                                    (radius - halfStroke).coerceAtLeast(0f),
+                                ),
+                                style = Stroke(width = strokePx),
+                            )
+                        }
                     }
                 },
             verticalAlignment = Alignment.CenterVertically,
@@ -1561,20 +1616,23 @@ fun LinenSegmentedPillRow(
                 val slotInteraction = remember { MutableInteractionSource() }
                 val fgColor by animateColorAsState(
                     targetValue = if (selected) selectedFg else unselectedFg,
-                    animationSpec = if (reducedMotion) {
-                        tween(LinenMotion.REDUCED_MOTION_FADE_MS)
-                    } else {
-                        tween(
-                            durationMillis = CadenceMotion.effectsEnterMs(effectiveSpeed),
-                            easing = CadenceMotion.EffectsEnterEasing,
-                        )
-                    },
+                    animationSpec = CadenceMotion.Effects.colorSpec(
+                        preset = effectiveSpeed,
+                        spatial = CadenceMotion.Spatial.Compact,
+                        ratio = 0.42f,
+                    ),
                     label = "segTextColor$index",
                 )
                 val reducedThumbModifier = if (reducedMotion && selected) {
                     Modifier
                         .background(thumbBrush, LinenCobaltRadius.BadgeShape)
-                        .border(0.75.dp, thumbBorderBrush, LinenCobaltRadius.BadgeShape)
+                        .then(
+                            if (thumbBorderBrush != null) {
+                                Modifier.border(0.75.dp, thumbBorderBrush, LinenCobaltRadius.BadgeShape)
+                            } else {
+                                Modifier
+                            },
+                        )
                 } else {
                     Modifier
                 }
@@ -1630,14 +1688,12 @@ fun LinenFilterChip(
         else -> colors.well
     }
     val fg = if (selected) colors.onCobalt else colors.ink
-    val borderColor = if (selected) colors.cobaltFill else colors.borderControl
 
     Box(
         modifier = modifier
             .height(34.dp)
             .clip(CircleShape)
             .background(bg)
-            .border(LinenCobaltStroke.control, borderColor, CircleShape)
             .clickable(role = Role.RadioButton, onClick = onClick)
             .padding(horizontal = 12.dp),
         contentAlignment = Alignment.Center,
@@ -2005,7 +2061,7 @@ fun LinenFloatingTabBar(
     // 固定几何常数：总内轨宽恒等于 selected + (count - 1) * unselected
     val defaultSelectedDp = 114.dp
     val defaultUnselectedDp = 58.dp
-    val innerPadDp = 4.dp
+    val innerPadDp = if (colors.isDark) 4.dp else 5.dp
     val defaultInnerWidthDp = defaultSelectedDp + defaultUnselectedDp * (count - 1)
     val innerWidthDp = barWidth?.let { (it - innerPadDp * 2).coerceAtLeast(180.dp) } ?: defaultInnerWidthDp
     val outerWidthDp = innerWidthDp + innerPadDp * 2
@@ -2256,31 +2312,17 @@ fun LinenFloatingTabBar(
         }
     }
 
-    // 方案 A：全暗玻璃底托 + 抬升磨砂灰选中胶囊（由主题 Dock 底色派生，三套暗色主题一致）
-    val activePillBrush = if (colors.isDark) {
-        Brush.verticalGradient(
-            listOf(
-                lerpColor(colors.tabBarSurfaceTop, Color.White, 0.10f),
-                lerpColor(colors.tabBarSurfaceTop, Color.White, 0.035f),
-            ),
-        )
-    } else {
-        Brush.verticalGradient(listOf(Color(0xFFEFEFF3), Color(0xFFE7E7EC)))
-    }
+    // 100% 由当前配色 Token 驱动：深色暗玻璃底托 + 防眩光柔白激活囊；浅色纯白浮托 + 碳黑顶光激活囊
+    val activePillBrush = Brush.verticalGradient(
+        listOf(colors.anchorGradTop, colors.anchorGradBottom),
+    )
     val activePillBorderBrush = if (colors.isDark) {
-        Brush.verticalGradient(
-            0f to Color.White.copy(alpha = 0.22f),
-            1f to Color.White.copy(alpha = 0.03f),
-        )
+        null
     } else {
-        // 浅色底托为白色：选中胶囊改用冷浅灰 + 中性微描边，确保边界清晰不融底
-        Brush.verticalGradient(
-            0f to Color.Black.copy(alpha = 0.04f),
-            1f to Color.Black.copy(alpha = 0.08f),
-        )
+        ObsidianTopLightBorderBrush
     }
-    val activePillContent = if (colors.isDark) Color(0xFFF4F4F6) else colors.ink
-    val inactivePillContent = if (colors.isDark) Color(0xFF8C8C92) else colors.tabUnselectedFg
+    val activePillContent = colors.tabSelectedFg
+    val inactivePillContent = colors.tabUnselectedFg
 
     // 所有 provider 仅在 Layout / Draw / graphicsLayer 阶段读取，动画全程不触发三页树重组
     val progressProvider: () -> Float = { currentVisualProgress() }
@@ -2324,21 +2366,48 @@ fun LinenFloatingTabBar(
                 .padding(bottom = LinenCobaltSpacing.floatingDockBottomMargin)
                 .width(outerWidthDp)
                 .height(LinenCobaltSpacing.bottomNavHeight)
-                .drawBehind {
-                    // 柔和悬浮投影：仅绘制期，不参与布局与 onBarTopPositioned
-                    val shadowColor = if (colors.isDark) Color.Black else Color(0xFF969CA8)
-                    val baseAlpha = if (colors.isDark) 0.26f else 0.10f
-                    for (i in 1..3) {
-                        val expand = i * 3.5.dp.toPx()
-                        drawRoundRect(
-                            color = shadowColor.copy(alpha = baseAlpha / (i + 2)),
-                            topLeft = Offset(-expand, 2.dp.toPx() + expand * 0.35f),
-                            size = Size(size.width + expand * 2f, size.height + expand * 1.2f),
-                            cornerRadius = CornerRadius(size.height / 2f + expand, size.height / 2f + expand),
-                        )
-                    }
-                }
-                .linenPebbleSurface(shape = CircleShape, tone = LinenPebbleTone.ELEVATED)
+                .then(
+                    if (colors.isDark) {
+                        Modifier
+                            .shadow(
+                                elevation = 16.dp,
+                                shape = CircleShape,
+                                clip = false,
+                                ambientColor = Color.Black.copy(alpha = 0.34f),
+                                spotColor = Color.Black.copy(alpha = 0.44f),
+                            )
+                            .background(colors.tabBarSurfaceTop.copy(alpha = 0.94f), CircleShape)
+                            .border(
+                                width = 0.5.dp,
+                                brush = Brush.verticalGradient(
+                                    0f to Color.White.copy(alpha = 0.07f),
+                                    0.45f to Color.Transparent,
+                                    1f to Color.Transparent,
+                                ),
+                                shape = CircleShape,
+                            )
+                    } else {
+                        val lightDockBorder = colors.floatingIslandLightBorder
+                        val dockAmbientAlpha = if (colors.lightCardHasShadow) 0.07f else 0.09f
+                        val dockSpotAlpha = if (colors.lightCardHasShadow) 0.09f else 0.12f
+                        Modifier
+                            .shadow(
+                                elevation = 16.dp,
+                                shape = CircleShape,
+                                clip = false,
+                                ambientColor = colors.shadowTint.copy(alpha = dockAmbientAlpha),
+                                spotColor = colors.shadowTint.copy(alpha = dockSpotAlpha),
+                            )
+                            .background(colors.tabBarSurfaceTop, CircleShape)
+                            .then(
+                                if (lightDockBorder != Color.Transparent) {
+                                    Modifier.border(0.75.dp, lightDockBorder, CircleShape)
+                                } else {
+                                    Modifier
+                                },
+                            )
+                    },
+                )
                 .onGloballyPositioned { coords ->
                     if (coords.isAttached) {
                         currentOnBarTopPositioned?.invoke(coords.boundsInRoot().top)
@@ -2703,7 +2772,7 @@ private fun TabBarActiveLayer(
     labelCoverageFadePx: Float,
     activeColor: Color,
     pillBrush: Brush,
-    pillBorderBrush: Brush,
+    pillBorderBrush: Brush?,
     progressProvider: () -> Float,
     jumpingProvider: () -> Boolean,
     jumpTProvider: () -> Float,
@@ -2781,11 +2850,13 @@ private fun TabBarActiveLayer(
                         ),
                     )
                     drawPath(capsulePath, brush = pillBrush)
-                    drawPath(
-                        path = capsulePath,
-                        brush = pillBorderBrush,
-                        style = Stroke(width = 0.75.dp.toPx()),
-                    )
+                    if (pillBorderBrush != null) {
+                        drawPath(
+                            path = capsulePath,
+                            brush = pillBorderBrush,
+                            style = Stroke(width = 0.75.dp.toPx()),
+                        )
+                    }
                     clipPath(capsulePath) {
                         contentScope.drawContent()
                     }
@@ -2913,11 +2984,10 @@ private fun TabBarActiveLayer(
 }
 
 /**
- * 顶栏无投影正圆形图标按钮：
- * - `38dp`（可覆写）正圆 + 顶光实体卵石材质（深色柔灰 / 浅色柔白微渐变 + 0.75dp 顶亮底隐渐变边），完全零阴影；
- * - `surfaceVisible = false` 供聚合胶囊内的子按钮复用点击与按压，但不再画第二层圆底；
- * - 深色模式图标统一温润高白 `#EDEDEF`，配合 `1.8dp` 圆头线性图标笔触；
- * - 搭配 `0.985f` 清脆微缩与按压缩放反馈。
+ * 顶栏正圆形图标按钮：
+ * - 默认统一 `42dp × 42dp` 正圆（与右侧 `42dp` 文字胶囊严格同高同基线），聚合胶囊子按钮可覆写 `38dp`；
+ * - 浅色模式采用无框纯白悬浮岛 + 柔和冷调投影，深色模式采用无硬框冷灰浮岛；
+ * - `surfaceVisible = false` 供聚合胶囊内的子按钮复用点击与按压，但不再画第二层圆底。
  */
 @Composable
 fun LinenTopBarIconButton(
@@ -2927,7 +2997,7 @@ fun LinenTopBarIconButton(
     modifier: Modifier = Modifier,
     isAccent: Boolean = false,
     surfaceVisible: Boolean = true,
-    buttonSize: androidx.compose.ui.unit.Dp = 38.dp,
+    buttonSize: androidx.compose.ui.unit.Dp = 42.dp,
     iconSize: androidx.compose.ui.unit.Dp = 20.dp,
 ) {
     val colors = LocalLinenColors.current

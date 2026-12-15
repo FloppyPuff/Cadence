@@ -7,6 +7,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.glance.GlanceId
 import androidx.glance.GlanceModifier
+import androidx.glance.LocalSize
 import androidx.glance.appwidget.GlanceAppWidget
 import androidx.glance.appwidget.GlanceAppWidgetReceiver
 import androidx.glance.appwidget.SizeMode
@@ -19,7 +20,6 @@ import androidx.glance.layout.Box
 import androidx.glance.layout.Column
 import androidx.glance.layout.Row
 import androidx.glance.layout.Spacer
-import androidx.glance.layout.fillMaxHeight
 import androidx.glance.layout.fillMaxSize
 import androidx.glance.layout.fillMaxWidth
 import androidx.glance.layout.height
@@ -34,12 +34,11 @@ import androidx.glance.text.TextStyle
 import androidx.glance.unit.ColorProvider
 import app.cadence.android.domain.util.CourseNoteFormatter
 import app.cadence.android.domain.util.WeekRangeFormatter
-import java.time.Duration
 
 /**
- * 2×2 静态 Hero 小组件（原型 D · 大字号 Hero + 静态光谱，去除手动翻页）：
+ * 2×2 静态 Hero 小组件（大字号 Hero，去除手动翻页与底部光谱）：
  * - 只展示「进行中 / 下一节 / 明日首节」一节课，不再提供 ‹ 1/4 › 手动翻页；
- * - 底部光谱按剩余课程的真实时长为比例采样，已完成的课程由投影层剔除；
+ * - Hero 卡占满全部剩余高度，时间 + 类型、大号教室、课名/教师三行完整展示，不再被底部条挤压截断；
  * - 零倒计时、零实时进度条：仅依赖现有课程边界刷新（结束 +5s）与 12h WorkManager 兜底，
  *   即使 ColorOS 把刷新压到 15 分钟级，也只会「晚一点换到下一节」，不会显示过期分钟数。
  */
@@ -120,7 +119,7 @@ private fun FocusNextContent(
             return@WidgetCardShell
         }
 
-        // 原型 D 的纸面层级：shell 内再叠一层更亮的 cell 作为 Hero / 光谱底板
+        // 原型 D 的纸面层级：shell 内再叠一层更亮的 cell 作为 Hero 底板
         val cellBg = if (palette.isDark) Color(0xFF24242A) else Color(0xFFFFFFFF)
         val inverseInk = if (palette.isDark) Color(0xFF161619) else Color(0xFFF7F7F5)
         val labAccent = if (palette.isDark) Color(0xFF6EAE96) else Color(0xFF467463)
@@ -150,15 +149,6 @@ private fun FocusNextContent(
                     modifier = GlanceModifier
                         .fillMaxWidth()
                         .defaultWeight(),
-                )
-                Spacer(GlanceModifier.height(5.dp))
-                FocusSpectrumBar(
-                    courses = projection.spectrumCourses,
-                    focusedCourse = course,
-                    palette = palette,
-                    cellBg = cellBg,
-                    labAccent = labAccent,
-                    fontDelta = fontDelta,
                 )
             } else {
                 FocusEmptyCard(
@@ -211,7 +201,7 @@ private fun FocusHeadRow(
             )
             Spacer(GlanceModifier.width(4.dp))
             Text(
-                text = WeekRangeFormatter.dayOfWeekShortLabel(projection.focusDate.dayOfWeek.value),
+                text = "星期${WeekRangeFormatter.dayOfWeekShortLabel(projection.focusDate.dayOfWeek.value)}",
                 style = TextStyle(
                     color = ColorProvider(inverseInk.copy(alpha = 0.72f)),
                     fontSize = (9.5f + fontDelta).coerceAtLeast(8.5f).sp,
@@ -245,7 +235,7 @@ private fun FocusHeadRow(
     }
 }
 
-/** 大字号 Hero：时间 + 类型 → 大号教室 → 课名/教师。 */
+/** 大字号 Hero：时间 + 类型 → 大号教室（教师右对齐）→ 突出的课名。 */
 @Composable
 private fun FocusHeroCard(
     course: WidgetCourseRowModel,
@@ -260,18 +250,31 @@ private fun FocusHeroCard(
     val room = course.room.trim()
     val hasRoom = room.isNotBlank()
     val split = splitRoom(room)
-    val roomSize = when {
+    // 去掉底部光谱后 Hero 占满剩余高度；极矮 2×2 时温和收紧教室字号与内边距，避免底行被裁切
+    val compact = LocalSize.current.height < 120.dp
+    val baseRoomSize = when {
         !hasRoom -> 16
         split.second.length <= 5 -> 23
         split.second.length <= 7 -> 19
         else -> 16
-    } + fontDelta
+    }
+    val roomSize = (baseRoomSize + fontDelta).let { if (compact) it.coerceAtMost(19) else it }
+    // 课名独占整行并升级为第二视觉层：常规课名 15sp 加粗，超长课名按字数温和收字号避免截断
+    val baseNameSize = when {
+        course.name.length <= 6 -> 15f
+        course.name.length <= 8 -> 13f
+        course.name.length <= 10 -> 11.5f
+        else -> 10.5f
+    }
+    val nameSize = (baseNameSize + fontDelta)
+        .let { if (compact) it.coerceAtMost(12.5f) else it }
+        .coerceAtLeast(10f)
 
     Column(
         modifier = modifier
             .cornerRadius(16.dp)
             .background(ColorProvider(cellBg))
-            .padding(horizontal = 10.dp, vertical = 9.dp),
+            .padding(horizontal = 10.dp, vertical = if (compact) 7.dp else 9.dp),
     ) {
         Row(
             modifier = GlanceModifier.fillMaxWidth(),
@@ -309,7 +312,10 @@ private fun FocusHeroCard(
         Spacer(GlanceModifier.defaultWeight())
 
         if (hasRoom) {
-            Row(verticalAlignment = Alignment.Bottom) {
+            Row(
+                modifier = GlanceModifier.fillMaxWidth(),
+                verticalAlignment = Alignment.Bottom,
+            ) {
                 if (split.first.isNotEmpty()) {
                     Text(
                         text = split.first,
@@ -324,26 +330,11 @@ private fun FocusHeroCard(
                 }
                 Text(
                     text = split.second,
+                    modifier = GlanceModifier.defaultWeight(),
                     style = TextStyle(
                         color = ColorProvider(palette.textPrimary),
                         fontSize = roomSize.coerceAtLeast(14).sp,
                         fontFamily = FontFamily.Monospace,
-                        fontWeight = FontWeight.Bold,
-                    ),
-                    maxLines = 1,
-                )
-            }
-            Spacer(GlanceModifier.height(2.dp))
-            Row(
-                modifier = GlanceModifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text(
-                    text = course.name,
-                    modifier = GlanceModifier.defaultWeight(),
-                    style = TextStyle(
-                        color = ColorProvider(palette.textPrimary),
-                        fontSize = (11.5f + fontDelta).coerceAtLeast(10f).sp,
                         fontWeight = FontWeight.Bold,
                     ),
                     maxLines = 1,
@@ -360,6 +351,17 @@ private fun FocusHeroCard(
                     )
                 }
             }
+            Spacer(GlanceModifier.height(3.dp))
+            Text(
+                text = course.name,
+                modifier = GlanceModifier.fillMaxWidth(),
+                style = TextStyle(
+                    color = ColorProvider(palette.textPrimary),
+                    fontSize = nameSize.sp,
+                    fontWeight = FontWeight.Bold,
+                ),
+                maxLines = 1,
+            )
         } else {
             // 无教室时让课名承担 Hero 字号，避免出现空白大标题
             Text(
@@ -398,90 +400,6 @@ private fun FocusHeroCard(
                 )
             }
         }
-    }
-}
-
-/**
- * 静态剩余课光谱（无指针、无实时进度）：
- * Glance 1.1.1 的 Row 权重只能等分，因此用 8 个等宽采样槽覆盖「首节开始 → 末节结束」，
- * 按中点落在哪门课内着色；已结束课程已在投影层剔除。槽数刻意压在 8，避开 Glance 容器
- * 10 子节点的静默截断上限。
- */
-@Composable
-private fun FocusSpectrumBar(
-    courses: List<WidgetCourseRowModel>,
-    focusedCourse: WidgetCourseRowModel,
-    palette: ResolvedWidgetPalette,
-    cellBg: Color,
-    labAccent: Color,
-    fontDelta: Int,
-) {
-    val remaining = courses.sortedBy { it.startTime }
-    Row(
-        modifier = GlanceModifier
-            .fillMaxWidth()
-            .height(24.dp)
-            .cornerRadius(12.dp)
-            .background(ColorProvider(cellBg))
-            .padding(horizontal = 7.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Box(
-            modifier = GlanceModifier
-                .defaultWeight()
-                .height(8.dp)
-                .cornerRadius(99.dp)
-                .background(ColorProvider(palette.pillBackground)),
-        ) {
-            if (remaining.isNotEmpty()) {
-                val spanStart = remaining.first().startTime
-                val spanEnd = remaining.last().endTime
-                val totalMinutes = Duration.between(spanStart, spanEnd).toMinutes().coerceAtLeast(1L)
-                Row(modifier = GlanceModifier.fillMaxSize()) {
-                    for (slot in 0 until SPECTRUM_SLOT_COUNT) {
-                        val midOffset = totalMinutes * (2L * slot + 1L) / (2L * SPECTRUM_SLOT_COUNT)
-                        val mid = spanStart.plusMinutes(midOffset)
-                        val active = remaining.firstOrNull { course ->
-                            !mid.isBefore(course.startTime) && !mid.isAfter(course.endTime)
-                        }
-                        val isFocused = active != null &&
-                            active.courseId == focusedCourse.courseId &&
-                            active.nodeId == focusedCourse.nodeId
-                        val isLab = active != null && isLabCourse(active.name)
-                        val color: Color? = when {
-                            active == null -> null
-                            isLab -> labAccent.copy(alpha = if (isFocused) 1f else 0.32f)
-                            else -> palette.textPrimary.copy(alpha = if (isFocused) 1f else 0.22f)
-                        }
-                        Box(
-                            modifier = GlanceModifier
-                                .defaultWeight()
-                                .fillMaxHeight()
-                                .let { base ->
-                                    if (color != null) {
-                                        base
-                                            .cornerRadius(99.dp)
-                                            .background(ColorProvider(color))
-                                    } else {
-                                        base
-                                    }
-                                },
-                        ) {}
-                    }
-                }
-            }
-        }
-        Spacer(GlanceModifier.width(6.dp))
-        Text(
-            text = "光谱",
-            style = TextStyle(
-                color = ColorProvider(palette.textSecondary),
-                fontSize = (8.5f + fontDelta).coerceAtLeast(8f).sp,
-                fontFamily = FontFamily.Monospace,
-                fontWeight = FontWeight.Bold,
-            ),
-            maxLines = 1,
-        )
     }
 }
 
@@ -644,8 +562,6 @@ private fun FocusEmptyCard(
         }
     }
 }
-
-private const val SPECTRUM_SLOT_COUNT = 8
 
 private fun focusStatusLabel(projection: WidgetFocusProjection): String = when (projection.state) {
     FocusWidgetState.IN_PROGRESS -> "进行中"

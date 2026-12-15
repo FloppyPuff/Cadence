@@ -310,12 +310,11 @@ fun ImportExportScreen(
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
                 Column(modifier = Modifier.widthIn(max = 560.dp).fillMaxWidth()) {
-                    // 顶部提示条统一为 bgSubtle + 0.65dp borderHairline + 12dp 圆角 + 16dp 线性信息图标
+                    // 顶部提示条：明暗双模式统一无框填充
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
                             .background(colors.well, LinenCobaltRadius.BannerShape)
-                            .border(LinenCobaltStroke.hairline, colors.hairline, LinenCobaltRadius.BannerShape)
                             .padding(horizontal = 12.dp, vertical = 10.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {

@@ -38,7 +38,6 @@ class MainActivity : ComponentActivity() {
             LinenCobaltTheme(
                 themeMode = uiState.preferences.themeMode,
                 colorScheme = uiState.preferences.colorScheme,
-                useDynamicColor = uiState.preferences.useDynamicColor,
                 hapticsEnabled = uiState.preferences.hapticsEnabled,
                 motionSpeed = uiState.preferences.motionSpeed,
             ) {
@@ -68,7 +67,6 @@ class MainActivity : ComponentActivity() {
                     onBuildIcsContent = viewModel::buildIcsForActiveSchedule,
                     onThemeModeChange = viewModel::setThemeMode,
                     onColorSchemeChange = viewModel::setColorScheme,
-                    onDynamicColorChange = viewModel::setUseDynamicColor,
                     onHapticsEnabledChange = viewModel::setHapticsEnabled,
                     onMotionSpeedChange = viewModel::setMotionSpeed,
                     onTodayLayoutStyleChange = viewModel::setTodayLayoutStyle,

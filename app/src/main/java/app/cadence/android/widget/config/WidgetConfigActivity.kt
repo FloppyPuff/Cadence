@@ -10,6 +10,7 @@ import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -50,6 +51,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
@@ -79,6 +81,7 @@ import app.cadence.android.ui.components.LinenSliderRow
 import app.cadence.android.ui.components.LinenSwitchRow
 import app.cadence.android.ui.components.LinenTopBarPrimaryButton
 import app.cadence.android.ui.components.linenEdgeArrivalHaptics
+import app.cadence.android.ui.components.linenPressScale
 import app.cadence.android.ui.haptics.LocalLinenHaptics
 import app.cadence.android.ui.theme.DisplayFontFamily
 import app.cadence.android.ui.theme.LinenCobaltRadius
@@ -144,8 +147,7 @@ class WidgetConfigActivity : ComponentActivity() {
 
         setContent {
             var appThemeMode by remember { mutableStateOf(LinenThemeMode.SYSTEM) }
-            var appColorScheme by remember { mutableStateOf(LinenColorScheme.WARM_PAPER) }
-            var useDynamic by remember { mutableStateOf(false) }
+            var appColorScheme by remember { mutableStateOf(LinenColorScheme.SOFT_BENTO) }
             var hapticsEnabled by remember { mutableStateOf(true) }
             var schedules by remember { mutableStateOf<List<ScheduleTableEntity>>(emptyList()) }
             var initialConfig by remember { mutableStateOf<WidgetInstanceConfig?>(null) }
@@ -154,7 +156,6 @@ class WidgetConfigActivity : ComponentActivity() {
                 val prefs = userPrefs.preferencesFlow.first()
                 appThemeMode = prefs.themeMode
                 appColorScheme = prefs.colorScheme
-                useDynamic = prefs.useDynamicColor
                 hapticsEnabled = prefs.hapticsEnabled
                 schedules = database.scheduleTableDao().getAll()
 
@@ -169,7 +170,6 @@ class WidgetConfigActivity : ComponentActivity() {
             LinenCobaltTheme(
                 themeMode = appThemeMode,
                 colorScheme = appColorScheme,
-                useDynamicColor = useDynamic,
                 hapticsEnabled = hapticsEnabled,
             ) {
                 val loadedConfig = initialConfig
@@ -256,7 +256,7 @@ private fun WidgetConfigScreen(
     var hideFinished by remember { mutableStateOf(initialConfig.hideFinished) }
     var autoTomorrow by remember { mutableStateOf(initialConfig.autoSwitchTomorrow) }
     var showWeekend by remember { mutableStateOf(initialConfig.showWeekend) }
-    var darkWallpaperPreview by remember { mutableStateOf(false) }
+    var darkWallpaperPreview by remember { mutableStateOf(colors.isDark) }
 
     val liveConfig = WidgetInstanceConfig(
         scheduleId = scheduleId,
@@ -268,7 +268,11 @@ private fun WidgetConfigScreen(
         autoSwitchTomorrow = autoTomorrow,
         showWeekend = showWeekend,
     )
-    val previewPalette = WidgetThemeResolver.resolve(context, liveConfig)
+    val previewPalette = WidgetThemeResolver.resolve(
+        context = context,
+        config = liveConfig,
+        forceDarkOverride = darkWallpaperPreview,
+    )
     val isWeekWidget = providerClassName.endsWith(WeekGridWidgetReceiver::class.java.simpleName)
 
     Column(
@@ -345,31 +349,59 @@ private fun WidgetConfigScreen(
                         style = LinenCobaltTypography.caption.copy(fontWeight = FontWeight.SemiBold),
                         modifier = Modifier.weight(1f),
                     )
-                    // 壁纸切换钮的明暗严格跟随「当前预览壁纸」，不跟随 App 深浅主题：
-                    // 浅色壁纸用深字 + 半透明白底 + 深描边；深色壁纸用浅字 + 半透明黑底 + 浅描边。
-                    LinenPill(
-                        text = if (darkWallpaperPreview) "切换浅色壁纸" else "切换深色壁纸",
-                        tone = LinenPillTone.NEUTRAL,
-                        containerColor = if (darkWallpaperPreview) {
-                            Color.Black.copy(alpha = 0.34f)
-                        } else {
-                            Color.White.copy(alpha = 0.58f)
-                        },
-                        borderColor = if (darkWallpaperPreview) {
-                            Color.White.copy(alpha = 0.24f)
-                        } else {
-                            Color(0xFF334155).copy(alpha = 0.24f)
-                        },
-                        contentColor = if (darkWallpaperPreview) {
-                            Color.White.copy(alpha = 0.94f)
-                        } else {
-                            Color(0xFF1E293B)
-                        },
-                        onClick = {
-                            haptics.tick()
-                            darkWallpaperPreview = !darkWallpaperPreview
-                        },
-                    )
+                    // 壁纸切换钮无硬框柔和半透明胶囊，明暗严格跟随「当前预览壁纸」：
+                    // 浅色壁纸用 White@84% + 轻投影；深色壁纸用 White@14% 顶光暗胶囊 + 亮白字。
+                    val toggleInteraction = remember { MutableInteractionSource() }
+                    val darkCapsuleTopBorder = remember {
+                        Brush.verticalGradient(
+                            0f to Color.White.copy(alpha = 0.22f),
+                            0.5f to Color.White.copy(alpha = 0.04f),
+                            1f to Color.Transparent,
+                        )
+                    }
+                    Box(
+                        modifier = Modifier
+                            .linenPressScale(toggleInteraction, pressedScale = 0.96f)
+                            .then(
+                                if (darkWallpaperPreview) {
+                                    Modifier
+                                        .clip(CircleShape)
+                                        .background(Color.White.copy(alpha = 0.14f))
+                                        .border(0.75.dp, darkCapsuleTopBorder, CircleShape)
+                                } else {
+                                    Modifier
+                                        .shadow(
+                                            elevation = 6.dp,
+                                            shape = CircleShape,
+                                            clip = false,
+                                            ambientColor = Color(0xFF1A1830).copy(alpha = 0.08f),
+                                            spotColor = Color(0xFF1A1830).copy(alpha = 0.10f),
+                                        )
+                                        .clip(CircleShape)
+                                        .background(Color.White.copy(alpha = 0.84f))
+                                },
+                            )
+                            .clickable(
+                                interactionSource = toggleInteraction,
+                                indication = null,
+                                role = Role.Button,
+                            ) {
+                                haptics.tick()
+                                darkWallpaperPreview = !darkWallpaperPreview
+                            }
+                            .padding(horizontal = 11.dp, vertical = 5.dp),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text(
+                            text = if (darkWallpaperPreview) "切换浅色壁纸" else "切换深色壁纸",
+                            color = if (darkWallpaperPreview) Color.White else Color(0xFF1E293B),
+                            style = LinenCobaltTypography.countPill.copy(
+                                fontSize = 11.5.sp,
+                                fontWeight = FontWeight.Medium,
+                            ),
+                            maxLines = 1,
+                        )
+                    }
                 }
                 Spacer(Modifier.height(10.dp))
 

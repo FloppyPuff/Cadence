@@ -330,6 +330,7 @@ fun WidgetHubScreen(
                                         LinenCompactTonalButton(
                                             text = "添加",
                                             leadingIcon = CadenceLineIcons.Plus,
+                                            tone = LinenCardActionTone.ACCENT,
                                             onClick = { requestPin(entry) },
                                         )
                                     }
@@ -345,7 +346,6 @@ fun WidgetHubScreen(
                                             modifier = Modifier
                                                 .fillMaxWidth()
                                                 .background(colors.well, LinenCobaltRadius.ControlShape)
-                                                .border(LinenCobaltStroke.hairline, colors.hairline, LinenCobaltRadius.ControlShape)
                                                 .clickable(role = Role.Button) {
                                                     openWidgetConfig(inst.appWidgetId)
                                                 }

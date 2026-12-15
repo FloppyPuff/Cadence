@@ -25,8 +25,7 @@ private val Context.userPreferencesDataStore: DataStore<Preferences> by preferen
 data class UserPreferences(
     val activeScheduleId: Long? = null,
     val themeMode: LinenThemeMode = LinenThemeMode.SYSTEM,
-    val colorScheme: LinenColorScheme = LinenColorScheme.WARM_PAPER,
-    val useDynamicColor: Boolean = false,
+    val colorScheme: LinenColorScheme = LinenColorScheme.SOFT_BENTO,
     val hapticsEnabled: Boolean = true,
     val motionSpeed: MotionSpeedPreset = MotionSpeedPreset.SMOOTH,
     val todayLayoutStyle: TodayLayoutStyle = TodayLayoutStyle.Default,
@@ -39,16 +38,18 @@ class UserPreferencesDataStore @Inject constructor(
 ) {
     private val dataStore: DataStore<Preferences> get() = context.userPreferencesDataStore
 
+    // 兼容旧版覆盖安装：旧持久化键 `use_dynamic_color` 自动安全忽略；废弃枚举平滑回落至双精品配色。
     val preferencesFlow: Flow<UserPreferences> = dataStore.data.map { prefs ->
         UserPreferences(
             activeScheduleId = prefs[KEY_ACTIVE_SCHEDULE_ID],
             themeMode = prefs[KEY_THEME_MODE]
                 ?.let { raw -> runCatching { LinenThemeMode.valueOf(raw) }.getOrNull() }
                 ?: LinenThemeMode.SYSTEM,
-            colorScheme = prefs[KEY_COLOR_SCHEME]
-                ?.let { raw -> runCatching { LinenColorScheme.valueOf(raw) }.getOrNull() }
-                ?: LinenColorScheme.WARM_PAPER,
-            useDynamicColor = prefs[KEY_USE_DYNAMIC_COLOR] ?: false,
+            colorScheme = when (val raw = prefs[KEY_COLOR_SCHEME]) {
+                null -> LinenColorScheme.SOFT_BENTO
+                "MINIMAL_MONO" -> LinenColorScheme.PURE_MONO
+                else -> runCatching { LinenColorScheme.valueOf(raw) }.getOrDefault(LinenColorScheme.SOFT_BENTO)
+            },
             hapticsEnabled = prefs[KEY_HAPTICS_ENABLED] ?: true,
             motionSpeed = prefs[KEY_MOTION_SPEED]
                 ?.let { raw -> runCatching { MotionSpeedPreset.valueOf(raw) }.getOrNull() }
@@ -73,12 +74,6 @@ class UserPreferencesDataStore @Inject constructor(
     suspend fun setColorScheme(scheme: LinenColorScheme) {
         dataStore.edit { prefs ->
             prefs[KEY_COLOR_SCHEME] = scheme.name
-        }
-    }
-
-    suspend fun setUseDynamicColor(enabled: Boolean) {
-        dataStore.edit { prefs ->
-            prefs[KEY_USE_DYNAMIC_COLOR] = enabled
         }
     }
 
@@ -110,7 +105,6 @@ class UserPreferencesDataStore @Inject constructor(
         private val KEY_ACTIVE_SCHEDULE_ID = longPreferencesKey("active_schedule_id")
         private val KEY_THEME_MODE = stringPreferencesKey("theme_mode")
         private val KEY_COLOR_SCHEME = stringPreferencesKey("color_scheme")
-        private val KEY_USE_DYNAMIC_COLOR = booleanPreferencesKey("use_dynamic_color")
         private val KEY_HAPTICS_ENABLED = booleanPreferencesKey("haptics_enabled")
         private val KEY_MOTION_SPEED = stringPreferencesKey("motion_speed")
         private val KEY_TODAY_LAYOUT_STYLE = stringPreferencesKey("today_layout_style")

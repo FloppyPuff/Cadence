@@ -43,6 +43,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
 import app.cadence.android.ui.motion.ContainerMotionTokens
+import app.cadence.android.ui.motion.PredictiveBackVelocityTracker
 import app.cadence.android.ui.motion.rememberEffectiveMotionSpeed
 import app.cadence.android.ui.theme.CadenceMotion
 import app.cadence.android.ui.theme.LinenCobaltSpacing
@@ -100,6 +101,7 @@ fun LinenModalBottomSheet(
     modifier: Modifier = Modifier,
     onDismissFinished: () -> Unit = {},
     depthState: LinenSheetDepthState = rememberLinenSheetDepthState(),
+    containerColor: Color = Color.Unspecified,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val colors = LocalLinenColors.current
@@ -117,6 +119,7 @@ fun LinenModalBottomSheet(
     val dragOffset = remember { mutableFloatStateOf(0f) }
     val predictiveFraction = remember { mutableFloatStateOf(0f) }
     val pendingExitVelocity = remember { mutableFloatStateOf(0f) }
+    val predictiveVelocityTracker = remember { PredictiveBackVelocityTracker() }
     val dragResetJob = remember { arrayOfNulls<Job>(1) }
     val predictiveResetJob = remember { arrayOfNulls<Job>(1) }
     var sheetHeightPx by remember { mutableIntStateOf(0) }
@@ -181,15 +184,22 @@ fun LinenModalBottomSheet(
     if (!mounted || shownContent == null) return
 
     PredictiveBackHandler(enabled = visible) { backEvents ->
+        predictiveVelocityTracker.reset()
+        pendingExitVelocity.floatValue = 0f
         try {
             backEvents.collect { event ->
                 predictiveResetJob[0]?.cancel()
-                predictiveFraction.floatValue = event.progress.coerceIn(0f, 1f)
-                depthState.dragFraction = predictiveFraction.floatValue * 0.25f
+                val clamped = event.progress.coerceIn(0f, 1f)
+                predictiveVelocityTracker.record(clamped)
+                predictiveFraction.floatValue = clamped
+                depthState.dragFraction = clamped * 0.25f
             }
-            // 确认返回：保留当前下沉量，退场从该偏移直接续接，松手不回弹
+            // 确认返回：progress 目标为 1f -> 0f，directionSign = -1f 传入负向释放初速向 0 加速
+            pendingExitVelocity.floatValue = predictiveVelocityTracker.computeReleaseVelocity(directionSign = -1f)
             onDismissRequest()
         } catch (_: CancellationException) {
+            predictiveVelocityTracker.reset()
+            pendingExitVelocity.floatValue = 0f
             val start = predictiveFraction.floatValue
             predictiveResetJob[0]?.cancel()
             predictiveResetJob[0] = scope.launch {
@@ -238,6 +248,7 @@ fun LinenModalBottomSheet(
                 ),
         )
 
+        val resolvedSheetBg = if (containerColor != Color.Unspecified) containerColor else colors.paper
         Column(
             modifier = modifier
                 .align(Alignment.BottomCenter)
@@ -251,8 +262,7 @@ fun LinenModalBottomSheet(
                     scaleY = s
                 }
                 .clip(LinenSheetShape)
-                .background(colors.card, LinenSheetShape)
-                .border(LinenCobaltStroke.hairline, colors.hairline, LinenSheetShape)
+                .background(resolvedSheetBg, LinenSheetShape)
                 .clickable(
                     interactionSource = remember { MutableInteractionSource() },
                     indication = null,

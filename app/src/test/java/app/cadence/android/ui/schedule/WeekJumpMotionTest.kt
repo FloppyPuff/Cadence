@@ -15,17 +15,34 @@ class WeekJumpMotionTest {
         val smooth = WeekJumpMotionSpec.forPreset(MotionSpeedPreset.SMOOTH)!!
         val snappy = WeekJumpMotionSpec.forPreset(MotionSpeedPreset.SNAPPY)!!
 
-        assertEquals(116, elegant.exitMs)
-        assertEquals(329, elegant.enterMs)
-        assertEquals(134, elegant.alphaInMs)
+        assertEquals(98, elegant.exitMs)
+        assertEquals(293, elegant.enterMs)
+        assertEquals(181, elegant.alphaInMs)
 
-        assertEquals(95, smooth.exitMs)
-        assertEquals(270, smooth.enterMs)
-        assertEquals(110, smooth.alphaInMs)
+        assertEquals(80, smooth.exitMs)
+        assertEquals(240, smooth.enterMs)
+        assertEquals(148, smooth.alphaInMs)
 
-        assertEquals(76, snappy.exitMs)
-        assertEquals(216, snappy.enterMs)
-        assertEquals(88, snappy.alphaInMs)
+        assertEquals(64, snappy.exitMs)
+        assertEquals(192, snappy.enterMs)
+        assertEquals(118, snappy.alphaInMs)
+
+        // 验证入场淡入严格落在对应档位 Surface 感知周期 T 的 35%–45% 区间内
+        listOf(
+            MotionSpeedPreset.ELEGANT to elegant,
+            MotionSpeedPreset.SMOOTH to smooth,
+            MotionSpeedPreset.SNAPPY to snappy,
+        ).forEach { (preset, spec) ->
+            val surfacePeriodMs = CadenceMotion.effectiveResponse(
+                CadenceMotion.Spatial.Surface.baseResponse,
+                preset,
+            ) * 1000f
+            val ratio = spec.alphaInMs / surfacePeriodMs
+            assertTrue(
+                "alphaInMs ratio ($ratio) for $preset must stay in [0.35, 0.45]",
+                ratio in 0.35f..0.45f,
+            )
+        }
 
         assertNull(WeekJumpMotionSpec.forPreset(MotionSpeedPreset.OFF))
     }

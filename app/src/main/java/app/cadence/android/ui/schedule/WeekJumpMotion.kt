@@ -14,7 +14,6 @@ import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import app.cadence.android.ui.motion.MotionSpeedPreset
 import app.cadence.android.ui.theme.CadenceMotion
-import app.cadence.android.ui.theme.LinenMotion
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
@@ -43,8 +42,8 @@ internal class WeekBadgePulseState {
 
 /**
  * 周视图跨周跳转的节奏参数。
- * - 相邻周：柔和纸页弹簧，基准「优雅」档 `spring(0.90, 280f)`；
- * - 跨多周：旧周定向轻退至近乎透明（0.05）→ 静默切页 → 目标周从 18% 可见度快速淡入并长尾舒展；
+ * - 相邻周：柔和纸页弹簧，基准「丝滑」档 `Surface (T = 0.39s, d = 0.94, k ≈ 260)`；
+ * - 跨多周：旧周定向轻退至近乎透明（0.05）→ 静默切页 → 目标周从 18% 可见度快速淡入（38% Surface 周期）并顺滑落位；
  * - OFF 返回 null，直接 `scrollToPage`。
  */
 internal data class WeekJumpMotionSpec(
@@ -82,9 +81,13 @@ internal data class WeekJumpMotionSpec(
             val effectsScale = CadenceMotion.effectiveEffectsScale(preset)
             val surfaceSpring = CadenceMotion.spatialSpring(CadenceMotion.Spatial.Surface, preset)
             return WeekJumpMotionSpec(
-                exitMs = CadenceMotion.effectsExitMs(preset, baseMs = 95),
-                enterMs = (270f * effectsScale).roundToInt(),
-                alphaInMs = CadenceMotion.effectsEnterMs(preset, baseMs = 110),
+                exitMs = CadenceMotion.effectsExitMs(preset, baseMs = 80),
+                enterMs = (240f * effectsScale).roundToInt(),
+                alphaInMs = CadenceMotion.Effects.coupledDurationMs(
+                    spatial = CadenceMotion.Spatial.Surface,
+                    preset = preset,
+                    ratio = 0.38f,
+                ),
                 exitOffsetDp = EXIT_OFFSET_DP,
                 enterOffsetDp = ENTER_OFFSET_DP,
                 exitScale = EXIT_SCALE,
@@ -208,16 +211,16 @@ internal class WeekJumpAnimator(private val density: Density) {
         alpha.animateTo(
             targetValue = 0f,
             animationSpec = tween(
-                durationMillis = LinenMotion.REDUCED_MOTION_FADE_MS,
-                easing = LinenMotion.StandardEasing,
+                durationMillis = CadenceMotion.REDUCED_MOTION_FADE_MS,
+                easing = CadenceMotion.EffectsExitEasing,
             ),
         )
         pagerState.scrollToPage(targetPage)
         alpha.animateTo(
             targetValue = 1f,
             animationSpec = tween(
-                durationMillis = LinenMotion.REDUCED_MOTION_FADE_MS,
-                easing = LinenMotion.StandardEasing,
+                durationMillis = CadenceMotion.REDUCED_MOTION_FADE_MS,
+                easing = CadenceMotion.EffectsEnterEasing,
             ),
         )
     }

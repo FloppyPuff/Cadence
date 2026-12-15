@@ -16,7 +16,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.unit.dp
-import app.cadence.android.ui.theme.LinenMotion
+import app.cadence.android.ui.theme.CadenceMotion
 import app.cadence.android.ui.theme.LocalLinenColors
 import app.cadence.android.ui.theme.rememberReducedMotion
 import kotlin.math.cos
@@ -55,7 +55,7 @@ fun ConfettiBurstOverlay(
             progress.animateTo(
                 targetValue = 1f,
                 animationSpec = tween(
-                    durationMillis = LinenMotion.CONFETTI_MS,
+                    durationMillis = CadenceMotion.CONFETTI_MS,
                     easing = LinearEasing,
                 ),
             )

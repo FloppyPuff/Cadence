@@ -12,6 +12,8 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -41,6 +43,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -86,6 +89,7 @@ import app.cadence.android.ui.components.LinenWheelTimePickerDialog
 import app.cadence.android.ui.components.linenEdgeArrivalHaptics
 import app.cadence.android.ui.components.linenPressScale
 import app.cadence.android.ui.haptics.LocalLinenHaptics
+import app.cadence.android.ui.motion.PredictiveBackVelocityTracker
 import app.cadence.android.ui.motion.rememberEffectiveMotionSpeed
 import app.cadence.android.ui.theme.CadenceMotion
 import app.cadence.android.ui.theme.DisplayFontFamily
@@ -120,6 +124,8 @@ fun TimeTemplateScreen(
     var pendingDelete by remember { mutableStateOf<TimeTableTemplateEntity?>(null) }
     val backProgress = remember { Animatable(0f) }
     val pushProgress = remember { Animatable(0f) }
+    val pendingExitVelocity = remember { mutableFloatStateOf(0f) }
+    val predictiveVelocityTracker = remember { PredictiveBackVelocityTracker() }
     // 页面底色不透明度与前景内容透明度分离：底色首帧即不透明，避免透出底层列表文字
     val pageAlpha = remember { Animatable(0f) }
     val editorAlpha = remember { Animatable(0f) }
@@ -142,13 +148,21 @@ fun TimeTemplateScreen(
     val currentSeed = editorSeed
     if (currentSeed != null) {
         PredictiveBackHandler { backEvents ->
+            predictiveVelocityTracker.reset()
+            pendingExitVelocity.floatValue = 0f
             try {
                 backEvents.collect { event ->
                     // 侧滑实时驱动编辑页右移、底层列表同步回正；不额外淡出编辑页，避免透出叠字
-                    backProgress.snapTo(event.progress.coerceIn(0f, 1f))
+                    val clamped = event.progress.coerceIn(0f, 1f)
+                    predictiveVelocityTracker.record(clamped)
+                    backProgress.snapTo(clamped)
                 }
+                // 确认退出：pushProgress 目标为 1f -> 0f，directionSign = -1f 传入负向初速
+                pendingExitVelocity.floatValue = predictiveVelocityTracker.computeReleaseVelocity(directionSign = -1f)
                 editorSeed = null
             } catch (_: CancellationException) {
+                predictiveVelocityTracker.reset()
+                pendingExitVelocity.floatValue = 0f
                 backScope.launch {
                     backProgress.animateTo(
                         targetValue = 0f,
@@ -163,6 +177,8 @@ fun TimeTemplateScreen(
     LaunchedEffect(currentSeed) {
         if (currentSeed != null) {
             renderedSeed = currentSeed
+            predictiveVelocityTracker.reset()
+            pendingExitVelocity.floatValue = 0f
             backProgress.snapTo(0f)
             pageAlpha.snapTo(1f)
             if (pushProgress.value < 0.99f) editorAlpha.snapTo(0.25f)
@@ -181,8 +197,15 @@ fun TimeTemplateScreen(
                 }
             }
         } else if (renderedSeed != null) {
+            val exitVelocity = if (motionEnabled) pendingExitVelocity.floatValue else 0f
             coroutineScope {
-                launch { pushProgress.animateTo(0f, pushExitSpec) }
+                launch {
+                    pushProgress.animateTo(
+                        targetValue = 0f,
+                        animationSpec = pushExitSpec,
+                        initialVelocity = exitVelocity,
+                    )
+                }
                 launch {
                     pageAlpha.animateTo(
                         targetValue = 0f,
@@ -196,6 +219,7 @@ fun TimeTemplateScreen(
                 }
             }
             if (editorSeed == null) {
+                pendingExitVelocity.floatValue = 0f
                 editorAlpha.snapTo(0f)
                 pageAlpha.snapTo(0f)
                 pushProgress.snapTo(0f)
@@ -219,11 +243,17 @@ fun TimeTemplateScreen(
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .graphicsLayer {
-                    val visual = pushProgress.value * (1f - backProgress.value)
-                    alpha = 1f - 0.18f * visual
-                    translationX = -listShiftPx * visual
-                },
+                .then(
+                    if (renderedSeed != null) {
+                        Modifier.graphicsLayer {
+                            val visual = pushProgress.value * (1f - backProgress.value)
+                            alpha = 1f - 0.18f * visual
+                            translationX = -listShiftPx * visual
+                        }
+                    } else {
+                        Modifier
+                    },
+                ),
         ) {
         Column(modifier = Modifier.fillMaxSize()) {
             // 顶部纯色栏
@@ -290,7 +320,7 @@ fun TimeTemplateScreen(
                         val firstStart = sorted.firstOrNull()?.startTime ?: "--:--"
                         val lastEnd = sorted.lastOrNull()?.endTime ?: "--:--"
 
-                        LinenGroupedCard {
+                        LinenGroupedCard(clipContent = false) {
                             Column(modifier = Modifier.padding(LinenCobaltSpacing.cardPadding)) {
                                 Row(
                                     modifier = Modifier.fillMaxWidth(),
@@ -323,10 +353,11 @@ fun TimeTemplateScreen(
                                         .background(colors.cardDivider),
                                 )
                                 Spacer(Modifier.height(11.dp))
-                                Row(
+                                @OptIn(ExperimentalLayoutApi::class)
+                                FlowRow(
                                     modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
+                                    verticalArrangement = Arrangement.spacedBy(8.dp),
                                 ) {
                                     if (!isBoundActive && activeSchedule != null) {
                                         LinenCardActionButton(
@@ -335,7 +366,6 @@ fun TimeTemplateScreen(
                                             onClick = { onBindTemplateToActiveSchedule(item.template.id) },
                                         )
                                     }
-                                    Spacer(Modifier.weight(1f))
                                     LinenCardActionButton(
                                         icon = CadenceLineIcons.Copy,
                                         label = "复制",
@@ -397,8 +427,12 @@ fun TimeTemplateScreen(
             }
         }
 
-        // 系统手势条底部纯净遮罩：确保多套作息卡片或滚近底边时不会在手势条下方露出极淡圆弧描边
-        TimeTemplateBottomSafeScrim(modifier = Modifier.align(Alignment.BottomCenter))
+        // 系统手势条底部纯净遮罩：置顶于列表之上，确保多套作息卡片或滚近底边时手势条区域完全由画布色封底
+        TimeTemplateBottomSafeScrim(
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .zIndex(2f),
+        )
         }
 
         val toDelete = pendingDelete
@@ -607,7 +641,6 @@ private fun TimeTemplateEditorView(
                                 .fillMaxWidth()
                                 .height(42.dp)
                                 .background(colors.well, LinenCobaltRadius.FieldShape)
-                                .border(0.75.dp, colors.hairline, LinenCobaltRadius.FieldShape)
                                 .padding(horizontal = 12.dp),
                             contentAlignment = Alignment.CenterStart,
                         ) {
@@ -812,10 +845,12 @@ private fun TimeSlotPickerPill(
             .height(38.dp)
             .linenPressScale(interaction, pressedScale = 0.96f)
             .background(colors.well, LinenCobaltRadius.FieldShape)
-            .border(
-                width = 0.75.dp,
-                color = if (isValid) colors.hairline else colors.danger,
-                shape = LinenCobaltRadius.FieldShape,
+            .then(
+                if (!isValid) {
+                    Modifier.border(0.75.dp, colors.danger, LinenCobaltRadius.FieldShape)
+                } else {
+                    Modifier
+                },
             )
             .clickable(
                 interactionSource = interaction,

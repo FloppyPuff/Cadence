@@ -23,7 +23,11 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.lerp
@@ -41,8 +45,9 @@ import app.cadence.android.ui.components.LinenGroupedCard
 import app.cadence.android.ui.components.LinenPebbleTone
 import app.cadence.android.ui.components.LinenPrimaryButton
 import app.cadence.android.ui.components.LinenPrimaryButtonStyle
-import app.cadence.android.ui.components.linenPebbleAnchorColor
 import app.cadence.android.ui.components.LinenTopBarIconButton
+import app.cadence.android.ui.components.linenBentoCardSurface
+import app.cadence.android.ui.components.linenPebbleAnchorColor
 import app.cadence.android.ui.components.linenPressScale
 import app.cadence.android.ui.haptics.LocalLinenHaptics
 import app.cadence.android.ui.motion.motionAnchor
@@ -57,7 +62,7 @@ import java.time.LocalDate
 
 internal val TodayHeroShape = RoundedCornerShape(26.dp)
 internal val TodayBentoShape = RoundedCornerShape(24.dp)
-internal val TodayCourseShape = RoundedCornerShape(16.dp)
+internal val TodayCourseShape = RoundedCornerShape(20.dp)
 
 /** 方案 B/C 共用的紧凑页头：日期标题 + 周次胶囊/英文周次眉标 + 右上角添加按钮。 */
 @Composable
@@ -188,7 +193,6 @@ private fun TodayHeaderAddButton(
     viewportClipProvider: () -> Rect?,
     onClick: () -> Unit,
 ) {
-    val colors = LocalLinenColors.current
     Box(
         modifier = Modifier
             .size(42.dp)
@@ -238,18 +242,18 @@ internal fun TodayWeekStrip(
                     val isTodayCell = date == today
                     val hasCourse = date in hasCourseDates
                     val interaction = remember(date) { MutableInteractionSource() }
-                    val cellShape = RoundedCornerShape(12.dp)
+                    val cellShape = RoundedCornerShape(14.dp)
                     val weekdayColor = when {
-                        selected -> colors.onCobalt.copy(alpha = 0.82f)
-                        isTodayCell -> colors.cobalt
+                        selected -> colors.lavenderPeak
+                        isTodayCell -> colors.lavenderPeak
                         else -> colors.tertiary
                     }
                     val numberColor = when {
-                        selected -> colors.onCobalt
-                        isTodayCell -> colors.cobalt
+                        selected -> colors.ink
+                        isTodayCell -> colors.lavenderPeak
                         else -> colors.ink
                     }
-                    val dotColor = if (selected) colors.onCobalt else colors.cobalt
+                    val dotColor = if (selected || isTodayCell) colors.lavenderPeak else colors.tertiary.copy(alpha = 0.65f)
                     Column(
                         modifier = Modifier
                             .weight(1f)
@@ -265,7 +269,21 @@ internal fun TodayWeekStrip(
                                     onSelect(date)
                                 }
                             }
-                            .background(if (selected) colors.cobaltFill else Color.Transparent, cellShape)
+                            .drawBehind {
+                                if (selected) {
+                                    // 标志性「顶部亮紫 cap + 向下消融紫雾」光柱
+                                    drawRect(brush = colors.lavenderMistBrush)
+                                    val capH = 3.dp.toPx()
+                                    val capInset = 4.dp.toPx()
+                                    val capW = (size.width - capInset * 2f).coerceAtLeast(0f)
+                                    drawRoundRect(
+                                        color = colors.lavenderPeak,
+                                        topLeft = Offset(capInset, 0f),
+                                        size = Size(capW, capH),
+                                        cornerRadius = CornerRadius(capH / 2f, capH / 2f),
+                                    )
+                                }
+                            }
                             .padding(vertical = 8.dp),
                         horizontalAlignment = Alignment.CenterHorizontally,
                     ) {
@@ -314,15 +332,16 @@ internal fun TodayWeekStrip(
                 val interaction = remember(date) { MutableInteractionSource() }
                 val cellShape = RoundedCornerShape(14.dp)
                 val contentColor = when {
-                    selected -> colors.paper
-                    isTodayCell -> colors.cobalt
+                    selected -> colors.ink
+                    isTodayCell -> colors.lavenderPeak
                     else -> colors.ink
                 }
                 val weekdayColor = when {
-                    selected -> colors.paper.copy(alpha = 0.65f)
-                    isTodayCell -> colors.cobalt.copy(alpha = 0.8f)
+                    selected -> colors.lavenderPeak
+                    isTodayCell -> colors.lavenderPeak.copy(alpha = 0.85f)
                     else -> colors.tertiary
                 }
+                val dotColor = if (selected || isTodayCell) colors.lavenderPeak else colors.tertiary.copy(alpha = 0.65f)
                 Column(
                     modifier = Modifier
                         .weight(1f)
@@ -338,21 +357,22 @@ internal fun TodayWeekStrip(
                                 onSelect(date)
                             }
                         }
-                        .background(
-                            when {
-                                !selected -> Brush.verticalGradient(listOf(Color.Transparent, Color.Transparent))
-                                // 深色模式：今日高亮方块由纯色升级为顶亮底柔的高反差浅色渐变（由反色 Token 派生）
-                                colors.isDark -> Brush.verticalGradient(
-                                    listOf(
-                                        lerp(colors.invertedBg, Color.White, 0.45f),
-                                        lerp(colors.invertedBg, Color.Black, 0.01f),
-                                    ),
+                        .drawBehind {
+                            if (selected) {
+                                // 标志性「顶部 3dp 亮紫 cap + 向下消融紫雾」光柱
+                                drawRect(brush = colors.lavenderMistBrush)
+                                val capH = 3.dp.toPx()
+                                val capInset = 4.dp.toPx()
+                                val capW = (size.width - capInset * 2f).coerceAtLeast(0f)
+                                drawRoundRect(
+                                    color = colors.lavenderPeak,
+                                    topLeft = Offset(capInset, 0f),
+                                    size = Size(capW, capH),
+                                    cornerRadius = CornerRadius(capH / 2f, capH / 2f),
                                 )
-                                else -> Brush.verticalGradient(listOf(colors.ink, colors.ink))
-                            },
-                            cellShape,
-                        )
-                        .padding(vertical = 6.dp),
+                            }
+                        }
+                        .padding(vertical = 7.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
                     Text(
@@ -360,7 +380,7 @@ internal fun TodayWeekStrip(
                         color = weekdayColor,
                         fontFamily = LinenUiFont,
                         fontSize = 10.sp,
-                        fontWeight = FontWeight.Medium,
+                        fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
                         maxLines = 1,
                     )
                     Spacer(Modifier.height(2.dp))
@@ -368,7 +388,7 @@ internal fun TodayWeekStrip(
                         text = date.dayOfMonth.toString(),
                         color = contentColor,
                         fontFamily = DisplayFontFamily,
-                        fontSize = 13.sp,
+                        fontSize = 13.5.sp,
                         fontWeight = FontWeight.Bold,
                         style = LinenCobaltTypography.countPill,
                         maxLines = 1,
@@ -382,7 +402,7 @@ internal fun TodayWeekStrip(
                             Box(
                                 Modifier
                                     .size(3.5.dp)
-                                    .background(if (selected) colors.cobalt else colors.tertiary, CircleShape),
+                                    .background(dotColor, CircleShape),
                             )
                         }
                     }
@@ -409,7 +429,6 @@ internal fun TodaySwapBanner(dayResult: DayScheduleResult) {
             .fillMaxWidth()
             .padding(bottom = 14.dp)
             .background(colors.well, LinenCobaltRadius.BannerShape)
-            .border(LinenCobaltStroke.hairline, colors.hairline, LinenCobaltRadius.BannerShape)
             .padding(horizontal = 12.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -483,9 +502,10 @@ private fun TodayMessageCard(
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(TodayBentoShape)
-            .background(colors.card)
-            .border(LinenCobaltStroke.hairline, colors.hairline, TodayBentoShape)
+            .linenBentoCardSurface(
+                shape = TodayBentoShape,
+                elevation = 14.dp,
+            )
             .padding(horizontal = 24.dp, vertical = 28.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
@@ -517,7 +537,7 @@ private fun TodayMessageCard(
                         key = addAnchorKey,
                         cornerRadiusDp = 21f,
                         surfaceColor = linenPebbleAnchorColor(LinenPebbleTone.HIGH_CONTRAST),
-                        accentColor = linenPebbleAnchorColor(LinenPebbleTone.HIGH_CONTRAST),
+                        accentColor = Color.Transparent,
                         viewportClipProvider = viewportClipProvider,
                         respectBottomOccludingBar = true,
                     )

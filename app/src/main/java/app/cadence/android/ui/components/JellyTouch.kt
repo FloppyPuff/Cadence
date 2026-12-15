@@ -2,7 +2,6 @@ package app.cadence.android.ui.components
 
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.SpringSpec
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Box
@@ -32,6 +31,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.changedToUpIgnoreConsumed
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.util.VelocityTracker
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.onClick
@@ -42,7 +42,6 @@ import androidx.compose.ui.unit.dp
 import app.cadence.android.ui.haptics.LocalLinenHaptics
 import app.cadence.android.ui.motion.rememberEffectiveMotionSpeed
 import app.cadence.android.ui.theme.CadenceMotion
-import app.cadence.android.ui.theme.LinenMotion
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.launch
@@ -133,7 +132,7 @@ class JellyTouchState {
         isElevated = true
         scope.launch(start = CoroutineStart.UNDISPATCHED) {
             if (motionOff) {
-                pressProgress.animateTo(1f, tween(LinenMotion.REDUCED_MOTION_FADE_MS / 2))
+                pressProgress.snapTo(1f)
             } else {
                 pressProgress.animateTo(1f, pressSpring)
             }
@@ -154,25 +153,30 @@ class JellyTouchState {
         scope: CoroutineScope,
         motionOff: Boolean,
         reboundSpring: SpringSpec<Float>,
+        offsetReboundSpring: SpringSpec<Float> = reboundSpring,
+        initialVelocityX: Float = 0f,
+        initialVelocityY: Float = 0f,
     ) {
+        val safeVx = if (initialVelocityX.isFinite()) initialVelocityX else 0f
+        val safeVy = if (initialVelocityY.isFinite()) initialVelocityY else 0f
         val gen = gestureGen
         val j1 = scope.launch {
             if (motionOff) {
                 offsetX.snapTo(0f)
             } else {
-                offsetX.animateTo(0f, reboundSpring)
+                offsetX.animateTo(0f, offsetReboundSpring, initialVelocity = safeVx)
             }
         }
         val j2 = scope.launch {
             if (motionOff) {
                 offsetY.snapTo(0f)
             } else {
-                offsetY.animateTo(0f, reboundSpring)
+                offsetY.animateTo(0f, offsetReboundSpring, initialVelocity = safeVy)
             }
         }
         val j3 = scope.launch {
             if (motionOff) {
-                pressProgress.animateTo(0f, tween(LinenMotion.REDUCED_MOTION_FADE_MS))
+                pressProgress.snapTo(0f)
             } else {
                 pressProgress.animateTo(0f, reboundSpring)
             }
@@ -206,10 +210,13 @@ fun Modifier.jellyTouchInput(
     val effectiveSpeed = rememberEffectiveMotionSpeed()
     val motionOff = !CadenceMotion.isMotionEnabled(effectiveSpeed)
     val pressSpring = remember(effectiveSpeed) {
-        CadenceMotion.spatialSpring(CadenceMotion.Spatial.Micro, effectiveSpeed)
+        CadenceMotion.interactivePressDown(effectiveSpeed)
     }
     val reboundSpring = remember(effectiveSpeed) {
-        CadenceMotion.spatialSpring(CadenceMotion.Spatial.Micro, effectiveSpeed)
+        CadenceMotion.interactiveRelease(effectiveSpeed)
+    }
+    val offsetReboundSpring = remember(effectiveSpeed) {
+        CadenceMotion.interactiveRelease(effectiveSpeed, CadenceMotion.PIXEL_VISIBILITY)
     }
     val scope = rememberCoroutineScope()
     val density = LocalDensity.current
@@ -238,6 +245,7 @@ fun Modifier.jellyTouchInput(
             motionOff,
             pressSpring,
             reboundSpring,
+            offsetReboundSpring,
             maxOffsetPx,
             dampingPx,
             hitSlopPx,
@@ -249,6 +257,11 @@ fun Modifier.jellyTouchInput(
                 val down = awaitFirstDown(requireUnconsumed = false)
                 if (spec.scrollSafe && down.isConsumed) return@awaitEachGesture
 
+                val velocityTracker = VelocityTracker()
+                velocityTracker.addPosition(down.uptimeMillis, down.position)
+                var hasDragged = false
+                var dragMoveSamples = 0
+
                 state.onPressStart(scope, motionOff, pressSpring)
                 if (currentHapticOnPress) {
                     haptics.tick()
@@ -259,6 +272,7 @@ fun Modifier.jellyTouchInput(
                     while (true) {
                         val event = awaitPointerEvent(PointerEventPass.Main)
                         val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                        velocityTracker.addPosition(change.uptimeMillis, change.position)
 
                         if (spec.scrollSafe && change.isConsumed) {
                             cancelledByScroll = true
@@ -288,6 +302,11 @@ fun Modifier.jellyTouchInput(
 
                         val rawDx = change.position.x - down.position.x
                         val rawDy = change.position.y - down.position.y
+                        val dragDist = hypot(rawDx.toDouble(), rawDy.toDouble())
+                        if (dragDist > touchSlop * 0.25) {
+                            hasDragged = true
+                            dragMoveSamples++
+                        }
 
                         if (spec.scrollSafe) {
                             // 嵌入滚动容器时：明显纵向拖动超过阈值或父容器已接管时平滑让位，避免轻微斜拖误弹回
@@ -299,7 +318,7 @@ fun Modifier.jellyTouchInput(
                             val dy = JellyPhysics.rubberBand(rawDy, maxOffsetPx, dampingPx)
                             state.onDragSnap(scope, dx, dy, motionOff)
                         } else {
-                            if (hypot(rawDx.toDouble(), rawDy.toDouble()) > touchSlop * 0.4f) {
+                            if (dragDist > touchSlop * 0.4) {
                                 change.consume()
                             }
                             val dx = JellyPhysics.rubberBand(rawDx, maxOffsetPx, dampingPx)
@@ -308,7 +327,36 @@ fun Modifier.jellyTouchInput(
                         }
                     }
                 } finally {
-                    state.onRelease(scope, motionOff, reboundSpring)
+                    val releaseVx: Float
+                    val releaseVy: Float
+                    if (!motionOff && hasDragged && dragMoveSamples >= 2 && !cancelledByScroll) {
+                        val rawVelocity = velocityTracker.calculateVelocity()
+                        val maxOffset = maxOffsetPx.coerceAtLeast(1f)
+                        // 按最大形变位移映射到阻尼坐标空间并钳制，快速轻点或极短拖拽安全回退 0f
+                        val dampRatio = (maxOffset / dampingPx.coerceAtLeast(1f)).coerceIn(0.01f, 0.25f)
+                        val maxClampedPxPerSec = maxOffset * 10f
+                        releaseVx = if (rawVelocity.x.isFinite()) {
+                            (rawVelocity.x * dampRatio).coerceIn(-maxClampedPxPerSec, maxClampedPxPerSec)
+                        } else {
+                            0f
+                        }
+                        releaseVy = if (rawVelocity.y.isFinite()) {
+                            (rawVelocity.y * dampRatio).coerceIn(-maxClampedPxPerSec, maxClampedPxPerSec)
+                        } else {
+                            0f
+                        }
+                    } else {
+                        releaseVx = 0f
+                        releaseVy = 0f
+                    }
+                    state.onRelease(
+                        scope = scope,
+                        motionOff = motionOff,
+                        reboundSpring = reboundSpring,
+                        offsetReboundSpring = offsetReboundSpring,
+                        initialVelocityX = releaseVx,
+                        initialVelocityY = releaseVy,
+                    )
                 }
             }
         }

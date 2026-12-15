@@ -2,7 +2,6 @@ package app.cadence.android.ui.components
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.tween
 import androidx.compose.animation.core.updateTransition
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -22,6 +21,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
@@ -39,20 +39,19 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.semantics.paneTitle
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
+import app.cadence.android.ui.motion.rememberEffectiveMotionSpeed
+import app.cadence.android.ui.theme.CadenceMotion
 import app.cadence.android.ui.theme.LinenCobaltRadius
-import app.cadence.android.ui.theme.LinenCobaltStroke
 import app.cadence.android.ui.theme.LinenCobaltTypography
-import app.cadence.android.ui.theme.LinenMotion
 import app.cadence.android.ui.theme.LocalLinenColors
-import app.cadence.android.ui.theme.rememberReducedMotion
 
 /**
  * Linen Cobalt 通用模态对话框。
  *
- * 动效与质感：
- * - 打开时卡片以 [LinenMotion.PopSpring] 从 0.93x + 10dp 位移自然落位，正文延迟 110ms 淡入；
- * - 关闭时按 [LinenMotion.EmphasizedEasing] 干脆收起；
- * - 暗夜模式顶部高光渐层描边，浅色模式极细 `hairline` 描边 + 克制单层投影。
+ * 动效与质感（双轨 CadenceMotion）：
+ * - 打开时卡片以 [CadenceMotion.Spatial.Micro] 从 0.93x + 10dp 位移自然落位，遮罩/透明度走 [CadenceMotion.Effects]；
+ * - 关闭时空间以 [CadenceMotion.Spatial.ContainerExit] 干脆收起，遮罩与内容在 35%–45% 周期内提前淡净；
+ * - OFF / 系统移除动画全量退化为 `snap()`，即刻显隐不卡半透明。
  */
 @Composable
 fun LinenModalDialog(
@@ -72,73 +71,92 @@ fun LinenModalDialog(
     if (!hasEverOpened) return
 
     val colors = LocalLinenColors.current
-    val reducedMotion = rememberReducedMotion()
+    val effectiveSpeed = rememberEffectiveMotionSpeed()
+    val motionOff = !CadenceMotion.isMotionEnabled(effectiveSpeed)
     val transition = updateTransition(targetState = visible, label = "linenModalDialog")
 
     val scrimAlphaState = transition.animateFloat(
         transitionSpec = {
-            tween(
-                durationMillis = when {
-                    reducedMotion -> LinenMotion.REDUCED_MOTION_FADE_MS
-                    targetState -> LinenMotion.DIALOG_OPEN_MS
-                    else -> LinenMotion.DIALOG_CLOSE_MS
-                },
-                easing = LinenMotion.EmphasizedEasing,
-            )
+            if (targetState) {
+                CadenceMotion.Effects.enterSpec(
+                    preset = effectiveSpeed,
+                    spatial = CadenceMotion.Spatial.Micro,
+                    ratio = 0.48f,
+                )
+            } else {
+                CadenceMotion.Effects.exitSpec(
+                    preset = effectiveSpeed,
+                    spatial = CadenceMotion.Spatial.ContainerExit,
+                    ratio = 0.38f,
+                )
+            }
         },
         label = "dialogScrimAlpha",
     ) { shown -> if (shown) 1f else 0f }
 
     val cardScaleState = transition.animateFloat(
         transitionSpec = {
-            when {
-                reducedMotion -> tween(0)
-                targetState -> LinenMotion.PopSpring
-                else -> tween(
-                    durationMillis = LinenMotion.DIALOG_CLOSE_MS,
-                    easing = LinenMotion.EmphasizedEasing,
-                )
+            if (targetState) {
+                CadenceMotion.spatialSpec(CadenceMotion.Spatial.Micro, effectiveSpeed)
+            } else {
+                CadenceMotion.spatialSpec(CadenceMotion.Spatial.ContainerExit, effectiveSpeed)
             }
         },
         label = "dialogCardScale",
-    ) { shown -> if (shown || reducedMotion) 1f else 0.93f }
+    ) { shown -> if (shown || motionOff) 1f else 0.93f }
 
     val cardOffsetDpState = transition.animateFloat(
         transitionSpec = {
-            when {
-                reducedMotion -> tween(0)
-                targetState -> LinenMotion.PopSpring
-                else -> tween(
-                    durationMillis = LinenMotion.DIALOG_CLOSE_MS,
-                    easing = LinenMotion.EmphasizedEasing,
+            if (targetState) {
+                CadenceMotion.spatialSpec(
+                    token = CadenceMotion.Spatial.Micro,
+                    preset = effectiveSpeed,
+                    visibilityThreshold = CadenceMotion.DP_VISIBILITY.value,
+                )
+            } else {
+                CadenceMotion.spatialSpec(
+                    token = CadenceMotion.Spatial.ContainerExit,
+                    preset = effectiveSpeed,
+                    visibilityThreshold = CadenceMotion.DP_VISIBILITY.value,
                 )
             }
         },
         label = "dialogCardOffsetY",
-    ) { shown -> if (shown || reducedMotion) 0f else 10f }
+    ) { shown -> if (shown || motionOff) 0f else 10f }
 
     val cardAlphaState = transition.animateFloat(
         transitionSpec = {
-            tween(
-                durationMillis = if (reducedMotion) LinenMotion.REDUCED_MOTION_FADE_MS else 180,
-                easing = LinenMotion.EmphasizedEasing,
-            )
+            if (targetState) {
+                CadenceMotion.Effects.enterSpec(
+                    preset = effectiveSpeed,
+                    spatial = CadenceMotion.Spatial.Micro,
+                    ratio = 0.45f,
+                )
+            } else {
+                CadenceMotion.Effects.exitSpec(
+                    preset = effectiveSpeed,
+                    spatial = CadenceMotion.Spatial.ContainerExit,
+                    ratio = 0.36f,
+                )
+            }
         },
         label = "dialogCardAlpha",
     ) { shown -> if (shown) 1f else 0f }
 
     val bodyAlphaState = transition.animateFloat(
         transitionSpec = {
-            when {
-                reducedMotion -> tween(LinenMotion.REDUCED_MOTION_FADE_MS)
-                targetState -> tween(
-                    durationMillis = 190,
-                    delayMillis = 110,
-                    easing = LinenMotion.EmphasizedEasing,
+            if (targetState) {
+                CadenceMotion.Effects.enterSpec(
+                    preset = effectiveSpeed,
+                    spatial = CadenceMotion.Spatial.Micro,
+                    ratio = 0.45f,
+                    delayMillis = 45,
                 )
-                else -> tween(
-                    durationMillis = 100,
-                    easing = LinenMotion.EmphasizedEasing,
+            } else {
+                CadenceMotion.Effects.exitSpec(
+                    preset = effectiveSpeed,
+                    spatial = CadenceMotion.Spatial.ContainerExit,
+                    ratio = 0.35f,
                 )
             }
         },
@@ -193,7 +211,6 @@ fun LinenModalDialog(
                 }
                 .clip(LinenCobaltRadius.DialogShape)
                 .background(dialogContainerColor)
-                .border(LinenCobaltStroke.control, colors.borderControl, LinenCobaltRadius.DialogShape)
                 .clickable(
                     interactionSource = remember { MutableInteractionSource() },
                     indication = null,
@@ -226,11 +243,13 @@ fun LinenModalDialog(
                 horizontalArrangement = Arrangement.End,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                if (dismissButton != null) {
-                    dismissButton()
-                    Spacer(Modifier.width(8.dp))
+                CompositionLocalProvider(LocalOnCardSurface provides true) {
+                    if (dismissButton != null) {
+                        dismissButton()
+                        Spacer(Modifier.width(8.dp))
+                    }
+                    confirmButton()
                 }
-                confirmButton()
             }
         }
     }

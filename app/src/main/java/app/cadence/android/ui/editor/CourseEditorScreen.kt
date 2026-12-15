@@ -47,6 +47,7 @@ import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.zIndex
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.semantics.Role
@@ -553,13 +554,22 @@ private fun TimeNodeEditorCard(
                 for (day in 1..7) {
                     val selected = draft.dayOfWeek == day
                     val interaction = remember { MutableInteractionSource() }
+                    val dayBg = when {
+                        selected && !colors.isDark -> colors.obsidian
+                        selected -> colors.invertedBg
+                        else -> colors.cardActionNeutralBg
+                    }
+                    val dayFg = when {
+                        selected -> colors.invertedInk
+                        else -> colors.text
+                    }
                     Box(
                         modifier = Modifier
                             .weight(1f)
                             .height(36.dp)
                             .linenPressScale(interaction, pressedScale = 0.92f)
                             .background(
-                                color = if (selected) colors.cobaltFill else colors.well,
+                                color = dayBg,
                                 shape = LinenCobaltRadius.FieldShape,
                             )
                             .clickable(
@@ -576,7 +586,7 @@ private fun TimeNodeEditorCard(
                     ) {
                         Text(
                             text = WeekRangeFormatter.dayOfWeekShortLabel(day),
-                            color = if (selected) colors.onCobalt else colors.text,
+                            color = dayFg,
                             fontFamily = LinenUiFont,
                             fontSize = 13.5.sp,
                             fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
@@ -711,27 +721,23 @@ private fun TimeNodeEditorCard(
                             val selected = w in draft.weeks
                             val interaction = remember { MutableInteractionSource() }
                             val weekShape = RoundedCornerShape(9.dp)
-                            // 深色下 16 块全选会铺成大面积高亮白：改为提亮炭灰底 + 主题色半透明描边 + 亮白数字
-                            val selectedFill = if (colors.isDark) {
-                                colors.cobaltFill.copy(alpha = 0.18f)
-                            } else {
-                                colors.cobaltFill
-                            }
-                            val selectedText = if (colors.isDark) Color.White else colors.onCobalt
+                            val selectedFill = colors.cardActionAccentBg
+                            val unselectedFill = colors.cardActionNeutralBg
+                            val selectedText = colors.cardActionAccentFg
                             Box(
                                 modifier = Modifier
                                     .weight(1f)
                                     .height(34.dp)
                                     .linenPressScale(interaction, pressedScale = 0.92f)
                                     .background(
-                                        color = if (selected) selectedFill else colors.well,
+                                        color = if (selected) selectedFill else unselectedFill,
                                         shape = weekShape,
                                     )
                                     .then(
-                                        if (selected && colors.isDark) {
+                                        if (selected) {
                                             Modifier.border(
-                                                width = LinenCobaltStroke.control,
-                                                color = colors.cobaltFill.copy(alpha = 0.55f),
+                                                width = 0.75.dp,
+                                                color = colors.lavenderPeak.copy(alpha = if (colors.isDark) 0.28f else 0.18f),
                                                 shape = weekShape,
                                             )
                                         } else {
@@ -783,7 +789,6 @@ private fun NodeStepper(
         modifier = modifier
             .height(42.dp)
             .background(colors.well, LinenCobaltRadius.FieldShape)
-            .border(0.75.dp, colors.hairline, LinenCobaltRadius.FieldShape)
             .padding(horizontal = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -821,10 +826,11 @@ private fun StepperIconBtn(
     onClick: () -> Unit,
 ) {
     val colors = LocalLinenColors.current
+    val enabledCircleBg = colors.stepperBtnBg
     Box(
         modifier = Modifier
             .size(30.dp)
-            .background(if (enabled) colors.card else Color.Transparent, CircleShape)
+            .background(if (enabled) enabledCircleBg else Color.Transparent, CircleShape)
             .clickable(enabled = enabled, role = Role.Button, onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {
@@ -890,7 +896,6 @@ private fun LinenTextInput(
             .fillMaxWidth()
             .height(42.dp)
             .background(colors.well, LinenCobaltRadius.FieldShape)
-            .border(0.75.dp, colors.hairline, LinenCobaltRadius.FieldShape)
             .padding(horizontal = 12.dp),
         contentAlignment = Alignment.CenterStart,
     ) {
