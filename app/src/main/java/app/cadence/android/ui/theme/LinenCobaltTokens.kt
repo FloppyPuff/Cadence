@@ -1,7 +1,9 @@
 package app.cadence.android.ui.theme
 
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.ReadOnlyComposable
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -46,8 +48,23 @@ enum class LinenColorScheme(
     ),
 }
 
+enum class LinenDisplayFont(
+    val label: String,
+) {
+    SPACE_GROTESK(label = "Space Grotesk"),
+    GOOGLE_SANS_FLEX(label = "Google Sans"),
+    ;
+
+    companion object {
+        val Default: LinenDisplayFont = SPACE_GROTESK
+
+        fun fromStorage(raw: String?): LinenDisplayFont =
+            raw?.let { value -> entries.firstOrNull { it.name == value } } ?: Default
+    }
+}
+
 @OptIn(ExperimentalTextApi::class)
-val DisplayFontFamily = FontFamily(
+val SpaceGroteskFontFamily: FontFamily = FontFamily(
     Font(
         resId = R.font.space_grotesk,
         weight = FontWeight.Normal,
@@ -66,9 +83,51 @@ val DisplayFontFamily = FontFamily(
     Font(resId = R.font.space_grotesk_bold, weight = FontWeight.Bold),
 )
 
+@OptIn(ExperimentalTextApi::class)
+val GoogleSansFlexFontFamily: FontFamily = FontFamily(
+    Font(
+        resId = R.font.google_sans_flex,
+        weight = FontWeight.Normal,
+        variationSettings = FontVariation.Settings(FontVariation.weight(400)),
+    ),
+    Font(
+        resId = R.font.google_sans_flex,
+        weight = FontWeight.Medium,
+        variationSettings = FontVariation.Settings(FontVariation.weight(500)),
+    ),
+    Font(
+        resId = R.font.google_sans_flex,
+        weight = FontWeight.SemiBold,
+        variationSettings = FontVariation.Settings(FontVariation.weight(600)),
+    ),
+    Font(
+        resId = R.font.google_sans_flex,
+        weight = FontWeight.Bold,
+        variationSettings = FontVariation.Settings(FontVariation.weight(700)),
+    ),
+)
+
+fun resolveDisplayFontFamily(displayFont: LinenDisplayFont): FontFamily = when (displayFont) {
+    LinenDisplayFont.SPACE_GROTESK -> SpaceGroteskFontFamily
+    LinenDisplayFont.GOOGLE_SANS_FLEX -> GoogleSansFlexFontFamily
+}
+
+val LocalDisplayFontFamily = staticCompositionLocalOf { SpaceGroteskFontFamily }
+
+/**
+ * 当前主题选中的展示字体家族：
+ * - Space Grotesk（默认，品牌几何数字气质）
+ * - Google Sans Flex（官方 OFL 可变字体，更中性的 Material 风格）
+ * 中文仍由系统 CJK 字体自动回退，保证可读性。
+ */
+val DisplayFontFamily: FontFamily
+    @Composable
+    @ReadOnlyComposable
+    get() = LocalDisplayFontFamily.current
+
 /**
  * 正文字体：仅用于长正文、表单输入等需要系统中文可读性的场景；
- * 标题、控件、按钮、标签、副标题与日期数字统一优先使用 [DisplayFontFamily]（Space Grotesk），
+ * 标题、控件、按钮、标签、副标题与日期数字统一优先使用 [DisplayFontFamily]，
  * 无中文字形时由系统 CJK 字体自动回退，让品牌字形贯穿界面中的拉丁字符与数字。
  */
 val LinenUiFont: FontFamily = FontFamily.SansSerif
@@ -641,140 +700,178 @@ fun resolveLinenColors(
 val LightLinenCobaltColors: LinenCobaltColors = SoftBentoLightColors
 val DarkLinenCobaltColors: LinenCobaltColors = SoftBentoDarkColors
 
-object LinenCobaltTypography {
-    val largeTitle = TextStyle(
-        fontFamily = DisplayFontFamily,
+@Immutable
+data class LinenTypography(
+    val largeTitle: TextStyle,
+    val heroFigure: TextStyle,
+    val statFigure: TextStyle,
+    val sectionHead: TextStyle,
+    val field: TextStyle,
+    val cardTitle: TextStyle,
+    val rowLabel: TextStyle,
+    val optionTitle: TextStyle,
+    val body: TextStyle,
+    val action: TextStyle,
+    val optionDesc: TextStyle,
+    val rowSub: TextStyle,
+    val countPill: TextStyle,
+    val caption: TextStyle,
+    val chartLabel: TextStyle,
+    val mono: TextStyle,
+    val monoSmall: TextStyle,
+    val microBrand: TextStyle,
+)
+
+private fun buildLinenTypography(displayFontFamily: FontFamily): LinenTypography = LinenTypography(
+    largeTitle = TextStyle(
+        fontFamily = displayFontFamily,
         fontSize = 28.sp,
         fontWeight = FontWeight.Bold,
         lineHeight = 34.sp,
         letterSpacing = (-0.025).em,
         fontFeatureSettings = "tnum",
-    )
-    val heroFigure = TextStyle(
-        fontFamily = DisplayFontFamily,
+    ),
+    heroFigure = TextStyle(
+        fontFamily = displayFontFamily,
         fontSize = 40.sp,
         fontWeight = FontWeight.Bold,
         lineHeight = 40.sp,
         letterSpacing = (-0.025).em,
         fontFeatureSettings = "tnum",
-    )
-    val statFigure = TextStyle(
-        fontFamily = DisplayFontFamily,
+    ),
+    statFigure = TextStyle(
+        fontFamily = displayFontFamily,
         fontSize = 26.sp,
         fontWeight = FontWeight.Bold,
         lineHeight = 28.6.sp,
         letterSpacing = (-0.02).em,
         fontFeatureSettings = "tnum",
-    )
-    val sectionHead = TextStyle(
-        fontFamily = DisplayFontFamily,
+    ),
+    sectionHead = TextStyle(
+        fontFamily = displayFontFamily,
         fontSize = 18.sp,
         fontWeight = FontWeight.Bold,
         lineHeight = 24.sp,
         letterSpacing = (-0.018).em,
         fontFeatureSettings = "tnum",
-    )
-    val field = TextStyle(
+    ),
+    field = TextStyle(
         fontFamily = LinenUiFont,
         fontSize = 16.sp,
         fontWeight = FontWeight.Normal,
         lineHeight = 22.sp,
         fontFeatureSettings = "tnum",
-    )
-    val cardTitle = TextStyle(
-        fontFamily = DisplayFontFamily,
+    ),
+    cardTitle = TextStyle(
+        fontFamily = displayFontFamily,
         fontSize = 16.5.sp,
         fontWeight = FontWeight.SemiBold,
         lineHeight = 22.sp,
         letterSpacing = (-0.01).em,
         fontFeatureSettings = "tnum",
-    )
-    val rowLabel = TextStyle(
-        fontFamily = DisplayFontFamily,
+    ),
+    rowLabel = TextStyle(
+        fontFamily = displayFontFamily,
         fontSize = 15.sp,
         fontWeight = FontWeight.Normal,
         lineHeight = 21.sp,
         fontFeatureSettings = "tnum",
-    )
-    val optionTitle = TextStyle(
-        fontFamily = DisplayFontFamily,
+    ),
+    optionTitle = TextStyle(
+        fontFamily = displayFontFamily,
         fontSize = 15.sp,
         fontWeight = FontWeight.SemiBold,
         lineHeight = 21.sp,
         fontFeatureSettings = "tnum",
-    )
-    val body = TextStyle(
+    ),
+    body = TextStyle(
         fontFamily = LinenUiFont,
         fontSize = 14.5.sp,
         fontWeight = FontWeight.Normal,
         lineHeight = 21.sp,
         fontFeatureSettings = "tnum",
-    )
-    val action = TextStyle(
-        fontFamily = DisplayFontFamily,
+    ),
+    action = TextStyle(
+        fontFamily = displayFontFamily,
         fontSize = 14.sp,
         fontWeight = FontWeight.Medium,
         lineHeight = 18.sp,
         fontFeatureSettings = "tnum",
-    )
-    val optionDesc = TextStyle(
+    ),
+    optionDesc = TextStyle(
         fontFamily = LinenUiFont,
         fontSize = 13.5.sp,
         fontWeight = FontWeight.Normal,
         lineHeight = 19.sp,
         fontFeatureSettings = "tnum",
-    )
-    val rowSub = TextStyle(
-        fontFamily = DisplayFontFamily,
+    ),
+    rowSub = TextStyle(
+        fontFamily = displayFontFamily,
         fontSize = 13.sp,
         fontWeight = FontWeight.Normal,
         lineHeight = 18.sp,
         fontFeatureSettings = "tnum",
-    )
-    val countPill = TextStyle(
-        fontFamily = DisplayFontFamily,
+    ),
+    countPill = TextStyle(
+        fontFamily = displayFontFamily,
         fontSize = 12.sp,
         fontWeight = FontWeight.Medium,
         lineHeight = 14.sp,
         fontFeatureSettings = "tnum",
-    )
-    val caption = TextStyle(
-        fontFamily = DisplayFontFamily,
+    ),
+    caption = TextStyle(
+        fontFamily = displayFontFamily,
         fontSize = 12.sp,
         fontWeight = FontWeight.Medium,
         lineHeight = 16.sp,
         letterSpacing = 0.1.sp,
         fontFeatureSettings = "tnum",
-    )
-    val chartLabel = TextStyle(
-        fontFamily = DisplayFontFamily,
+    ),
+    chartLabel = TextStyle(
+        fontFamily = displayFontFamily,
         fontSize = 12.sp,
         fontWeight = FontWeight.Normal,
         lineHeight = 15.sp,
         fontFeatureSettings = "tnum",
-    )
-    val mono = TextStyle(
-        fontFamily = DisplayFontFamily,
+    ),
+    mono = TextStyle(
+        fontFamily = displayFontFamily,
         fontSize = 13.5.sp,
         fontWeight = FontWeight.Medium,
         lineHeight = 18.sp,
         fontFeatureSettings = "tnum",
-    )
-    val monoSmall = TextStyle(
-        fontFamily = DisplayFontFamily,
+    ),
+    monoSmall = TextStyle(
+        fontFamily = displayFontFamily,
         fontSize = 11.5.sp,
         fontWeight = FontWeight.Medium,
         lineHeight = 14.sp,
         fontFeatureSettings = "tnum",
-    )
-    val microBrand = TextStyle(
-        fontFamily = DisplayFontFamily,
+    ),
+    microBrand = TextStyle(
+        fontFamily = displayFontFamily,
         fontSize = 11.sp,
         fontWeight = FontWeight.SemiBold,
         lineHeight = 14.sp,
         letterSpacing = 1.4.sp,
-    )
+    ),
+)
+
+val SpaceGroteskTypography: LinenTypography = buildLinenTypography(SpaceGroteskFontFamily)
+val GoogleSansFlexTypography: LinenTypography = buildLinenTypography(GoogleSansFlexFontFamily)
+
+fun resolveLinenTypography(displayFont: LinenDisplayFont): LinenTypography = when (displayFont) {
+    LinenDisplayFont.SPACE_GROTESK -> SpaceGroteskTypography
+    LinenDisplayFont.GOOGLE_SANS_FLEX -> GoogleSansFlexTypography
 }
+
+val LocalLinenTypography = staticCompositionLocalOf { SpaceGroteskTypography }
+
+/** 当前主题排版的只读入口；按 [LinenDisplayFont] 在 Space Grotesk / Google Sans Flex 间切换。 */
+val LinenCobaltTypography: LinenTypography
+    @Composable
+    @ReadOnlyComposable
+    get() = LocalLinenTypography.current
 
 object LinenCobaltStroke {
     /** 卡片外框、顶栏线、列表分割线 */

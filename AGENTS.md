@@ -124,7 +124,7 @@ adb shell am broadcast -a app.cadence.harness.SEED -n app.cadence.android.harnes
 
 - **色彩与字体令牌**：
   - 背景 `paper`（浅 `#F2F4F8` / 暗 `#0C0D10`）、卡片 `card`（`#FFFFFF` / `#16181D`）、品牌高亮仅用 `cobalt` / `cobaltFill`。
-  - 所有数字（周次、日期、起止时间、节次、倒计时、学分）使用 `Space Grotesk` + 等宽数字 `tnum`；中文正文使用 `LinenUiFont`；HEX/路径等使用 `LinenMonoFont`。
+  - 所有数字（周次、日期、起止时间、节次、倒计时、学分）使用当前展示字体（`Space Grotesk` 默认 / `Google Sans Flex` 可在「设置 → 外观与主题」切换）+ 等宽数字 `tnum`；中文正文使用 `LinenUiFont`；HEX/路径等使用 `LinenMonoFont`。
   - 课程卡通过 `LinenCoursePalette.resolveCardStyle()` 自动完成 16 色莫兰迪浅/暗双模式与非本周灰化适配。
 - **按钮与对比度铁律**：
   - 浅色模式 `colors.paper` 顶栏严禁直接使用 `colors.well` 作圆形按钮底色（色差过小易融底）；全应用顶栏返回与图标按钮统一使用 `LinenBackButton` / `LinenTopBarIconButton`（`CircleShape`、浅色白底 + `0.75dp` 描边、去脏阴影）。

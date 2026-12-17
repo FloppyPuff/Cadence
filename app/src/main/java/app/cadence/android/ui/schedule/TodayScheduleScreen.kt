@@ -368,7 +368,6 @@ fun TodayScheduleScreen(
             ) {
                 Column(modifier = Modifier.widthIn(max = 560.dp).fillMaxWidth()) {
                     TodayPageHeader(
-                        style = layoutStyle,
                         pageDate = headerDate,
                         weekText = headerWeekText,
                         weekNumber = headerWeekNumber,
@@ -382,7 +381,6 @@ fun TodayScheduleScreen(
                     )
 
                     TodayWeekStrip(
-                        style = layoutStyle,
                         weekDates = headerWeekDates,
                         selectedDate = headerDate,
                         today = today,
@@ -415,10 +413,14 @@ fun TodayScheduleScreen(
                 val pageResult = remember(dayResultCache, pageDate) {
                     dayResultCache.get(pageDate)
                 }
-                val isTodayPage = pageDate == today
+                val dayRelation = remember(pageDate, today) {
+                    todayDayRelation(pageDate, today)
+                }
+                val isTodayPage = dayRelation == TodayDayRelation.TODAY
                 DaySchedulePageContent(
                     pageDate = pageDate,
                     isToday = isTodayPage,
+                    dayRelation = dayRelation,
                     dayResult = pageResult,
                     slotMap = slotMap,
                     nowTime = if (isTodayPage) nowTime else LocalTime.MIN,
@@ -426,7 +428,6 @@ fun TodayScheduleScreen(
                     dayResultCache = dayResultCache,
                     dayPagerState = dayPagerState,
                     page = page,
-                    onAddCourse = onAddCourse,
                     onOpenCourseDetail = openDetailWithSettledDay,
                     onRequestCourseMenu = onRequestCourseMenu,
                     onJumpToDate = stableJumpToDate,
@@ -483,6 +484,7 @@ private fun TodayCornerFab(
 private fun DaySchedulePageContent(
     pageDate: LocalDate,
     isToday: Boolean,
+    dayRelation: TodayDayRelation,
     dayResult: DayScheduleResult?,
     slotMap: Map<Int, TimeSlotEntity>,
     nowTime: LocalTime,
@@ -490,7 +492,6 @@ private fun DaySchedulePageContent(
     dayResultCache: DayResultCache,
     dayPagerState: PagerState,
     page: Int,
-    onAddCourse: (prefillDayOfWeek: Int?, prefillStartNode: Int?, anchorKey: String?) -> Unit,
     onOpenCourseDetail: (CourseConflictGroup, sourceTag: String) -> Unit,
     onRequestCourseMenu: (CourseConflictGroup, sourceTag: String, anchorKey: String) -> Unit,
     onJumpToDate: (LocalDate) -> Unit,
@@ -520,8 +521,6 @@ private fun DaySchedulePageContent(
     }
 
     val sourceTag = "today_$pageDate"
-    // 日期级唯一 Key：日 Pager 预加载相邻页时，固定 Key 会被邻页同位置按钮覆盖
-    val emptyAddKey = remember(pageDate) { SharedMotionKeys.todayEmptyAdd(pageDate) }
 
     val todayCourses = remember(dayResult, slotMap) {
         buildTodayCourses(dayResult?.courses.orEmpty(), slotMap)
@@ -533,6 +532,32 @@ private fun DaySchedulePageContent(
             emptyList()
         } else {
             buildTodayCourses(result.courses, slotMap)
+        }
+    }
+    val isCoursesEmpty = dayResult != null && !dayResult.isDayOff && todayCourses.isEmpty()
+    val nextClassDayPreview = remember(dayResultCache, pageDate, slotMap, isCoursesEmpty) {
+        if (!isCoursesEmpty) {
+            null
+        } else {
+            var cursor = pageDate.plusDays(1)
+            var found: TodayNextClassDayPreview? = null
+            for (offset in 1..14) {
+                val result = dayResultCache.get(cursor)
+                if (result != null && !result.isDayOff && result.courses.isNotEmpty()) {
+                    val built = buildTodayCourses(result.courses, slotMap)
+                    val first = built.firstOrNull()
+                    if (first != null) {
+                        found = TodayNextClassDayPreview(
+                            date = cursor,
+                            firstCourse = first,
+                            courseCount = built.size,
+                        )
+                        break
+                    }
+                }
+                cursor = cursor.plusDays(1)
+            }
+            found
         }
     }
 
@@ -562,16 +587,24 @@ private fun DaySchedulePageContent(
                         reason = dayResult.swapReason,
                     )
 
-                    todayCourses.isEmpty() -> TodayEmptyCard(
-                        isToday = isToday,
-                        addAnchorKey = emptyAddKey,
-                        viewportClipProvider = listViewportProvider,
-                        onAdd = { onAddCourse(pageDate.dayOfWeek.value, 1, emptyAddKey) },
-                    )
+                    todayCourses.isEmpty() -> {
+                        TodayEmptyCard(dayRelation = dayRelation)
+                        val preview = nextClassDayPreview
+                        if (preview != null) {
+                            Spacer(Modifier.height(16.dp))
+                            TodayNextClassPreviewSection(
+                                label = "下个有课日",
+                                date = preview.date,
+                                firstCourse = preview.firstCourse,
+                                courseCount = preview.courseCount,
+                                onJumpToDate = onJumpToDate,
+                            )
+                        }
+                    }
 
                     layoutStyle == TodayLayoutStyle.CHRONOS -> TodayChronosBody(
                         pageDate = pageDate,
-                        isToday = isToday,
+                        dayRelation = dayRelation,
                         uiCourses = todayCourses,
                         nowTime = nowTime,
                         sourceTag = sourceTag,
@@ -584,7 +617,7 @@ private fun DaySchedulePageContent(
                     )
 
                     else -> TodayBentoBody(
-                        isToday = isToday,
+                        dayRelation = dayRelation,
                         uiCourses = todayCourses,
                         nowTime = nowTime,
                         sourceTag = sourceTag,

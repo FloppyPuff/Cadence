@@ -29,6 +29,7 @@ import app.cadence.android.domain.usecase.GetDayCoursesUseCase
 import app.cadence.android.ui.motion.MotionSpeedPreset
 import app.cadence.android.ui.schedule.TodayLayoutStyle
 import app.cadence.android.ui.theme.LinenColorScheme
+import app.cadence.android.ui.theme.LinenDisplayFont
 import app.cadence.android.ui.theme.LinenThemeMode
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -350,6 +351,12 @@ class MainViewModel @Inject constructor(
     fun setColorScheme(scheme: LinenColorScheme) {
         viewModelScope.launch {
             repository.setColorScheme(scheme)
+        }
+    }
+
+    fun setDisplayFont(font: LinenDisplayFont) {
+        viewModelScope.launch {
+            repository.setDisplayFont(font)
         }
     }
 

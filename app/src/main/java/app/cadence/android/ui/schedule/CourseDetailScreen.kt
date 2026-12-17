@@ -2,7 +2,6 @@ package app.cadence.android.ui.schedule
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
@@ -36,7 +35,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
@@ -925,9 +923,10 @@ private fun DetailInfoRow(
 }
 
 /**
- * 54dp 圆形危险删除按钮：
- * - 深色模式采用与顶栏返回键一致的中性暗灰表面 + 极细低透明危险色描边，避免与粉红课程胶囊撞色；
- * - 图标在暗色下向橘红偏移，浅色保持正红危险语义；背景统一中性化以突出破坏性图标本身。
+ * 54dp 无框危险删除圆钮：
+ * - 采用四套主题通用的中性灰 `colors.well` 实心圆面，去除外描边，与粉红课程胶囊和品牌强调色保持清晰区分；
+ * - 危险语义完全交由图标承载：浅色正红、暗色向橘红偏移；
+ * - 按压时仅叠加极淡危险色柔光与 Jelly 回弹，不再绘制按压描边环。
  */
 @Composable
 private fun DeleteCourseCircleButton(
@@ -939,41 +938,19 @@ private fun DeleteCourseCircleButton(
     val dangerActionColor = remember(colors.danger, colors.warning, colors.isDark) {
         if (colors.isDark) lerp(colors.danger, colors.warning, 0.36f) else colors.danger
     }
-    val surfaceModifier = if (colors.isDark) {
-        Modifier
-            .clip(CircleShape)
-            .background(
-                brush = Brush.verticalGradient(
-                    listOf(colors.floatingIslandTop, colors.floatingIslandBottom),
-                ),
-                shape = CircleShape,
-            )
-            .border(
-                width = 1.dp,
-                color = dangerActionColor.copy(alpha = 0.34f),
-                shape = CircleShape,
-            )
-    } else {
-        Modifier
-            .clip(CircleShape)
-            .background(colors.floatingIslandTop)
-            .border(
-                width = 1.dp,
-                color = dangerActionColor.copy(alpha = 0.16f),
-                shape = CircleShape,
-            )
-    }
     JellyInteractive(
         spec = JellyTouchSpec.Circular,
         shape = CircleShape,
-        luminousOverlayColor = dangerActionColor.copy(alpha = 0.12f),
-        luminousRimColor = dangerActionColor.copy(alpha = 0.18f),
+        luminousOverlayColor = dangerActionColor.copy(alpha = if (colors.isDark) 0.12f else 0.10f),
+        luminousRimColor = Color.Transparent,
         onClick = {
             haptics.reject()
             onClick()
         },
         modifier = modifier,
-        surfaceModifier = surfaceModifier,
+        surfaceModifier = Modifier
+            .clip(CircleShape)
+            .background(colors.well, CircleShape),
         hapticOnPress = false,
         hapticOnClick = false,
     ) {

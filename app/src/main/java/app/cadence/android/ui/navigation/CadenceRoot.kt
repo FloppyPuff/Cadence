@@ -12,8 +12,6 @@ import android.os.SystemClock
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.VectorConverter
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.spring
@@ -178,6 +176,7 @@ import app.cadence.android.ui.theme.LinenCobaltSpacing
 import app.cadence.android.ui.theme.LinenCobaltStroke
 import app.cadence.android.ui.theme.LinenCobaltTypography
 import app.cadence.android.ui.theme.LinenColorScheme
+import app.cadence.android.ui.theme.LinenDisplayFont
 import app.cadence.android.ui.theme.LinenThemeMode
 import app.cadence.android.ui.theme.LocalLinenColors
 import app.cadence.android.ui.theme.rememberReducedMotion
@@ -264,6 +263,7 @@ fun CadenceRoot(
     onBuildIcsContent: suspend () -> Result<Pair<String, Int>>,
     onThemeModeChange: (LinenThemeMode) -> Unit,
     onColorSchemeChange: (LinenColorScheme) -> Unit,
+    onDisplayFontChange: (LinenDisplayFont) -> Unit,
     onHapticsEnabledChange: (Boolean) -> Unit,
     onMotionSpeedChange: (MotionSpeedPreset) -> Unit,
     onTodayLayoutStyleChange: (TodayLayoutStyle) -> Unit,
@@ -290,8 +290,6 @@ fun CadenceRoot(
     var tabSwitchJob by remember { mutableStateOf<Job?>(null) }
     var tabSwitchTargetPage by remember { mutableIntStateOf(-1) }
     var tabSwitchToken by remember { mutableLongStateOf(0L) }
-    val tabCrossfadeAlpha = remember { Animatable(1f) }
-    val tabCrossfadeScale = remember { Animatable(1f) }
 
     // 首帧渲染完成后在后台线程预热全应用线性图标，消除冷启动首次切去「设置 / 今日」时的 lazy 矢量构建毛刺
     LaunchedEffect(Unit) {
@@ -329,55 +327,13 @@ fun CadenceRoot(
         tabSwitchTargetPage = clamped
         isProgrammaticTabSwitch = true
 
-        val distance = (clamped - tabPagerState.currentPage).absoluteValue
-        val crossJump = distance == 2 &&
-            animate &&
-            motionEnabled &&
-            !liveDragSwitch &&
-            !fromDragRelease
-
         tabSwitchJob = coroutineScope.launch(start = CoroutineStart.UNDISPATCHED) {
             try {
-                if (crossJump) {
-                    // 0↔2 不扫过中间课表：Effects 速退 → 静默切页 → PagerSnap 空间入场 + Effects 同步淡入
-                    // 高频连点时保留当前淡出进度，避免重新 snap 到 1 造成闪白
-                    tabCrossfadeAlpha.animateTo(
-                        targetValue = 0f,
-                        animationSpec = CadenceMotion.Effects.exitTween(
-                            preset = effectiveMotionSpeed,
-                            baseMs = 50,
-                        ),
-                    )
-                    tabPagerState.scrollToPage(clamped)
-                    tabCrossfadeScale.snapTo(0.988f)
-                    kotlinx.coroutines.coroutineScope {
-                        launch {
-                            tabCrossfadeAlpha.animateTo(
-                                targetValue = 1f,
-                                animationSpec = CadenceMotion.Effects.enterSpec(
-                                    preset = effectiveMotionSpeed,
-                                    spatial = CadenceMotion.Spatial.PagerSnap,
-                                    ratio = 0.38f,
-                                ),
-                            )
-                        }
-                        launch {
-                            tabCrossfadeScale.animateTo(
-                                targetValue = 1f,
-                                animationSpec = CadenceMotion.spatialSpec(
-                                    token = CadenceMotion.Spatial.PagerSnap,
-                                    preset = effectiveMotionSpeed,
-                                ),
-                            )
-                        }
-                    }
-                } else if (!animate || !motionEnabled) {
-                    tabCrossfadeAlpha.snapTo(1f)
-                    tabCrossfadeScale.snapTo(1f)
+                if (!animate || !motionEnabled) {
                     tabPagerState.scrollToPage(clamped)
                 } else {
-                    tabCrossfadeAlpha.snapTo(1f)
-                    tabCrossfadeScale.snapTo(1f)
+                    // 今日 ↔ 课表 ↔ 设置统一走 HorizontalPager 同款 PagerSnap 空间滑动切页，
+                    // 不再对 0↔2 使用独立淡入淡出 / 缩放路径，保持三 Tab 切换手感一致
                     tabPagerState.animateScrollToPage(
                         page = clamped,
                         animationSpec = CadenceMotion.spatialSpec(
@@ -388,10 +344,6 @@ fun CadenceRoot(
                 }
             } finally {
                 if (tabSwitchToken == myToken) {
-                    withContext(NonCancellable) {
-                        tabCrossfadeAlpha.snapTo(1f)
-                        tabCrossfadeScale.snapTo(1f)
-                    }
                     tabSwitchTargetPage = -1
                     isProgrammaticTabSwitch = false
                 }
@@ -1250,13 +1202,7 @@ fun CadenceRoot(
                         userScrollEnabled = canSwipeToSchedule,
                         beyondViewportPageCount = 2,
                         key = { it },
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .graphicsLayer {
-                                alpha = tabCrossfadeAlpha.value
-                                scaleX = tabCrossfadeScale.value
-                                scaleY = tabCrossfadeScale.value
-                            },
+                        modifier = Modifier.fillMaxSize(),
                     ) { page ->
                     CompositionLocalProvider(LocalMotionTabIndex provides page) {
                         Box(modifier = Modifier.fillMaxSize()) {
@@ -1512,10 +1458,12 @@ fun CadenceRoot(
                                 buildWeekGrid = buildWeekGrid,
                                 themeMode = uiState.preferences.themeMode,
                                 colorScheme = uiState.preferences.colorScheme,
+                                displayFont = uiState.preferences.displayFont,
                                 onBack = dismissPrimary,
                                 onUpdateSchedule = onUpdateScheduleDirect,
                                 onThemeModeChange = onThemeModeChange,
                                 onColorSchemeChange = onColorSchemeChange,
+                                onDisplayFontChange = onDisplayFontChange,
                                 onToast = showToast,
                             )
                         }

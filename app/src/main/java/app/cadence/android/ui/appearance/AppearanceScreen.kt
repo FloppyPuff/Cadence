@@ -93,6 +93,7 @@ import app.cadence.android.ui.theme.LinenCobaltSpacing
 import app.cadence.android.ui.theme.LinenCobaltStroke
 import app.cadence.android.ui.theme.LinenCobaltTypography
 import app.cadence.android.ui.theme.LinenColorScheme
+import app.cadence.android.ui.theme.LinenDisplayFont
 import app.cadence.android.ui.theme.LinenThemeMode
 import app.cadence.android.ui.theme.LinenUiFont
 import app.cadence.android.ui.theme.LocalLinenColors
@@ -129,10 +130,12 @@ fun AppearanceScreen(
     buildWeekGrid: BuildWeekGridUseCase,
     themeMode: LinenThemeMode,
     colorScheme: LinenColorScheme,
+    displayFont: LinenDisplayFont,
     onBack: () -> Unit,
     onUpdateSchedule: (ScheduleTableEntity) -> Unit,
     onThemeModeChange: (LinenThemeMode) -> Unit,
     onColorSchemeChange: (LinenColorScheme) -> Unit,
+    onDisplayFontChange: (LinenDisplayFont) -> Unit,
     onToast: (String, Boolean) -> Unit,
 ) {
     if (!LocalContainerHandlesBack.current) {
@@ -323,6 +326,9 @@ fun AppearanceScreen(
     val themeModes = remember { listOf(LinenThemeMode.SYSTEM, LinenThemeMode.LIGHT, LinenThemeMode.DARK) }
     val themeLabels = remember { listOf("跟随系统", "浅色", "深色") }
     val selectedThemeIndex = themeModes.indexOf(themeMode).coerceAtLeast(0)
+    val displayFonts = remember { LinenDisplayFont.entries }
+    val displayFontLabels = remember { displayFonts.map { it.label } }
+    val selectedDisplayFontIndex = displayFonts.indexOf(displayFont).coerceAtLeast(0)
     val alignLabels = remember { listOf("左上对齐", "居中对齐") }
 
     // 基于当前编辑中的即时状态生成本周真实课表预览数据
@@ -581,6 +587,40 @@ fun AppearanceScreen(
                                         }
                                     }
                                 }
+                            }
+                            Spacer(Modifier.height(LinenCobaltSpacing.cardBlockGap))
+                            Text(
+                                text = "界面字体",
+                                color = colors.secondary,
+                                style = LinenCobaltTypography.rowSub,
+                            )
+                            Spacer(Modifier.height(LinenCobaltSpacing.cardSectionLabelGap))
+                            LinenSegmentedPillRow(
+                                options = displayFontLabels,
+                                selectedIndex = selectedDisplayFontIndex,
+                                onSelect = { idx -> onDisplayFontChange(displayFonts[idx]) },
+                            )
+                            Spacer(Modifier.height(LinenCobaltSpacing.cardSectionLabelGap))
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(ContinuousRoundedCornerShape(14.dp))
+                                    .background(colors.well)
+                                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                            ) {
+                                Text(
+                                    text = "08:30–09:55 · 第 14 周",
+                                    color = colors.ink,
+                                    style = LinenCobaltTypography.rowLabel,
+                                    maxLines = 1,
+                                )
+                                Spacer(Modifier.height(2.dp))
+                                Text(
+                                    text = "北2A204 · 计算机网络实验",
+                                    color = colors.secondary,
+                                    style = LinenCobaltTypography.rowSub,
+                                    maxLines = 1,
+                                )
                             }
                         }
                     }

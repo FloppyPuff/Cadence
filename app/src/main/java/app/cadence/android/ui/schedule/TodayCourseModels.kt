@@ -5,6 +5,7 @@ import app.cadence.android.domain.model.DayCourseItem
 import app.cadence.android.domain.util.CourseNoteFormatter
 import app.cadence.android.ui.motion.SharedMotionKeys
 import java.time.Duration
+import java.time.LocalDate
 import java.time.LocalTime
 
 /** 「今日」两套版式共用的单日课程节点状态。 */
@@ -12,6 +13,22 @@ internal enum class TodayCoursePhase {
     DONE,
     ONGOING,
     UPCOMING,
+}
+
+/** 当前浏览日期相对真实今日的关系，用于今日/过去/未来语境化标题与归档态。 */
+internal enum class TodayDayRelation {
+    PAST,
+    TODAY,
+    FUTURE,
+}
+
+internal fun todayDayRelation(
+    date: LocalDate,
+    today: LocalDate,
+): TodayDayRelation = when {
+    date.isBefore(today) -> TodayDayRelation.PAST
+    date.isAfter(today) -> TodayDayRelation.FUTURE
+    else -> TodayDayRelation.TODAY
 }
 
 /**
@@ -49,6 +66,14 @@ internal data class TodayCourseUi(
             "第 $startNode–$endNode 节"
         }
 
+    /** 起止时间区间（en-dash）；缺失结束时间时回退单点开始时间。 */
+    val timeRangeText: String?
+        get() = when {
+            startClock != null && endClock != null -> "$startClock–$endClock"
+            startClock != null -> startClock
+            else -> null
+        }
+
     fun phase(now: LocalTime?, isToday: Boolean): TodayCoursePhase {
         if (!isToday || now == null || start == null || end == null) return TodayCoursePhase.UPCOMING
         return when {
@@ -56,6 +81,13 @@ internal data class TodayCourseUi(
             !now.isBefore(start) -> TodayCoursePhase.ONGOING
             else -> TodayCoursePhase.UPCOMING
         }
+    }
+
+    /** 结合日期关系解析展示相位：过去日期统一归档为已完成，未来日期统一待开始。 */
+    fun phaseFor(now: LocalTime?, relation: TodayDayRelation): TodayCoursePhase = when (relation) {
+        TodayDayRelation.PAST -> TodayCoursePhase.DONE
+        TodayDayRelation.FUTURE -> TodayCoursePhase.UPCOMING
+        TodayDayRelation.TODAY -> phase(now, isToday = true)
     }
 
     /** 当前节次进度 `0f..1f`（仅进行中的课程有意义）。 */

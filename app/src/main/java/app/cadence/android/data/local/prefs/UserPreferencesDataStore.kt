@@ -11,6 +11,7 @@ import androidx.datastore.preferences.preferencesDataStore
 import app.cadence.android.ui.motion.MotionSpeedPreset
 import app.cadence.android.ui.schedule.TodayLayoutStyle
 import app.cadence.android.ui.theme.LinenColorScheme
+import app.cadence.android.ui.theme.LinenDisplayFont
 import app.cadence.android.ui.theme.LinenThemeMode
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.flow.Flow
@@ -26,6 +27,7 @@ data class UserPreferences(
     val activeScheduleId: Long? = null,
     val themeMode: LinenThemeMode = LinenThemeMode.SYSTEM,
     val colorScheme: LinenColorScheme = LinenColorScheme.SOFT_BENTO,
+    val displayFont: LinenDisplayFont = LinenDisplayFont.Default,
     val hapticsEnabled: Boolean = true,
     val motionSpeed: MotionSpeedPreset = MotionSpeedPreset.SMOOTH,
     val todayLayoutStyle: TodayLayoutStyle = TodayLayoutStyle.Default,
@@ -50,6 +52,7 @@ class UserPreferencesDataStore @Inject constructor(
                 "MINIMAL_MONO" -> LinenColorScheme.PURE_MONO
                 else -> runCatching { LinenColorScheme.valueOf(raw) }.getOrDefault(LinenColorScheme.SOFT_BENTO)
             },
+            displayFont = LinenDisplayFont.fromStorage(prefs[KEY_DISPLAY_FONT]),
             hapticsEnabled = prefs[KEY_HAPTICS_ENABLED] ?: true,
             // 旧版已移除的「OFF（关闭）」档会在这里安全回落为默认 SMOOTH。
             motionSpeed = prefs[KEY_MOTION_SPEED]
@@ -75,6 +78,12 @@ class UserPreferencesDataStore @Inject constructor(
     suspend fun setColorScheme(scheme: LinenColorScheme) {
         dataStore.edit { prefs ->
             prefs[KEY_COLOR_SCHEME] = scheme.name
+        }
+    }
+
+    suspend fun setDisplayFont(font: LinenDisplayFont) {
+        dataStore.edit { prefs ->
+            prefs[KEY_DISPLAY_FONT] = font.name
         }
     }
 
@@ -106,6 +115,7 @@ class UserPreferencesDataStore @Inject constructor(
         private val KEY_ACTIVE_SCHEDULE_ID = longPreferencesKey("active_schedule_id")
         private val KEY_THEME_MODE = stringPreferencesKey("theme_mode")
         private val KEY_COLOR_SCHEME = stringPreferencesKey("color_scheme")
+        private val KEY_DISPLAY_FONT = stringPreferencesKey("display_font")
         private val KEY_HAPTICS_ENABLED = booleanPreferencesKey("haptics_enabled")
         private val KEY_MOTION_SPEED = stringPreferencesKey("motion_speed")
         private val KEY_TODAY_LAYOUT_STYLE = stringPreferencesKey("today_layout_style")

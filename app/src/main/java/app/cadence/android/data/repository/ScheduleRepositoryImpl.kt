@@ -23,6 +23,7 @@ import app.cadence.android.data.parser.ParsedCourseItem
 import app.cadence.android.data.parser.ScheduleBackupPayload
 import app.cadence.android.domain.util.TimeSlotHelper
 import app.cadence.android.ui.theme.LinenColorScheme
+import app.cadence.android.ui.theme.LinenDisplayFont
 import app.cadence.android.ui.theme.LinenCoursePalette
 import app.cadence.android.ui.motion.MotionSpeedPreset
 import app.cadence.android.ui.schedule.TodayLayoutStyle
@@ -480,6 +481,10 @@ class ScheduleRepositoryImpl @Inject constructor(
 
     override suspend fun setColorScheme(scheme: LinenColorScheme) {
         prefsDataStore.setColorScheme(scheme)
+    }
+
+    override suspend fun setDisplayFont(font: LinenDisplayFont) {
+        prefsDataStore.setDisplayFont(font)
     }
 
     override suspend fun setHapticsEnabled(enabled: Boolean) {

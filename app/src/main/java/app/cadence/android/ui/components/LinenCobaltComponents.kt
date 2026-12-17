@@ -82,6 +82,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.ReadOnlyComposable
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -159,6 +160,7 @@ import app.cadence.android.ui.theme.LinenCobaltSpacing
 import app.cadence.android.ui.theme.LinenCobaltStroke
 import app.cadence.android.ui.theme.LinenCobaltTypography
 import app.cadence.android.ui.theme.LocalLinenColors
+import app.cadence.android.ui.theme.LocalLinenTypography
 import app.cadence.android.ui.theme.rememberReducedMotion
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineStart
@@ -1904,17 +1906,19 @@ fun LinenSegmentedPillRow(
     val selectedFg = colors.ink
     val unselectedFg = colors.secondary
     val textMeasurer = rememberTextMeasurer()
+    val typography = LocalLinenTypography.current
+    val displayFontFamily = DisplayFontFamily
     val labelFontSize = if (count >= 5) 12.5.sp else 13.sp
-    val mediumStyle = remember(labelFontSize) {
-        LinenCobaltTypography.rowSub.copy(
-            fontFamily = DisplayFontFamily,
+    val mediumStyle = remember(labelFontSize, typography, displayFontFamily) {
+        typography.rowSub.copy(
+            fontFamily = displayFontFamily,
             fontSize = labelFontSize,
             fontWeight = FontWeight.Medium,
         )
     }
-    val semiboldStyle = remember(labelFontSize) {
-        LinenCobaltTypography.rowSub.copy(
-            fontFamily = DisplayFontFamily,
+    val semiboldStyle = remember(labelFontSize, typography, displayFontFamily) {
+        typography.rowSub.copy(
+            fontFamily = displayFontFamily,
             fontSize = labelFontSize,
             fontWeight = FontWeight.SemiBold,
         )
@@ -2626,11 +2630,14 @@ fun LinenBottomDockContentSpacer(modifier: Modifier = Modifier) {
     )
 }
 
-private val TabBarLabelStyle = TextStyle(
-    fontFamily = DisplayFontFamily,
-    fontSize = 13.5.sp,
-    fontWeight = FontWeight.SemiBold,
-)
+private val TabBarLabelStyle: TextStyle
+    @Composable
+    @ReadOnlyComposable
+    get() = TextStyle(
+        fontFamily = DisplayFontFamily,
+        fontSize = 13.5.sp,
+        fontWeight = FontWeight.SemiBold,
+    )
 
 private const val DOCK_MAX_HORIZONTAL_SHIFT_DP = 7f
 private const val DOCK_MAX_VERTICAL_FOLLOW_DP = 3.5f

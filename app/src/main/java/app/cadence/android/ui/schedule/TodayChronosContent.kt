@@ -51,11 +51,9 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.cadence.android.domain.model.CourseConflictGroup
-import app.cadence.android.domain.util.WeekRangeFormatter
 import app.cadence.android.ui.components.CadenceLineIcons
 import app.cadence.android.ui.components.linenBentoCardSurface
 import app.cadence.android.ui.components.linenObsidianSheenSurface
-import app.cadence.android.ui.components.linenPearlAnchorSurface
 import app.cadence.android.ui.components.linenPressScale
 import app.cadence.android.ui.haptics.LocalLinenHaptics
 import app.cadence.android.ui.motion.motionAnchor
@@ -66,6 +64,7 @@ import app.cadence.android.ui.theme.ContinuousRoundedCornerShape
 import app.cadence.android.ui.theme.LinenCobaltRadius
 import app.cadence.android.ui.theme.LinenCobaltStroke
 import app.cadence.android.ui.theme.LinenCobaltTypography
+import app.cadence.android.ui.theme.LinenCoursePalette
 import app.cadence.android.ui.theme.LocalLinenColors
 import app.cadence.android.ui.theme.rememberReducedMotion
 import java.time.LocalDate
@@ -84,7 +83,7 @@ private val TodaySmallShape = ContinuousRoundedCornerShape(12.dp)
 @Composable
 internal fun TodayChronosBody(
     pageDate: LocalDate,
-    isToday: Boolean,
+    dayRelation: TodayDayRelation,
     uiCourses: List<TodayCourseUi>,
     nowTime: LocalTime,
     sourceTag: String,
@@ -98,11 +97,20 @@ internal fun TodayChronosBody(
     val colors = LocalLinenColors.current
     val haptics = LocalLinenHaptics.current
     val reducedMotion = rememberReducedMotion()
-    val now: LocalTime? = if (isToday) nowTime else null
-    val doneCourses = uiCourses.filter { it.phase(now, isToday) == TodayCoursePhase.DONE }
-    val ongoingCourse = uiCourses.firstOrNull { it.phase(now, isToday) == TodayCoursePhase.ONGOING }
-    val upcomingCourses = uiCourses.filter { it.phase(now, isToday) == TodayCoursePhase.UPCOMING }
-    val allDone = isToday && uiCourses.isNotEmpty() && doneCourses.size == uiCourses.size
+    val isToday = dayRelation == TodayDayRelation.TODAY
+    val resolvedPhases = remember(uiCourses, dayRelation, nowTime) {
+        uiCourses.map { it.phaseFor(if (isToday) nowTime else null, dayRelation) }
+    }
+    val doneCourses = uiCourses.filterIndexed { index, _ ->
+        resolvedPhases[index] == TodayCoursePhase.DONE
+    }
+    val ongoingCourse = uiCourses.firstOrNull { course ->
+        isToday && course.phaseFor(nowTime, TodayDayRelation.TODAY) == TodayCoursePhase.ONGOING
+    }
+    val upcomingCourses = uiCourses.filterIndexed { index, _ ->
+        resolvedPhases[index] == TodayCoursePhase.UPCOMING
+    }
+    val allDone = uiCourses.isNotEmpty() && doneCourses.size == uiCourses.size
     val totalPeriods = remember(uiCourses) { uiCourses.sumOf { it.periods } }
 
     val openDetail: (TodayCourseUi) -> Unit = remember(onOpenCourseDetail, sourceTag, haptics) {
@@ -137,6 +145,7 @@ internal fun TodayChronosBody(
     if (allDone) {
         TodayChronosAllDone(
             pageDate = pageDate,
+            isToday = isToday,
             courses = uiCourses,
             totalPeriods = totalPeriods,
             sourceTag = sourceTag,
@@ -183,7 +192,7 @@ internal fun TodayChronosBody(
     if (remainingCourses.isNotEmpty()) {
         Spacer(Modifier.height(20.dp))
         Text(
-            text = "稍后课程",
+            text = if (isToday) "稍后课程" else "其余时段",
             color = colors.secondary,
             style = LinenCobaltTypography.rowSub.copy(fontWeight = FontWeight.SemiBold),
             modifier = Modifier.padding(start = 2.dp, bottom = 10.dp),
@@ -223,7 +232,6 @@ private fun TodayChronosPastCollapsed(
         },
         label = "chronosPastChevron",
     )
-    val last = doneCourses.last()
 
     Column(
         modifier = Modifier
@@ -263,9 +271,9 @@ private fun TodayChronosPastCollapsed(
             }
             Spacer(Modifier.width(8.dp))
             Text(
-                text = "已完成 ${doneCourses.size} 个时段 · ${last.name}",
+                text = "已完成 ${doneCourses.size} 个时段",
                 color = colors.secondary,
-                style = LinenCobaltTypography.rowSub,
+                style = LinenCobaltTypography.rowSub.copy(fontWeight = FontWeight.SemiBold),
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f),
@@ -310,14 +318,24 @@ private fun TodayChronosPastCollapsed(
                 )
             },
         ) {
-            Column(modifier = Modifier.fillMaxWidth()) {
-                Spacer(Modifier.height(12.dp))
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = 10.dp, bottom = 8.dp),
+            ) {
                 doneCourses.forEach { course ->
                     val rowInteraction = remember(course.courseId, course.startNode) {
                         MutableInteractionSource()
                     }
                     val anchorKey = course.anchorKey(sourceTag)
                     val isMenuFocused = LocalActiveContextMenuAnchorKey.current == anchorKey
+                    val courseAccent = remember(course.item.course.colorHex, colors.isDark) {
+                        LinenCoursePalette.resolveCardStyle(
+                            colorHex = course.item.course.colorHex,
+                            isDark = colors.isDark,
+                            cardAlpha = 1f,
+                        ).accentBar
+                    }
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -340,17 +358,23 @@ private fun TodayChronosPastCollapsed(
                             .padding(horizontal = 14.dp, vertical = 8.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
+                        Box(
+                            modifier = Modifier
+                                .size(7.dp)
+                                .background(courseAccent, CircleShape),
+                        )
+                        Spacer(Modifier.width(8.dp))
                         Text(
-                            text = course.startClock ?: "--:--",
-                            color = colors.tertiary,
-                            style = LinenCobaltTypography.monoSmall.copy(fontSize = 11.sp),
+                            text = course.timeRangeText ?: "--:--",
+                            color = colors.secondary,
+                            style = LinenCobaltTypography.monoSmall.copy(fontSize = 11.5.sp),
                             maxLines = 1,
                         )
                         Spacer(Modifier.width(8.dp))
                         Text(
                             text = course.name,
                             color = colors.ink,
-                            style = LinenCobaltTypography.rowSub,
+                            style = LinenCobaltTypography.rowSub.copy(fontSize = 13.sp),
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                             modifier = Modifier.weight(1f),
@@ -386,15 +410,67 @@ private fun TodayChronosHero(
     val interaction = remember { MutableInteractionSource() }
     val anchorKey = course.anchorKey(sourceTag)
     val isMenuFocused = LocalActiveContextMenuAnchorKey.current == anchorKey
-    // 浅色曜石黑顶光核心锚点；深色 1:1 镜像温润珍珠白核心锚点（进行中均由薰衣草紫雾进度条点亮）
-    val bg = if (!colors.isDark) colors.obsidian else colors.invertedBg
-    val fg = if (!colors.isDark) Color.White else colors.invertedInk
+    // 浅色保持曜石黑高反差核心锚点；暗色改为低眩光高一阶深炭灰 + 课程主题色微光与细描边
+    val isDark = colors.isDark
+    val bg = if (!isDark) colors.obsidian else colors.elevatedIslandTop
+    val fg = if (!isDark) Color.White else colors.ink
+    val mutedFg = if (!isDark) Color.White.copy(alpha = 0.75f) else colors.secondary
+    val timeFg = if (!isDark) Color.White.copy(alpha = 0.86f) else colors.secondary
+    val footerFg = if (!isDark) Color.White.copy(alpha = 0.70f) else colors.secondary
+    val statusPillBg = if (!isDark) fg.copy(alpha = 0.16f) else colors.card
+    val roomPillBg = if (!isDark) fg.copy(alpha = 0.18f) else colors.card
+    val progressTrackBg = if (!isDark) fg.copy(alpha = 0.20f) else colors.card
+    val footerDividerColor = if (!isDark) fg.copy(alpha = 0.16f) else colors.borderControl
+    val courseAccent = remember(course.item.course.colorHex, isDark) {
+        LinenCoursePalette.resolveCardStyle(
+            colorHex = course.item.course.colorHex,
+            isDark = isDark,
+            cardAlpha = 1f,
+        ).accentBar
+    }
     val badgeText = when {
-        isOngoing -> "进行中 · 剩余 ${course.minutesUntilEnd(nowTime)} 分钟"
-        !isToday -> "首节 · ${course.startClock ?: "--:--"}"
-        else -> "NEXT · ${formatTodayCountdown(course.minutesUntilStart(nowTime))}后开始"
+        isOngoing -> "进行中 · 剩 ${course.minutesUntilEnd(nowTime)} 分钟"
+        !isToday -> "当日首节"
+        else -> "下一节 · ${formatTodayCountdown(course.minutesUntilStart(nowTime))}后"
     }
     val progress = if (isOngoing) course.progress(nowTime) else 0f
+    val surfaceModifier = if (!isDark) {
+        Modifier.linenObsidianSheenSurface(
+            shape = TodayHeroShape,
+            backgroundColor = bg,
+            elevation = 14.dp,
+        )
+    } else {
+        Modifier
+            .clip(TodayHeroShape)
+            .drawBehind {
+                // 零描边炭灰底 + 约 3.5% 极轻顶部柔光；左侧 4dp 课程色竖条与课程卡/详情页语言闭环
+                drawRect(color = colors.elevatedIslandTop)
+                drawRect(
+                    brush = Brush.verticalGradient(
+                        colorStops = arrayOf(
+                            0f to Color.White.copy(alpha = 0.035f),
+                            0.65f to Color.Transparent,
+                            1f to Color.Transparent,
+                        ),
+                        startY = 0f,
+                        endY = size.height,
+                    ),
+                )
+                val barWidth = 4.dp.toPx()
+                val barLeft = 10.dp.toPx()
+                val barTop = 18.dp.toPx()
+                val barBottom = (size.height - 18.dp.toPx()).coerceAtLeast(barTop)
+                if (barBottom > barTop) {
+                    drawRoundRect(
+                        color = courseAccent,
+                        topLeft = Offset(barLeft, barTop),
+                        size = Size(barWidth, barBottom - barTop),
+                        cornerRadius = CornerRadius(barWidth / 2f, barWidth / 2f),
+                    )
+                }
+            }
+    }
 
     Column(
         modifier = Modifier
@@ -408,20 +484,7 @@ private fun TodayChronosHero(
                 respectBottomOccludingBar = true,
             )
             .motionPressScale(suppressPressed = isMenuFocused)
-            .then(
-                if (!colors.isDark) {
-                    Modifier.linenObsidianSheenSurface(
-                        shape = TodayHeroShape,
-                        backgroundColor = bg,
-                        elevation = 14.dp,
-                    )
-                } else {
-                    Modifier.linenPearlAnchorSurface(
-                        shape = TodayHeroShape,
-                        elevation = 10.dp,
-                    )
-                },
-            )
+            .then(surfaceModifier)
             .combinedClickable(
                 interactionSource = interaction,
                 indication = null,
@@ -429,35 +492,41 @@ private fun TodayChronosHero(
                 onClick = onClick,
                 onLongClick = onLongClick,
             )
-            .padding(20.dp),
+            .padding(
+                start = if (isDark) 24.dp else 20.dp,
+                end = 20.dp,
+                top = 20.dp,
+                bottom = 20.dp,
+            ),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Row(
                 modifier = Modifier
                     .clip(CircleShape)
-                    .background(fg.copy(alpha = 0.16f))
+                    .background(statusPillBg)
                     .padding(horizontal = 10.dp, vertical = 4.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                if (isOngoing) {
-                    Box(
-                        modifier = Modifier
-                            .size(5.dp)
-                            .background(fg, CircleShape),
-                    )
-                    Spacer(Modifier.width(6.dp))
-                }
+                Box(
+                    modifier = Modifier
+                        .size(5.dp)
+                        .background(courseAccent, CircleShape),
+                )
+                Spacer(Modifier.width(6.dp))
                 Text(
                     text = badgeText,
                     color = fg,
-                    style = LinenCobaltTypography.caption.copy(fontSize = 11.sp),
+                    style = LinenCobaltTypography.caption.copy(
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.SemiBold,
+                    ),
                     maxLines = 1,
                 )
             }
             Spacer(Modifier.weight(1f))
             Text(
                 text = course.sectionShort,
-                color = fg.copy(alpha = 0.75f),
+                color = mutedFg,
                 style = LinenCobaltTypography.monoSmall.copy(fontSize = 11.sp),
                 maxLines = 1,
             )
@@ -480,7 +549,7 @@ private fun TodayChronosHero(
             Row(
                 modifier = Modifier
                     .clip(TodaySmallShape)
-                    .background(fg.copy(alpha = 0.18f))
+                    .background(roomPillBg)
                     .padding(horizontal = 10.dp, vertical = 6.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
@@ -503,8 +572,8 @@ private fun TodayChronosHero(
             }
             Spacer(Modifier.weight(1f))
             Text(
-                text = "${course.startClock ?: "--:--"} – ${course.endClock ?: "--:--"}",
-                color = fg.copy(alpha = 0.86f),
+                text = course.timeRangeText ?: "--:--",
+                color = timeFg,
                 style = LinenCobaltTypography.monoSmall.copy(fontSize = 12.sp),
                 maxLines = 1,
             )
@@ -517,7 +586,7 @@ private fun TodayChronosHero(
                     .fillMaxWidth()
                     .height(6.dp)
                     .clip(CircleShape)
-                    .background(fg.copy(alpha = 0.20f))
+                    .background(progressTrackBg)
                     .drawBehind {
                         val fillW = (size.width * progress.coerceIn(0f, 1f)).coerceAtLeast(0f)
                         if (fillW > 0.5f) {
@@ -525,8 +594,8 @@ private fun TodayChronosHero(
                             drawRoundRect(
                                 brush = Brush.horizontalGradient(
                                     colors = listOf(
-                                        colors.lavenderPeak.copy(alpha = 0.36f),
-                                        colors.lavenderPeak,
+                                        courseAccent.copy(alpha = 0.36f),
+                                        courseAccent,
                                     ),
                                     startX = 0f,
                                     endX = fillW,
@@ -537,7 +606,7 @@ private fun TodayChronosHero(
                             )
                             val capW = 3.dp.toPx().coerceAtMost(fillW)
                             drawRoundRect(
-                                color = colors.lavenderPeak,
+                                color = courseAccent,
                                 topLeft = Offset((fillW - capW).coerceAtLeast(0f), 0f),
                                 size = Size(capW, size.height),
                                 cornerRadius = CornerRadius(r, r),
@@ -549,14 +618,14 @@ private fun TodayChronosHero(
             Row {
                 Text(
                     text = "已进行 ${(progress * 100f).roundToInt()}%",
-                    color = fg.copy(alpha = 0.75f),
+                    color = mutedFg,
                     style = LinenCobaltTypography.monoSmall.copy(fontSize = 10.sp),
                     maxLines = 1,
                 )
                 Spacer(Modifier.weight(1f))
                 Text(
                     text = course.teacher.ifBlank { "—" },
-                    color = fg.copy(alpha = 0.75f),
+                    color = mutedFg,
                     style = LinenCobaltTypography.caption.copy(fontSize = 10.sp),
                     maxLines = 1,
                 )
@@ -567,20 +636,20 @@ private fun TodayChronosHero(
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(0.65.dp)
-                    .background(fg.copy(alpha = 0.16f)),
+                    .background(footerDividerColor),
             )
             Spacer(Modifier.height(10.dp))
             Row {
                 Text(
                     text = "授课教师：${course.teacher.ifBlank { "—" }}",
-                    color = fg.copy(alpha = 0.7f),
+                    color = footerFg,
                     style = LinenCobaltTypography.caption.copy(fontSize = 11.sp),
                     maxLines = 1,
                     modifier = Modifier.weight(1f),
                 )
                 Text(
                     text = if (course.isLab) "实验课" else "理论课",
-                    color = fg.copy(alpha = 0.7f),
+                    color = footerFg,
                     style = LinenCobaltTypography.caption.copy(fontSize = 11.sp),
                     maxLines = 1,
                 )
@@ -598,44 +667,56 @@ private fun TodayChronosRail(
     onRequestMenu: (TodayCourseUi) -> Unit,
 ) {
     val colors = LocalLinenColors.current
-    Box(
-        modifier = Modifier
-            .fillMaxWidth()
-            .drawBehind {
-                val x = 12.dp.toPx()
-                drawLine(
-                    color = colors.borderControl,
-                    start = Offset(x, 12.dp.toPx()),
-                    end = Offset(x, size.height - 12.dp.toPx()),
-                    strokeWidth = 1.5.dp.toPx(),
-                )
-            },
-    ) {
-        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            courses.forEach { course ->
-                Row(modifier = Modifier.fillMaxWidth()) {
+    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        courses.forEachIndexed { index, course ->
+            val isLast = index == courses.lastIndex
+            val courseAccent = remember(course.item.course.colorHex, colors.isDark) {
+                LinenCoursePalette.resolveCardStyle(
+                    colorHex = course.item.course.colorHex,
+                    isDark = colors.isDark,
+                    cardAlpha = 1f,
+                ).accentBar
+            }
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .drawBehind {
+                        if (!isLast) {
+                            val x = 12.dp.toPx()
+                            val spacingPx = 12.dp.toPx()
+                            val nodeCenterY = 24.dp.toPx()
+                            // 逐项连接至下一节点中心，最后一项不画线，彻底消除轴尾悬空线
+                            drawLine(
+                                color = colors.borderControl,
+                                start = Offset(x, nodeCenterY),
+                                end = Offset(x, size.height + spacingPx + nodeCenterY),
+                                strokeWidth = 1.5.dp.toPx(),
+                            )
+                        }
+                    },
+            ) {
+                Box(
+                    modifier = Modifier
+                        .padding(top = 12.dp)
+                        .width(24.dp)
+                        .height(24.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
                     Box(
                         modifier = Modifier
-                            .width(24.dp)
-                            .height(24.dp),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .size(9.dp)
-                                .background(colors.paper, CircleShape)
-                                .border(1.5.dp, colors.tertiary, CircleShape),
-                        )
-                    }
-                    TodayChronosRailCard(
-                        course = course,
-                        sourceTag = sourceTag,
-                        viewportClipProvider = viewportClipProvider,
-                        onOpenDetail = onOpenDetail,
-                        onLongClick = { onRequestMenu(course) },
-                        modifier = Modifier.weight(1f),
+                            .size(9.dp)
+                            .background(colors.paper, CircleShape)
+                            .border(1.5.dp, courseAccent, CircleShape),
                     )
                 }
+                TodayChronosRailCard(
+                    course = course,
+                    sourceTag = sourceTag,
+                    viewportClipProvider = viewportClipProvider,
+                    onOpenDetail = onOpenDetail,
+                    onLongClick = { onRequestMenu(course) },
+                    modifier = Modifier.weight(1f),
+                )
             }
         }
     }
@@ -689,9 +770,9 @@ private fun TodayChronosRailCard(
             )
             Spacer(Modifier.width(8.dp))
             Text(
-                text = course.startClock ?: "--:--",
+                text = course.timeRangeText ?: "--:--",
                 color = colors.tertiary,
-                style = LinenCobaltTypography.monoSmall.copy(fontSize = 11.sp),
+                style = LinenCobaltTypography.monoSmall.copy(fontSize = 10.5.sp),
                 maxLines = 1,
             )
         }
@@ -722,6 +803,7 @@ private fun TodayChronosRailCard(
 @Composable
 private fun TodayChronosAllDone(
     pageDate: LocalDate,
+    isToday: Boolean,
     courses: List<TodayCourseUi>,
     totalPeriods: Int,
     sourceTag: String,
@@ -773,7 +855,11 @@ private fun TodayChronosAllDone(
             .padding(20.dp),
     ) {
         Text(
-            text = "今日 ${courses.size} 个时段已全部完成",
+            text = if (isToday) {
+                "今日 ${courses.size} 个时段已全部完成"
+            } else {
+                "当日 ${courses.size} 个时段已全部完成"
+            },
             color = colors.ink,
             style = LinenCobaltTypography.sectionHead.copy(fontSize = 20.sp, lineHeight = 27.sp),
         )
@@ -846,14 +932,24 @@ private fun TodayChronosAllDone(
                 )
             },
         ) {
-            Column(modifier = Modifier.padding(top = 12.dp)) {
-                Spacer(Modifier.height(12.dp))
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = 12.dp, bottom = 4.dp),
+            ) {
                 courses.forEach { course ->
                     val rowInteraction = remember(course.courseId, course.startNode) {
                         MutableInteractionSource()
                     }
                     val anchorKey = course.anchorKey(sourceTag)
                     val isMenuFocused = LocalActiveContextMenuAnchorKey.current == anchorKey
+                    val courseAccent = remember(course.item.course.colorHex, colors.isDark) {
+                        LinenCoursePalette.resolveCardStyle(
+                            colorHex = course.item.course.colorHex,
+                            isDark = colors.isDark,
+                            cardAlpha = 1f,
+                        ).accentBar
+                    }
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -876,24 +972,23 @@ private fun TodayChronosAllDone(
                             .padding(vertical = 8.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Text(
-                            text = "✓",
-                            color = colors.cobalt,
-                            fontSize = 11.sp,
-                            lineHeight = 14.sp,
+                        Box(
+                            modifier = Modifier
+                                .size(7.dp)
+                                .background(courseAccent, CircleShape),
                         )
                         Spacer(Modifier.width(8.dp))
                         Text(
-                            text = course.startClock ?: "--:--",
-                            color = colors.tertiary,
-                            style = LinenCobaltTypography.monoSmall.copy(fontSize = 11.sp),
+                            text = course.timeRangeText ?: "--:--",
+                            color = colors.secondary,
+                            style = LinenCobaltTypography.monoSmall.copy(fontSize = 11.5.sp),
                             maxLines = 1,
                         )
                         Spacer(Modifier.width(8.dp))
                         Text(
                             text = course.name,
                             color = colors.ink,
-                            style = LinenCobaltTypography.rowSub,
+                            style = LinenCobaltTypography.rowSub.copy(fontSize = 13.sp),
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                             modifier = Modifier.weight(1f),
@@ -913,100 +1008,14 @@ private fun TodayChronosAllDone(
         }
     }
 
-    val firstTomorrow = tomorrowCourses.firstOrNull()
-    if (firstTomorrow != null) {
+    if (isToday && tomorrowCourses.isNotEmpty()) {
         Spacer(Modifier.height(20.dp))
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 2.dp, vertical = 2.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Text(
-                text = "明日预告 · ${WeekRangeFormatter.dayOfWeekFullLabel(tomorrowDate.dayOfWeek.value)} " +
-                    "${tomorrowDate.monthValue}/${tomorrowDate.dayOfMonth}",
-                color = colors.secondary,
-                style = LinenCobaltTypography.rowSub.copy(fontWeight = FontWeight.SemiBold),
-                modifier = Modifier.weight(1f),
-                maxLines = 1,
-            )
-            Text(
-                text = "共 ${tomorrowCourses.size} 个时段",
-                color = colors.tertiary,
-                style = LinenCobaltTypography.caption,
-                maxLines = 1,
-            )
-        }
-        Spacer(Modifier.height(8.dp))
-        val tomorrowInteraction = remember { MutableInteractionSource() }
-        val hasEarlyEight = firstTomorrow.start?.isAfter(LocalTime.of(8, 40)) == false
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .linenPressScale(tomorrowInteraction, pressedScale = 0.985f)
-                .linenBentoCardSurface(
-                    shape = TodayCourseShape,
-                    elevation = 12.dp,
-                )
-                .clickable(
-                    interactionSource = tomorrowInteraction,
-                    indication = null,
-                    role = Role.Button,
-                ) {
-                    haptics.tick()
-                    onJumpToDate(tomorrowDate)
-                }
-                .padding(16.dp),
-        ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Row(
-                    modifier = Modifier
-                        .clip(CircleShape)
-                        .background(colors.cobaltSoft)
-                        .padding(horizontal = 9.dp, vertical = 4.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Icon(
-                        imageVector = CadenceLineIcons.AlarmClock,
-                        contentDescription = null,
-                        tint = colors.cobalt,
-                        modifier = Modifier.size(12.dp),
-                    )
-                    Spacer(Modifier.width(4.dp))
-                    Text(
-                        text = "首节 ${firstTomorrow.startClock ?: "--:--"} · " +
-                            if (hasEarlyEight) "有早八" else "无早八",
-                        color = colors.cobalt,
-                        style = LinenCobaltTypography.caption.copy(fontSize = 11.sp),
-                        maxLines = 1,
-                    )
-                }
-                Spacer(Modifier.weight(1f))
-                Icon(
-                    imageVector = CadenceLineIcons.ChevronRight,
-                    contentDescription = null,
-                    tint = colors.tertiary,
-                    modifier = Modifier.size(16.dp),
-                )
-            }
-            Spacer(Modifier.height(10.dp))
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(
-                    text = firstTomorrow.name,
-                    color = colors.ink,
-                    style = LinenCobaltTypography.cardTitle.copy(fontSize = 15.sp),
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f),
-                )
-                Spacer(Modifier.width(8.dp))
-                Text(
-                    text = firstTomorrow.room.ifBlank { "地点待定" },
-                    color = colors.secondary,
-                    style = LinenCobaltTypography.rowSub,
-                    maxLines = 1,
-                )
-            }
-        }
+        TodayNextClassPreviewSection(
+            label = "明日预告",
+            date = tomorrowDate,
+            firstCourse = tomorrowCourses.first(),
+            courseCount = tomorrowCourses.size,
+            onJumpToDate = onJumpToDate,
+        )
     }
 }

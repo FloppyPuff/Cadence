@@ -50,6 +50,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.ReadOnlyComposable
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -157,29 +158,44 @@ private val TIME_AXIS_WIDTH_FULL = 42.dp
 private val TIME_AXIS_WIDTH_COMPACT = 26.dp
 private val TodayColumnHighlightShape = ContinuousRoundedCornerShape(10.dp)
 
-private val HeaderDateNormalStyle = LinenCobaltTypography.chartLabel.copy(
-    fontSize = 12.sp,
-    fontWeight = FontWeight.Medium,
-)
-private val HeaderDateTodayStyle = LinenCobaltTypography.chartLabel.copy(
-    fontSize = 12.sp,
-    fontWeight = FontWeight.Bold,
-)
-private val TimeAxisNodeStyle = LinenCobaltTypography.monoSmall.copy(
-    fontFamily = DisplayFontFamily,
-    fontSize = 12.sp,
-    fontWeight = FontWeight.SemiBold,
-)
-private val TimeAxisStartStyle = LinenCobaltTypography.monoSmall.copy(
-    fontFamily = DisplayFontFamily,
-    fontSize = 9.sp,
-    lineHeight = 11.sp,
-)
-private val TimeAxisEndStyle = LinenCobaltTypography.monoSmall.copy(
-    fontFamily = DisplayFontFamily,
-    fontSize = 8.5.sp,
-    lineHeight = 10.sp,
-)
+private val HeaderDateNormalStyle
+    @Composable
+    @ReadOnlyComposable
+    get() = LinenCobaltTypography.chartLabel.copy(
+        fontSize = 12.sp,
+        fontWeight = FontWeight.Medium,
+    )
+private val HeaderDateTodayStyle
+    @Composable
+    @ReadOnlyComposable
+    get() = LinenCobaltTypography.chartLabel.copy(
+        fontSize = 12.sp,
+        fontWeight = FontWeight.Bold,
+    )
+private val TimeAxisNodeStyle
+    @Composable
+    @ReadOnlyComposable
+    get() = LinenCobaltTypography.monoSmall.copy(
+        fontFamily = DisplayFontFamily,
+        fontSize = 12.sp,
+        fontWeight = FontWeight.SemiBold,
+    )
+private val TimeAxisStartStyle
+    @Composable
+    @ReadOnlyComposable
+    get() = LinenCobaltTypography.monoSmall.copy(
+        fontFamily = DisplayFontFamily,
+        fontSize = 9.sp,
+        lineHeight = 11.sp,
+    )
+private val TimeAxisEndStyle
+    @Composable
+    @ReadOnlyComposable
+    get() = LinenCobaltTypography.monoSmall.copy(
+        fontFamily = DisplayFontFamily,
+        fontSize = 8.5.sp,
+        lineHeight = 10.sp,
+    )
 
 private data class TimeAxisEntryLayout(
     val numberLayout: TextLayoutResult,
@@ -378,10 +394,22 @@ fun WeekScheduleScreen(
     val sharedCardShape = remember(cardCornerDp) { ContinuousRoundedCornerShape(cardCornerDp) }
     val textMeasurer = rememberTextMeasurer()
     // 全局仅测量一次左侧时间轴文字，所有 20 周共享绘制缓存（每翻一周省去 48 个节点建树与 36 次文字排版）
-    val timeAxisDrawCache = remember(maxNodes, slotMap, showTimeAxisTimes, colors.ink, colors.tertiary) {
-        val nodeStyle = TimeAxisNodeStyle.copy(color = colors.ink)
-        val startStyle = TimeAxisStartStyle.copy(color = colors.tertiary)
-        val endStyle = TimeAxisEndStyle.copy(color = colors.tertiary.copy(alpha = 0.78f))
+    val timeAxisNodeStyle = TimeAxisNodeStyle
+    val timeAxisStartStyle = TimeAxisStartStyle
+    val timeAxisEndStyle = TimeAxisEndStyle
+    val timeAxisDrawCache = remember(
+        maxNodes,
+        slotMap,
+        showTimeAxisTimes,
+        colors.ink,
+        colors.tertiary,
+        timeAxisNodeStyle,
+        timeAxisStartStyle,
+        timeAxisEndStyle,
+    ) {
+        val nodeStyle = timeAxisNodeStyle.copy(color = colors.ink)
+        val startStyle = timeAxisStartStyle.copy(color = colors.tertiary)
+        val endStyle = timeAxisEndStyle.copy(color = colors.tertiary.copy(alpha = 0.78f))
         TimeAxisDrawCache(
             entries = (1..maxNodes).map { nodeIndex ->
                 val slot = slotMap[nodeIndex]

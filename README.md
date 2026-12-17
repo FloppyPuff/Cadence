@@ -90,7 +90,7 @@ $env:JAVA_HOME = "C:\Program Files\Android\Android Studio\jbr"
 
 ## 设计
 
-界面遵循 **Linen Cobalt**：冷亚麻纸面秩序、钴蓝点睛、16 色莫兰迪课程卡。数字统一使用 Space Grotesk 等宽数字，中文正文使用系统无衬线，HEX / 路径使用等宽字体。
+界面遵循 **Linen Cobalt**：冷亚麻纸面秩序、钴蓝点睛、16 色莫兰迪课程卡。展示字体支持在「设置 → 外观与主题」中切换 Space Grotesk（默认）与 Google Sans Flex，数字统一开启等宽数字 `tnum`；中文正文使用系统无衬线，HEX / 路径使用等宽字体。
 
 ## 许可证
 
@@ -101,4 +101,5 @@ $env:JAVA_HOME = "C:\Program Files\Android\Android Studio\jbr"
 ## 致谢
 
 - [Space Grotesk](https://github.com/floriankarsten/space-grotesk)（SIL Open Font License 1.1，全文见 [licenses/OFL-SpaceGrotesk.txt](licenses/OFL-SpaceGrotesk.txt)）
+- [Google Sans Flex](https://github.com/googlefonts/googlesans-flex)（SIL Open Font License 1.1，全文见 [licenses/OFL-GoogleSansFlex.txt](licenses/OFL-GoogleSansFlex.txt)）
 - Jetpack Compose、Room、Hilt、Glance、WorkManager 等 Android 开源项目

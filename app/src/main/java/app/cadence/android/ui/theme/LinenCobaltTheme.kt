@@ -29,17 +29,17 @@ enum class LinenThemeMode {
     DARK,
 }
 
-private val LinenMaterialTypography = Typography(
-    displayLarge = LinenCobaltTypography.heroFigure,
-    headlineLarge = LinenCobaltTypography.largeTitle,
-    headlineMedium = LinenCobaltTypography.sectionHead,
-    titleLarge = LinenCobaltTypography.cardTitle,
-    titleMedium = LinenCobaltTypography.optionTitle,
-    bodyLarge = LinenCobaltTypography.rowLabel,
-    bodyMedium = LinenCobaltTypography.body,
-    labelLarge = LinenCobaltTypography.action,
-    labelMedium = LinenCobaltTypography.countPill,
-    labelSmall = LinenCobaltTypography.caption,
+private fun buildLinenMaterialTypography(typography: LinenTypography): Typography = Typography(
+    displayLarge = typography.heroFigure,
+    headlineLarge = typography.largeTitle,
+    headlineMedium = typography.sectionHead,
+    titleLarge = typography.cardTitle,
+    titleMedium = typography.optionTitle,
+    bodyLarge = typography.rowLabel,
+    bodyMedium = typography.body,
+    labelLarge = typography.action,
+    labelMedium = typography.countPill,
+    labelSmall = typography.caption,
 )
 
 /**
@@ -74,12 +74,16 @@ fun resolveDarkTheme(themeMode: LinenThemeMode): Boolean {
 fun LinenCobaltTheme(
     themeMode: LinenThemeMode = LinenThemeMode.SYSTEM,
     colorScheme: LinenColorScheme = LinenColorScheme.SOFT_BENTO,
+    displayFont: LinenDisplayFont = LinenDisplayFont.Default,
     hapticsEnabled: Boolean = true,
     motionSpeed: MotionSpeedPreset = MotionSpeedPreset.SMOOTH,
     content: @Composable () -> Unit,
 ) {
     val dark = resolveDarkTheme(themeMode)
     val colors = resolveLinenColors(scheme = colorScheme, isDark = dark)
+    val displayFontFamily = remember(displayFont) { resolveDisplayFontFamily(displayFont) }
+    val typography = remember(displayFont) { resolveLinenTypography(displayFont) }
+    val materialTypography = remember(typography) { buildLinenMaterialTypography(typography) }
 
     val reducedMotion = observeReducedMotionState()
     val haptics = rememberLinenHapticController(enabled = hapticsEnabled)
@@ -132,6 +136,8 @@ fun LinenCobaltTheme(
     CompositionLocalProvider(
         LocalLinenColors provides colors,
         LocalDarkTheme provides dark,
+        LocalDisplayFontFamily provides displayFontFamily,
+        LocalLinenTypography provides typography,
         LocalReducedMotion provides reducedMotion,
         LocalMotionSpeedPreset provides motionSpeed,
         LocalLinenHaptics provides haptics,
@@ -139,7 +145,7 @@ fun LinenCobaltTheme(
     ) {
         MaterialTheme(
             colorScheme = materialColorScheme,
-            typography = LinenMaterialTypography,
+            typography = materialTypography,
             shapes = LinenMaterialShapes,
             content = content,
         )

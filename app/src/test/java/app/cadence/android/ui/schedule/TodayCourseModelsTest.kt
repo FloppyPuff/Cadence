@@ -8,6 +8,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.time.LocalDate
 import java.time.LocalTime
 
 class TodayCourseModelsTest {
@@ -94,5 +95,22 @@ class TodayCourseModelsTest {
         assertEquals("45 分钟", formatTodayCountdown(45L))
         assertEquals("1 小时", formatTodayCountdown(60L))
         assertEquals("1 小时 25 分", formatTodayCountdown(85L))
+    }
+
+    @Test
+    fun `day relation drives contextual phase and en dash time range`() {
+        val today = LocalDate.of(2026, 12, 17)
+        assertEquals(TodayDayRelation.PAST, todayDayRelation(LocalDate.of(2026, 12, 16), today))
+        assertEquals(TodayDayRelation.TODAY, todayDayRelation(today, today))
+        assertEquals(TodayDayRelation.FUTURE, todayDayRelation(LocalDate.of(2026, 12, 18), today))
+
+        val course = buildTodayCourses(
+            listOf(dayItem(id = 1L, name = "计算机网络实验", startNode = 1, step = 2)),
+            slotMap,
+        ).single()
+        assertEquals("08:30–09:55", course.timeRangeText)
+        assertEquals(TodayCoursePhase.DONE, course.phaseFor(LocalTime.of(8, 0), TodayDayRelation.PAST))
+        assertEquals(TodayCoursePhase.UPCOMING, course.phaseFor(LocalTime.of(9, 0), TodayDayRelation.FUTURE))
+        assertEquals(TodayCoursePhase.ONGOING, course.phaseFor(LocalTime.of(9, 0), TodayDayRelation.TODAY))
     }
 }

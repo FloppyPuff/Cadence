@@ -36,13 +36,14 @@ import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.cadence.android.domain.model.CourseConflictGroup
@@ -56,9 +57,11 @@ import app.cadence.android.ui.theme.LinenCobaltStroke
 import app.cadence.android.ui.theme.LinenCobaltTypography
 import app.cadence.android.ui.motion.rememberEffectiveMotionSpeed
 import app.cadence.android.ui.theme.CadenceMotion
+import app.cadence.android.ui.theme.LinenCoursePalette
 import app.cadence.android.ui.theme.LocalLinenColors
 import app.cadence.android.ui.theme.rememberReducedMotion
 import java.time.LocalTime
+import kotlin.math.roundToInt
 
 private data class BentoBlock(
     val startFraction: Float,
@@ -67,8 +70,9 @@ private data class BentoBlock(
 )
 
 private const val SPECTRUM_START_MINUTES = 8 * 60
-private const val SPECTRUM_END_MINUTES = 21 * 60
-private const val SPECTRUM_SPAN_MINUTES = SPECTRUM_END_MINUTES - SPECTRUM_START_MINUTES
+private const val SPECTRUM_EXTENDED_THRESHOLD_MINUTES = 20 * 60
+private const val SPECTRUM_DEFAULT_END_MINUTES = 20 * 60
+private const val SPECTRUM_EXTENDED_END_MINUTES = 22 * 60
 
 /**
  * 方案 C 的晨昏微光：按真实时段在页面顶部叠一层极淡的环境光，
@@ -120,7 +124,7 @@ internal fun TodayAmbientGlow(
  */
 @Composable
 internal fun TodayBentoBody(
-    isToday: Boolean,
+    dayRelation: TodayDayRelation,
     uiCourses: List<TodayCourseUi>,
     nowTime: LocalTime,
     sourceTag: String,
@@ -130,40 +134,110 @@ internal fun TodayBentoBody(
 ) {
     val colors = LocalLinenColors.current
     val haptics = LocalLinenHaptics.current
+    val isToday = dayRelation == TodayDayRelation.TODAY
     val labAccent = remember(colors.isDark, colors.success, colors.secondary) {
         lerp(colors.success, colors.secondary, 0.55f)
     }
-    val labCardTint = remember(colors.card, labAccent, colors.isDark) {
-        lerp(colors.card, labAccent, if (colors.isDark) 0.08f else 0.05f)
+    val phases = remember(uiCourses, nowTime, dayRelation) {
+        uiCourses.map { course ->
+            course.phaseFor(if (dayRelation == TodayDayRelation.TODAY) nowTime else null, dayRelation)
+        }
     }
-    val labSoft = labAccent.copy(alpha = if (colors.isDark) 0.16f else 0.13f)
-    val now: LocalTime? = if (isToday) nowTime else null
     val totalPeriods = remember(uiCourses) { uiCourses.sumOf { it.periods } }
     val labCount = remember(uiCourses) { uiCourses.count { it.isLab } }
+    val theoryCount = uiCourses.size - labCount
+    val remainingPeriods = remember(uiCourses, phases) {
+        uiCourses.indices.sumOf { index ->
+            if (phases[index] == TodayCoursePhase.DONE) 0 else uiCourses[index].periods
+        }
+    }
 
-    val blocks = remember(uiCourses, colors.lavenderPeak, labAccent) {
+    // 默认严格使用 08:00–20:00 四小时等距刻度；仅当最晚课程确实晚于 20:00 才扩展到 22:00
+    val maxEndMinutes = remember(uiCourses) {
+        uiCourses.mapNotNull { course ->
+            course.end?.let { it.hour * 60 + it.minute }
+        }.maxOrNull() ?: (SPECTRUM_EXTENDED_THRESHOLD_MINUTES + 1)
+    }
+    val spectrumEndMinutes = if (maxEndMinutes > SPECTRUM_EXTENDED_THRESHOLD_MINUTES) {
+        SPECTRUM_EXTENDED_END_MINUTES
+    } else {
+        SPECTRUM_DEFAULT_END_MINUTES
+    }
+    val spectrumSpanMinutes = spectrumEndMinutes - SPECTRUM_START_MINUTES
+    val blocks = remember(uiCourses, colors.lavenderPeak, labAccent, spectrumEndMinutes) {
         uiCourses.mapNotNull { course ->
             val start = course.start ?: return@mapNotNull null
             val end = course.end ?: return@mapNotNull null
             val startMinutes = (start.hour * 60 + start.minute)
-                .coerceIn(SPECTRUM_START_MINUTES, SPECTRUM_END_MINUTES)
+                .coerceIn(SPECTRUM_START_MINUTES, spectrumEndMinutes)
             val endMinutes = (end.hour * 60 + end.minute)
-                .coerceIn(SPECTRUM_START_MINUTES, SPECTRUM_END_MINUTES)
+                .coerceIn(SPECTRUM_START_MINUTES, spectrumEndMinutes)
             if (endMinutes <= startMinutes) return@mapNotNull null
             BentoBlock(
-                startFraction = (startMinutes - SPECTRUM_START_MINUTES).toFloat() / SPECTRUM_SPAN_MINUTES,
-                widthFraction = (endMinutes - startMinutes).toFloat() / SPECTRUM_SPAN_MINUTES,
+                startFraction = (startMinutes - SPECTRUM_START_MINUTES).toFloat() / spectrumSpanMinutes,
+                widthFraction = (endMinutes - startMinutes).toFloat() / spectrumSpanMinutes,
                 color = if (course.isLab) labAccent else colors.lavenderPeak,
             )
         }
     }
     val nowMinutes = nowTime.hour * 60 + nowTime.minute
     val needleFraction = if (
-        isToday && nowMinutes in SPECTRUM_START_MINUTES..SPECTRUM_END_MINUTES
+        isToday && nowMinutes in SPECTRUM_START_MINUTES..spectrumEndMinutes
     ) {
-        (nowMinutes - SPECTRUM_START_MINUTES).toFloat() / SPECTRUM_SPAN_MINUTES
+        (nowMinutes - SPECTRUM_START_MINUTES).toFloat() / spectrumSpanMinutes
     } else {
         null
+    }
+    val nowTimeText = remember(nowTime) {
+        "%02d:%02d".format(nowTime.hour, nowTime.minute)
+    }
+    val axisTicks = remember(spectrumEndMinutes) {
+        val span = (spectrumEndMinutes - SPECTRUM_START_MINUTES).toFloat()
+        if (spectrumEndMinutes == SPECTRUM_EXTENDED_END_MINUTES) {
+            listOf(
+                "08:00" to 0f,
+                "12:00" to (4 * 60) / span,
+                "16:00" to (8 * 60) / span,
+                "20:00" to (12 * 60) / span,
+                "22:00" to 1f,
+            )
+        } else {
+            listOf(
+                "08:00" to 0f,
+                "12:00" to (4 * 60) / span,
+                "16:00" to (8 * 60) / span,
+                "20:00" to 1f,
+            )
+        }
+    }
+
+    val specTitle = if (isToday) "今日节奏光谱" else "当日节奏光谱"
+    val kpi1Label = if (isToday) "今日堂数" else "当日堂数"
+    val kpi3Value: String
+    val kpi3Label: String
+    val kpi3Small: Boolean
+    when (dayRelation) {
+        TodayDayRelation.TODAY -> {
+            if (remainingPeriods <= 0) {
+                kpi3Label = "今日状态"
+                kpi3Value = "已完结"
+                kpi3Small = true
+            } else {
+                kpi3Label = "剩余课时"
+                kpi3Value = remainingPeriods.toString()
+                kpi3Small = false
+            }
+        }
+        TodayDayRelation.PAST -> {
+            kpi3Label = "状态"
+            kpi3Value = "已完结"
+            kpi3Small = true
+        }
+        TodayDayRelation.FUTURE -> {
+            kpi3Label = "首节时间"
+            kpi3Value = uiCourses.firstOrNull()?.startClock ?: "--:--"
+            kpi3Small = true
+        }
     }
 
     val openDetail: (TodayCourseUi) -> Unit = remember(onOpenCourseDetail, sourceTag, haptics) {
@@ -206,7 +280,7 @@ internal fun TodayBentoBody(
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(
-                text = "今日节奏光谱",
+                text = specTitle,
                 color = colors.secondary,
                 style = LinenCobaltTypography.caption.copy(
                     fontSize = 11.sp,
@@ -214,18 +288,18 @@ internal fun TodayBentoBody(
                 ),
                 modifier = Modifier.weight(1f),
             )
-            BentoLegendDot(color = colors.lavenderPeak, label = "理论")
+            BentoLegendDot(color = colors.lavenderPeak, label = "理论", count = theoryCount)
             Spacer(Modifier.width(12.dp))
-            BentoLegendDot(color = labAccent, label = "实验")
+            BentoLegendDot(color = labAccent, label = "实验", count = labCount)
         }
-        Spacer(Modifier.height(12.dp))
-        Box(
+        Spacer(Modifier.height(10.dp))
+        Layout(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(22.dp)
+                .height(42.dp)
                 .drawBehind {
+                    val trackTop = 22.dp.toPx()
                     val trackHeight = 16.dp.toPx()
-                    val trackTop = (size.height - trackHeight) / 2f
                     val trackRadius = CornerRadius(6.dp.toPx(), 6.dp.toPx())
                     drawRoundRect(
                         color = colors.well,
@@ -239,12 +313,11 @@ internal fun TodayBentoBody(
                             .coerceAtLeast(2.dp.toPx())
                             .coerceAtMost((size.width - left).coerceAtLeast(0f))
                         if (blockWidth > 0f) {
-                            // 紫雾/柔和渐变填充 + 顶部 2dp 细亮线
                             drawRoundRect(
                                 brush = Brush.verticalGradient(
                                     colorStops = arrayOf(
                                         0f to block.color.copy(alpha = if (colors.isDark) 0.42f else 0.36f),
-                                        0.7f to block.color.copy(alpha = if (colors.isDark) 0.14f else 0.14f),
+                                        0.7f to block.color.copy(alpha = 0.14f),
                                         1f to block.color.copy(alpha = 0.04f),
                                     ),
                                     startY = trackTop,
@@ -257,60 +330,87 @@ internal fun TodayBentoBody(
                             drawRoundRect(
                                 color = block.color,
                                 topLeft = Offset(left, trackTop),
-                                size = Size(blockWidth, 2.dp.toPx()),
-                                cornerRadius = CornerRadius(1.dp.toPx(), 1.dp.toPx()),
+                                size = Size(blockWidth, 2.5.dp.toPx()),
+                                cornerRadius = CornerRadius(1.25.dp.toPx(), 1.25.dp.toPx()),
                             )
                         }
                     }
                     if (needleFraction != null) {
                         val x = size.width * needleFraction
                         drawLine(
-                            color = colors.lavenderPeak,
-                            start = Offset(x, 0f),
-                            end = Offset(x, size.height),
-                            strokeWidth = 2.dp.toPx(),
+                            color = colors.ink,
+                            start = Offset(x, 21.dp.toPx()),
+                            end = Offset(x, trackTop + trackHeight + 1.5.dp.toPx()),
+                            strokeWidth = 1.5.dp.toPx(),
                             cap = StrokeCap.Round,
                         )
                         drawCircle(
-                            color = colors.lavenderPeak,
-                            radius = 2.5.dp.toPx(),
-                            center = Offset(x, 2.5.dp.toPx()),
+                            color = colors.card,
+                            radius = 5.dp.toPx(),
+                            center = Offset(x, trackTop),
+                        )
+                        drawCircle(
+                            color = colors.ink,
+                            radius = 3.dp.toPx(),
+                            center = Offset(x, trackTop),
                         )
                     }
                 },
-        )
-        Spacer(Modifier.height(4.dp))
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-        ) {
-            listOf("08:00", "12:00", "16:00", "21:00").forEach { label ->
-                Text(
-                    text = label,
-                    color = colors.tertiary,
-                    style = LinenCobaltTypography.monoSmall.copy(fontSize = 9.5.sp),
-                    maxLines = 1,
-                )
+            content = {
+                if (needleFraction != null) {
+                    Text(
+                        text = nowTimeText,
+                        color = colors.paper,
+                        style = LinenCobaltTypography.countPill.copy(
+                            fontSize = 9.5.sp,
+                            lineHeight = 12.sp,
+                            fontWeight = FontWeight.Bold,
+                        ),
+                        maxLines = 1,
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(5.dp))
+                            .background(colors.ink)
+                            .padding(horizontal = 5.dp, vertical = 1.5.dp),
+                    )
+                }
+            },
+        ) { measurables, constraints ->
+            val width = constraints.maxWidth
+            val height = constraints.maxHeight
+            val placeable = measurables.firstOrNull()?.measure(Constraints())
+            layout(width, height) {
+                if (placeable != null && needleFraction != null) {
+                    val centerX = width * needleFraction
+                    val x = (centerX - placeable.width / 2f)
+                        .roundToInt()
+                        .coerceIn(0, (width - placeable.width).coerceAtLeast(0))
+                    placeable.place(x, 0)
+                }
             }
         }
-        Spacer(Modifier.height(16.dp))
+        Spacer(Modifier.height(4.dp))
+        SpectrumTimeAxis(ticks = axisTicks)
+        Spacer(Modifier.height(14.dp))
         Row(modifier = Modifier.fillMaxWidth()) {
-            BentoMetric(value = uiCourses.size.toString(), label = "今日堂数", modifier = Modifier.weight(1f))
+            BentoMetric(value = uiCourses.size.toString(), label = kpi1Label, modifier = Modifier.weight(1f))
             BentoMetric(value = totalPeriods.toString(), label = "总课时", modifier = Modifier.weight(1f))
-            BentoMetric(value = labCount.toString(), label = "实验课程", modifier = Modifier.weight(1f))
+            BentoMetric(
+                value = kpi3Value,
+                label = kpi3Label,
+                smallText = kpi3Small,
+                modifier = Modifier.weight(1f),
+            )
         }
     }
 
-    Spacer(Modifier.height(14.dp))
+    Spacer(Modifier.height(12.dp))
 
-    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        uiCourses.forEach { course ->
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        uiCourses.forEachIndexed { index, course ->
             TodayBentoCourseCard(
                 course = course,
-                phase = course.phase(now, isToday),
+                phase = phases[index],
                 labAccent = labAccent,
-                labCardTint = labCardTint,
-                labSoft = labSoft,
                 sourceTag = sourceTag,
                 viewportClipProvider = viewportClipProvider,
                 onClick = { openDetail(course) },
@@ -320,24 +420,69 @@ internal fun TodayBentoBody(
     }
 }
 
+/** 线性时间刻度轴：按真实分钟比例定位首/中/末刻度，避免均分错位。 */
+@Composable
+private fun SpectrumTimeAxis(ticks: List<Pair<String, Float>>) {
+    val colors = LocalLinenColors.current
+    val style = LinenCobaltTypography.monoSmall.copy(fontSize = 9.5.sp)
+    Layout(
+        modifier = Modifier.fillMaxWidth(),
+        content = {
+            ticks.forEach { (label, _) ->
+                Text(
+                    text = label,
+                    color = colors.tertiary,
+                    style = style,
+                    maxLines = 1,
+                )
+            }
+        },
+    ) { measurables, constraints ->
+        val width = constraints.maxWidth
+        val placeables = measurables.map { it.measure(Constraints()) }
+        val height = placeables.maxOfOrNull { it.height } ?: 0
+        layout(width, height) {
+            placeables.forEachIndexed { index, placeable ->
+                val fraction = ticks[index].second
+                val x = when (index) {
+                    0 -> 0
+                    placeables.lastIndex -> (width - placeable.width).coerceAtLeast(0)
+                    else -> (width * fraction - placeable.width / 2f)
+                        .roundToInt()
+                        .coerceIn(0, (width - placeable.width).coerceAtLeast(0))
+                }
+                placeable.place(
+                    x = x,
+                    y = ((height - placeable.height) / 2f).roundToInt().coerceAtLeast(0),
+                )
+            }
+        }
+    }
+}
+
 @Composable
 private fun BentoLegendDot(
     color: Color,
     label: String,
+    count: Int,
 ) {
     val colors = LocalLinenColors.current
-    Row(verticalAlignment = Alignment.CenterVertically) {
+    val dimmed = count == 0
+    Row(
+        modifier = Modifier.graphicsLayer { alpha = if (dimmed) 0.45f else 1f },
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
         Box(
             modifier = Modifier
-                .size(8.dp)
-                .clip(RoundedCornerShape(2.dp))
+                .size(7.dp)
+                .clip(RoundedCornerShape(2.5.dp))
                 .background(color),
         )
         Spacer(Modifier.width(4.dp))
         Text(
-            text = label,
-            color = colors.tertiary,
-            style = LinenCobaltTypography.caption.copy(fontSize = 10.sp),
+            text = "$label $count",
+            color = colors.secondary,
+            style = LinenCobaltTypography.caption.copy(fontSize = 10.5.sp),
             maxLines = 1,
         )
     }
@@ -348,6 +493,7 @@ private fun BentoMetric(
     value: String,
     label: String,
     modifier: Modifier = Modifier,
+    smallText: Boolean = false,
 ) {
     val colors = LocalLinenColors.current
     Column(
@@ -358,17 +504,17 @@ private fun BentoMetric(
             text = value,
             color = colors.ink,
             style = LinenCobaltTypography.countPill.copy(
-                fontSize = 14.sp,
-                lineHeight = 18.sp,
+                fontSize = if (smallText) 14.sp else 17.sp,
+                lineHeight = if (smallText) 20.sp else 22.sp,
                 fontWeight = FontWeight.Bold,
             ),
             maxLines = 1,
         )
-        Spacer(Modifier.height(2.dp))
+        Spacer(Modifier.height(3.dp))
         Text(
             text = label,
-            color = colors.tertiary,
-            style = LinenCobaltTypography.caption.copy(fontSize = 10.sp),
+            color = colors.secondary,
+            style = LinenCobaltTypography.caption.copy(fontSize = 11.sp),
             maxLines = 1,
         )
     }
@@ -379,8 +525,6 @@ private fun TodayBentoCourseCard(
     course: TodayCourseUi,
     phase: TodayCoursePhase,
     labAccent: Color,
-    labCardTint: Color,
-    labSoft: Color,
     sourceTag: String,
     viewportClipProvider: () -> Rect?,
     onClick: () -> Unit,
@@ -393,20 +537,25 @@ private fun TodayBentoCourseCard(
     val isOngoing = phase == TodayCoursePhase.ONGOING
     val isMenuFocused = LocalActiveContextMenuAnchorKey.current == anchorKey
     val reducedMotion = rememberReducedMotion()
-    val cardAlpha by animateFloatAsState(
-        targetValue = if (isDone && !isMenuFocused) 0.55f else 1f,
+    val contentAlpha by animateFloatAsState(
+        targetValue = if (isDone && !isMenuFocused) 0.58f else 1f,
         animationSpec = if (reducedMotion) snap() else tween(durationMillis = 160),
-        label = "bentoCourseCardAlpha",
+        label = "bentoCourseContentAlpha",
     )
     val isLab = course.isLab
-    val cardBg = if (isLab) labCardTint else colors.card
-    // 已完成卡片整体以 0.55f 合成在 paper 上，锚点底色同步按真实视觉合成色对齐，避免落位亮暗跳变
-    val anchorSurfaceColor = if (isDone) lerp(colors.paper, cardBg, 0.55f) else cardBg
-    val blockColor = if (isLab) labAccent else colors.lavenderPeak
-    val trackColor = if (isLab) labAccent else colors.lavenderPeak
-    val borderColor = if (isOngoing) colors.lavenderPeak else colors.hairline
+    val courseStyle = remember(course.item.course.colorHex, colors.isDark) {
+        LinenCoursePalette.resolveCardStyle(
+            colorHex = course.item.course.colorHex,
+            isDark = colors.isDark,
+            cardAlpha = 1f,
+        )
+    }
+    val courseAccent = courseStyle.accentBar
+    val courseAccentText = remember(courseAccent, colors.ink, colors.isDark) {
+        if (colors.isDark) courseAccent else lerp(courseAccent, colors.ink, 0.22f)
+    }
+    val borderColor = if (isOngoing) courseAccent else colors.hairline
     val borderWidth = if (isOngoing) 0.9.dp else LinenCobaltStroke.hairline
-    val chipShape = RoundedCornerShape(8.dp)
 
     Column(
         modifier = Modifier
@@ -414,16 +563,15 @@ private fun TodayBentoCourseCard(
             .motionAnchor(
                 key = anchorKey,
                 cornerRadiusDp = 20f,
-                surfaceColor = anchorSurfaceColor,
+                surfaceColor = colors.card,
                 accentColor = Color.Transparent,
                 viewportClipProvider = viewportClipProvider,
                 respectBottomOccludingBar = true,
             )
             .motionPressScale(suppressPressed = isMenuFocused)
-            .graphicsLayer { alpha = cardAlpha }
             .linenBentoCardSurface(
                 shape = TodayCourseShape,
-                backgroundColor = cardBg,
+                backgroundColor = colors.card,
                 elevation = 12.dp,
                 darkBorderWidth = borderWidth,
                 darkBorderColor = borderColor,
@@ -440,28 +588,21 @@ private fun TodayBentoCourseCard(
                 val top = 12.dp.toPx()
                 val bottom = size.height - 12.dp.toPx()
                 if (bottom <= top) return@drawBehind
-                if (isLab) {
-                    drawLine(
-                        color = trackColor,
-                        start = Offset(x, top),
-                        end = Offset(x, bottom),
-                        strokeWidth = 2.5.dp.toPx(),
-                        pathEffect = PathEffect.dashPathEffect(
-                            floatArrayOf(3.dp.toPx(), 3.dp.toPx()),
-                        ),
-                    )
-                } else {
-                    drawRoundRect(
-                        color = trackColor,
-                        topLeft = Offset(x - 1.5.dp.toPx(), top),
-                        size = Size(3.dp.toPx(), bottom - top),
-                        cornerRadius = CornerRadius(1.5.dp.toPx(), 1.5.dp.toPx()),
-                    )
-                }
+                drawRoundRect(
+                    color = courseAccent,
+                    topLeft = Offset(x - 1.5.dp.toPx(), top),
+                    size = Size(3.dp.toPx(), bottom - top),
+                    cornerRadius = CornerRadius(1.5.dp.toPx(), 1.5.dp.toPx()),
+                )
             }
             .padding(start = 16.dp, end = 14.dp, top = 13.dp, bottom = 13.dp),
     ) {
-        Row(verticalAlignment = Alignment.Top) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .graphicsLayer { alpha = contentAlpha },
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
             Column(modifier = Modifier.width(44.dp)) {
                 Text(
                     text = course.startClock ?: "--:--",
@@ -483,57 +624,81 @@ private fun TodayBentoCourseCard(
             }
             Spacer(Modifier.width(10.dp))
             Column(modifier = Modifier.weight(1f)) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    if (isDone) {
-                        Icon(
-                            imageVector = CadenceLineIcons.Check,
-                            contentDescription = null,
-                            tint = colors.tertiary,
-                            modifier = Modifier.size(11.dp),
-                        )
-                        Spacer(Modifier.width(4.dp))
-                    }
-                    if (isOngoing) {
-                        Box(
-                            modifier = Modifier
-                                .size(7.dp)
-                                .background(colors.lavenderPeak, CircleShape),
-                        )
-                        Spacer(Modifier.width(5.dp))
-                    }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
                     Text(
                         text = course.name,
                         color = colors.ink,
-                        style = LinenCobaltTypography.cardTitle.copy(fontSize = 15.sp),
+                        style = LinenCobaltTypography.cardTitle.copy(
+                            fontSize = 14.5.sp,
+                            lineHeight = 20.sp,
+                            fontWeight = FontWeight.SemiBold,
+                        ),
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f),
+                        modifier = Modifier.weight(1f, fill = false),
                     )
-                    Spacer(Modifier.width(6.dp))
-                    Text(
-                        text = course.sectionShort,
-                        color = colors.tertiary,
-                        style = LinenCobaltTypography.monoSmall.copy(fontSize = 10.sp),
-                        maxLines = 1,
-                    )
-                    Spacer(Modifier.width(4.dp))
-                    Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
-                        repeat(course.periods.coerceAtMost(8)) {
+                    if (isOngoing) {
+                        Spacer(Modifier.width(6.dp))
+                        Row(
+                            modifier = Modifier
+                                .clip(CircleShape)
+                                .background(
+                                    courseAccent.copy(alpha = if (colors.isDark) 0.18f else 0.14f),
+                                )
+                                .padding(horizontal = 6.dp, vertical = 2.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
                             Box(
                                 modifier = Modifier
-                                    .width(3.dp)
-                                    .height(9.dp)
-                                    .background(blockColor, RoundedCornerShape(1.dp)),
+                                    .size(5.dp)
+                                    .background(courseAccent, CircleShape),
+                            )
+                            Spacer(Modifier.width(3.dp))
+                            Text(
+                                text = "进行中",
+                                color = courseAccentText,
+                                style = LinenCobaltTypography.caption.copy(
+                                    fontSize = 10.sp,
+                                    lineHeight = 12.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                ),
+                                maxLines = 1,
+                            )
+                        }
+                    }
+                    if (isLab) {
+                        Spacer(Modifier.width(6.dp))
+                        Row(
+                            modifier = Modifier
+                                .clip(CircleShape)
+                                .background(
+                                    colors.success.copy(alpha = if (colors.isDark) 0.16f else 0.12f),
+                                )
+                                .padding(horizontal = 7.dp, vertical = 2.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(
+                                text = "实验",
+                                color = colors.success,
+                                style = LinenCobaltTypography.caption.copy(
+                                    fontSize = 10.sp,
+                                    lineHeight = 12.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                ),
+                                maxLines = 1,
                             )
                         }
                     }
                 }
-                Spacer(Modifier.height(9.dp))
+                Spacer(Modifier.height(6.dp))
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     if (course.room.isNotBlank()) {
                         Row(
                             modifier = Modifier
-                                .clip(chipShape)
+                                .clip(CircleShape)
                                 .background(colors.well)
                                 .padding(horizontal = 7.dp, vertical = 3.dp),
                             verticalAlignment = Alignment.CenterVertically,
@@ -565,29 +730,35 @@ private fun TodayBentoCourseCard(
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.weight(1f),
                     )
-                    if (isLab) {
-                        Spacer(Modifier.width(6.dp))
-                        Row(
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(6.dp))
-                                .background(labSoft)
-                                .padding(horizontal = 6.dp, vertical = 3.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
+                }
+            }
+            Spacer(Modifier.width(8.dp))
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    text = course.sectionShort,
+                    color = colors.secondary,
+                    style = LinenCobaltTypography.monoSmall.copy(
+                        fontSize = 10.5.sp,
+                        fontWeight = FontWeight.SemiBold,
+                    ),
+                    maxLines = 1,
+                )
+                Spacer(Modifier.width(5.dp))
+                if (isDone) {
+                    Icon(
+                        imageVector = CadenceLineIcons.Check,
+                        contentDescription = null,
+                        tint = colors.secondary,
+                        modifier = Modifier.size(13.dp),
+                    )
+                } else {
+                    Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+                        repeat(course.periods.coerceAtMost(8)) {
                             Box(
                                 modifier = Modifier
-                                    .size(4.dp)
-                                    .background(labAccent, CircleShape),
-                            )
-                            Spacer(Modifier.width(4.dp))
-                            Text(
-                                text = "实验",
-                                color = labAccent,
-                                style = LinenCobaltTypography.caption.copy(
-                                    fontSize = 10.sp,
-                                    fontWeight = FontWeight.Medium,
-                                ),
-                                maxLines = 1,
+                                    .width(3.dp)
+                                    .height(10.dp)
+                                    .background(courseAccent, RoundedCornerShape(1.dp)),
                             )
                         }
                     }

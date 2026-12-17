@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.ReadOnlyComposable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -64,12 +65,15 @@ import app.cadence.android.ui.theme.buildContinuousRoundedRectPath
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 
-private val ConflictBadgeTextStyle = LinenCobaltTypography.monoSmall.copy(
-    fontFamily = DisplayFontFamily,
-    fontSize = 9.sp,
-    lineHeight = 11.sp,
-    fontWeight = FontWeight.Bold,
-)
+private val ConflictBadgeTextStyle: TextStyle
+    @Composable
+    @ReadOnlyComposable
+    get() = LinenCobaltTypography.monoSmall.copy(
+        fontFamily = DisplayFontFamily,
+        fontSize = 9.sp,
+        lineHeight = 11.sp,
+        fontWeight = FontWeight.Bold,
+    )
 
 /**
  * 7 列窄卡课名均衡换行：`Heading` 档位使用 Balanced 策略 + 中文短语断行，
