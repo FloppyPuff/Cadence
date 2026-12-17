@@ -2,6 +2,7 @@ package app.cadence.android.ui.schedule
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
@@ -35,17 +36,21 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlin.math.roundToInt
 import app.cadence.android.data.local.db.entity.CourseWithNodes
 import app.cadence.android.data.local.db.entity.TimeSlotEntity
 import app.cadence.android.domain.model.CourseConflictGroup
@@ -151,7 +156,9 @@ fun CourseDetailScreen(
     } else {
         null
     }
-    val weeksText = WeekRangeFormatter.format(activeItem.node.weeks)
+    val weeksText = remember(activeItem.node.weeks) {
+        formatCourseDetailWeeks(activeItem.node.weeks)
+    }
     val teacherText = activeItem.node.teacher
         .takeIf { it.isNotBlank() }
         ?.let(CourseCardFormatter::formatTeachers)
@@ -239,7 +246,7 @@ fun CourseDetailScreen(
                         val tabLabels = remember(displayItems, isSameCourseMultiSlot) {
                             if (isSameCourseMultiSlot) {
                                 displayItems.map { item ->
-                                    WeekRangeFormatter.format(item.node.weeks).take(8)
+                                    formatCourseDetailWeeks(item.node.weeks)
                                 }
                             } else {
                                 displayItems.mapIndexed { idx, item ->
@@ -289,6 +296,7 @@ fun CourseDetailScreen(
                         creditText = creditText,
                         noteText = actualNote,
                         accentColor = accentBarColor,
+                        accentTextColor = accentTextColor,
                     )
                 }
             }
@@ -368,13 +376,16 @@ private fun CourseDetailHero(
     val colors = LocalLinenColors.current
     Column(modifier = Modifier.fillMaxWidth()) {
         Row(
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(IntrinsicSize.Min),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Box(
                 modifier = Modifier
+                    .padding(vertical = 3.dp)
                     .width(4.dp)
-                    .height(24.dp)
+                    .fillMaxHeight()
                     .background(accentBarColor, CircleShape),
             )
             Spacer(Modifier.width(12.dp))
@@ -497,6 +508,12 @@ private fun CourseDualInfoCards(
     val haptics = LocalLinenHaptics.current
     val copyInteraction = remember { MutableInteractionSource() }
     val canCopyRoom = roomText.isNotBlank()
+    val primaryTextStyle = LinenCobaltTypography.cardTitle.copy(
+        fontSize = 16.sp,
+        lineHeight = 22.sp,
+        fontWeight = FontWeight.SemiBold,
+    )
+    val secondaryTextLineHeight = 20.sp
 
     Row(
         modifier = Modifier
@@ -514,18 +531,15 @@ private fun CourseDualInfoCards(
                     elevation = 14.dp,
                 )
                 .padding(16.dp),
-            verticalArrangement = Arrangement.SpaceBetween,
+            verticalArrangement = Arrangement.Top,
         ) {
             DetailLabel(icon = CadenceLineIcons.Clock, text = "上课时间")
+            Spacer(Modifier.height(16.dp))
             Column(modifier = Modifier.fillMaxWidth()) {
                 Text(
                     text = timeMainText,
                     color = colors.ink,
-                    style = LinenCobaltTypography.cardTitle.copy(
-                        fontSize = 16.sp,
-                        lineHeight = 22.sp,
-                        fontWeight = FontWeight.SemiBold,
-                    ),
+                    style = primaryTextStyle,
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
                 )
@@ -536,7 +550,7 @@ private fun CourseDualInfoCards(
                         color = accentTextColor,
                         style = LinenCobaltTypography.countPill.copy(
                             fontSize = 14.sp,
-                            lineHeight = 20.sp,
+                            lineHeight = secondaryTextLineHeight,
                             fontWeight = FontWeight.Medium,
                         ),
                         maxLines = 1,
@@ -571,30 +585,30 @@ private fun CourseDualInfoCards(
                     elevation = 14.dp,
                 )
                 .padding(16.dp),
-            verticalArrangement = Arrangement.SpaceBetween,
+            verticalArrangement = Arrangement.Top,
         ) {
             DetailLabel(icon = CadenceLineIcons.LocationPin, text = "上课教室")
+            Spacer(Modifier.height(16.dp))
             Column(modifier = Modifier.fillMaxWidth()) {
                 Text(
                     text = if (canCopyRoom) roomText else "未填写",
                     color = if (canCopyRoom) colors.ink else colors.tertiary,
-                    style = LinenCobaltTypography.cardTitle.copy(
-                        fontSize = 16.sp,
-                        lineHeight = 22.sp,
-                        fontWeight = FontWeight.SemiBold,
-                    ),
+                    style = primaryTextStyle,
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
                 )
                 if (canCopyRoom) {
                     Spacer(Modifier.height(3.dp))
-                    Row(verticalAlignment = Alignment.CenterVertically) {
+                    Row(
+                        modifier = Modifier.height(20.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
                         Text(
                             text = "点击复制",
                             color = colors.tertiary,
                             style = LinenCobaltTypography.rowSub.copy(
                                 fontSize = 12.sp,
-                                lineHeight = 20.sp,
+                                lineHeight = secondaryTextLineHeight,
                             ),
                             maxLines = 1,
                         )
@@ -623,6 +637,7 @@ private fun CourseMetaCard(
     creditText: String?,
     noteText: String,
     accentColor: Color,
+    accentTextColor: Color,
 ) {
     val hasExtraRows = teacherText != null || creditText != null || noteText.isNotBlank()
     Column(
@@ -637,7 +652,7 @@ private fun CourseMetaCard(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(top = 16.dp, bottom = if (hasExtraRows) 12.dp else 16.dp),
+                .padding(top = 16.dp, bottom = if (hasExtraRows) 18.dp else 16.dp),
         ) {
             DetailInfoRow(
                 icon = CadenceLineIcons.CalendarGrid,
@@ -650,6 +665,7 @@ private fun CourseMetaCard(
                 courseWeeks = courseWeeks,
                 currentWeek = currentWeek,
                 accentColor = accentColor,
+                accentTextColor = accentTextColor,
             )
         }
         if (hasExtraRows) {
@@ -686,22 +702,29 @@ private fun CourseMetaCard(
     }
 }
 
-/** 轻量周次光谱：按学期总周数动态分段，区分未上课 / 已安排 / 当前周，并附首/当前/末刻度。 */
+/** 轻量周次光谱：按学期总周数动态分段，区分未上课 / 已安排 / 当前周，当前周刻度按胶囊中心动态对位。 */
 @Composable
 private fun WeekSpectrumBar(
     totalWeeks: Int,
     courseWeeks: Set<Int>,
     currentWeek: Int?,
     accentColor: Color,
+    accentTextColor: Color,
 ) {
     val colors = LocalLinenColors.current
     val safeTotalWeeks = totalWeeks.coerceAtLeast(1)
+    val activeWeek = currentWeek?.coerceIn(1, safeTotalWeeks)
     val activeTint = accentColor.copy(alpha = if (colors.isDark) 0.42f else 0.34f)
     val trackColor = colors.borderControl
-    val tickStyle = LinenCobaltTypography.chartLabel.copy(
+    val dotSpacing = 3.dp
+    val minLabelGap = 8.dp
+    val edgeTickColor = colors.secondary.copy(alpha = 0.55f)
+    val edgeTickStyle = LinenCobaltTypography.chartLabel.copy(
         fontSize = 10.5.sp,
         lineHeight = 14.sp,
+        fontFeatureSettings = "tnum",
     )
+    val currentTickStyle = edgeTickStyle.copy(fontWeight = FontWeight.Medium)
 
     Column(
         modifier = Modifier
@@ -712,10 +735,10 @@ private fun WeekSpectrumBar(
             modifier = Modifier
                 .fillMaxWidth()
                 .height(6.dp),
-            horizontalArrangement = Arrangement.spacedBy(3.dp),
+            horizontalArrangement = Arrangement.spacedBy(dotSpacing),
         ) {
             for (week in 1..safeTotalWeeks) {
-                val isCurrent = currentWeek == week && week in courseWeeks
+                val isCurrent = activeWeek == week && week in courseWeeks
                 val segColor = when {
                     isCurrent -> accentColor
                     week in courseWeeks -> activeTint
@@ -731,31 +754,98 @@ private fun WeekSpectrumBar(
             }
         }
         Spacer(Modifier.height(6.dp))
-        Row(
+        Layout(
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Text(
-                text = "1",
-                color = colors.tertiary,
-                style = tickStyle,
-                maxLines = 1,
-            )
-            Text(
-                text = if (currentWeek != null) "第 $currentWeek 周" else "共 $safeTotalWeeks 周",
-                color = if (currentWeek != null) colors.secondary else colors.tertiary,
-                style = tickStyle.copy(
-                    fontWeight = if (currentWeek != null) FontWeight.Medium else FontWeight.Normal,
-                ),
-                maxLines = 1,
-            )
-            Text(
-                text = "$safeTotalWeeks",
-                color = colors.tertiary,
-                style = tickStyle,
-                maxLines = 1,
-            )
+            content = {
+                if (safeTotalWeeks > 1 || activeWeek == null) {
+                    Text(
+                        text = "1",
+                        color = edgeTickColor,
+                        style = edgeTickStyle,
+                        maxLines = 1,
+                    )
+                }
+                if (activeWeek != null) {
+                    Text(
+                        text = "第 $activeWeek 周",
+                        color = accentTextColor.copy(alpha = 0.90f),
+                        style = currentTickStyle,
+                        maxLines = 1,
+                    )
+                }
+                if (safeTotalWeeks > 1) {
+                    Text(
+                        text = "$safeTotalWeeks",
+                        color = edgeTickColor,
+                        style = edgeTickStyle,
+                        maxLines = 1,
+                    )
+                }
+            },
+        ) { measurables, constraints ->
+            val width = if (constraints.hasBoundedWidth) constraints.maxWidth else 0
+            val placeables = measurables.map { it.measure(Constraints()) }
+            val height = placeables.maxOfOrNull { it.height } ?: 0
+            layout(width, height) {
+                when {
+                    safeTotalWeeks <= 1 -> {
+                        val only = placeables.firstOrNull() ?: return@layout
+                        val x = if (activeWeek != null) {
+                            (width - only.width).coerceAtLeast(0) / 2f
+                        } else {
+                            0f
+                        }
+                        only.place(
+                            x = x.roundToInt(),
+                            y = ((height - only.height) / 2f).roundToInt().coerceAtLeast(0),
+                        )
+                    }
+                    activeWeek == null -> {
+                        val start = placeables[0]
+                        val end = placeables[1]
+                        start.place(
+                            x = 0,
+                            y = ((height - start.height) / 2f).roundToInt().coerceAtLeast(0),
+                        )
+                        end.place(
+                            x = (width - end.width).coerceAtLeast(0),
+                            y = ((height - end.height) / 2f).roundToInt().coerceAtLeast(0),
+                        )
+                    }
+                    else -> {
+                        val start = placeables[0]
+                        val current = placeables[1]
+                        val end = placeables[2]
+                        val gapPx = dotSpacing.toPx()
+                        val minLabelGapPx = minLabelGap.toPx()
+                        val dotWidth = (
+                            (width - gapPx * (safeTotalWeeks - 1)) / safeTotalWeeks
+                            ).coerceAtLeast(0f)
+                        val centerX = (activeWeek - 1) * (dotWidth + gapPx) + dotWidth / 2f
+                        val currentX = (centerX - current.width / 2f)
+                            .roundToInt()
+                            .coerceIn(0, (width - current.width).coerceAtLeast(0))
+                        val centerY = ((height - current.height) / 2f).roundToInt().coerceAtLeast(0)
+                        current.place(x = currentX, y = centerY)
+                        val showStart = activeWeek > 3 &&
+                            start.width + minLabelGapPx <= currentX.toFloat()
+                        val showEnd = activeWeek < safeTotalWeeks - 2 &&
+                            currentX + current.width + minLabelGapPx <= width - end.width
+                        if (showStart) {
+                            start.place(
+                                x = 0,
+                                y = ((height - start.height) / 2f).roundToInt().coerceAtLeast(0),
+                            )
+                        }
+                        if (showEnd) {
+                            end.place(
+                                x = (width - end.width).coerceAtLeast(0),
+                                y = ((height - end.height) / 2f).roundToInt().coerceAtLeast(0),
+                            )
+                        }
+                    }
+                }
+            }
         }
     }
 }
@@ -834,7 +924,11 @@ private fun DetailInfoRow(
     }
 }
 
-/** 54dp 圆形无框柔色危险按钮（浅色 #FCECEE + #D93848 / 深色 #2E1D25 + #FF7E8A），与全站危险语义同源。 */
+/**
+ * 54dp 圆形危险删除按钮：
+ * - 深色模式采用与顶栏返回键一致的中性暗灰表面 + 极细低透明危险色描边，避免与粉红课程胶囊撞色；
+ * - 图标在暗色下向橘红偏移，浅色保持正红危险语义；背景统一中性化以突出破坏性图标本身。
+ */
 @Composable
 private fun DeleteCourseCircleButton(
     onClick: () -> Unit,
@@ -842,27 +936,100 @@ private fun DeleteCourseCircleButton(
 ) {
     val colors = LocalLinenColors.current
     val haptics = LocalLinenHaptics.current
+    val dangerActionColor = remember(colors.danger, colors.warning, colors.isDark) {
+        if (colors.isDark) lerp(colors.danger, colors.warning, 0.36f) else colors.danger
+    }
+    val surfaceModifier = if (colors.isDark) {
+        Modifier
+            .clip(CircleShape)
+            .background(
+                brush = Brush.verticalGradient(
+                    listOf(colors.floatingIslandTop, colors.floatingIslandBottom),
+                ),
+                shape = CircleShape,
+            )
+            .border(
+                width = 1.dp,
+                color = dangerActionColor.copy(alpha = 0.34f),
+                shape = CircleShape,
+            )
+    } else {
+        Modifier
+            .clip(CircleShape)
+            .background(colors.floatingIslandTop)
+            .border(
+                width = 1.dp,
+                color = dangerActionColor.copy(alpha = 0.16f),
+                shape = CircleShape,
+            )
+    }
     JellyInteractive(
         spec = JellyTouchSpec.Circular,
         shape = CircleShape,
-        luminousOverlayColor = colors.danger.copy(alpha = 0.10f),
-        luminousRimColor = colors.danger.copy(alpha = 0.14f),
+        luminousOverlayColor = dangerActionColor.copy(alpha = 0.12f),
+        luminousRimColor = dangerActionColor.copy(alpha = 0.18f),
         onClick = {
             haptics.reject()
             onClick()
         },
         modifier = modifier,
-        surfaceModifier = Modifier
-            .clip(CircleShape)
-            .background(colors.dangerSoft),
+        surfaceModifier = surfaceModifier,
         hapticOnPress = false,
         hapticOnClick = false,
     ) {
         Icon(
             imageVector = CadenceLineIcons.Trash,
             contentDescription = "删除课程",
-            tint = colors.danger,
+            tint = dangerActionColor,
             modifier = Modifier.size(20.dp),
         )
     }
 }
+
+/**
+ * 课程详情专用周次格式（不改动共享 [WeekRangeFormatter] 与其他页面/单测）：
+ * - 单周：`第 14 周`
+ * - 连续周：`第 9–16 周`
+ * - 单/双周：`第 12–14 周 · 双周`
+ * - 非连续周：`第 2、7–11 周`
+ */
+private fun formatCourseDetailWeeks(weeks: List<Int>): String {
+    val sorted = weeks.asSequence()
+        .filter { it > 0 }
+        .distinct()
+        .sorted()
+        .toList()
+    if (sorted.isEmpty()) return "未选周次"
+    if (sorted.size == 1) return "第 ${sorted.first()} 周"
+
+    var uniformStepTwo = true
+    for (i in 1 until sorted.size) {
+        if (sorted[i] - sorted[i - 1] != 2) {
+            uniformStepTwo = false
+            break
+        }
+    }
+    if (uniformStepTwo) {
+        val parity = if (sorted.first() % 2 == 1) "单周" else "双周"
+        return "第 ${sorted.first()}–${sorted.last()} 周 · $parity"
+    }
+
+    val segments = mutableListOf<String>()
+    var rangeStart = sorted.first()
+    var rangeEnd = rangeStart
+    for (i in 1 until sorted.size) {
+        val week = sorted[i]
+        if (week == rangeEnd + 1) {
+            rangeEnd = week
+        } else {
+            segments.add(formatCourseDetailWeekSegment(rangeStart, rangeEnd))
+            rangeStart = week
+            rangeEnd = week
+        }
+    }
+    segments.add(formatCourseDetailWeekSegment(rangeStart, rangeEnd))
+    return "第 ${segments.joinToString("、")} 周"
+}
+
+private fun formatCourseDetailWeekSegment(start: Int, end: Int): String =
+    if (start == end) "$start" else "$start–$end"

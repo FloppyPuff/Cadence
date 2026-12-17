@@ -4,13 +4,13 @@
 
 ## 交接快照
 
-- **仓库**：https://github.com/FloppyPuff/Cadence（Public，默认 `main`）；当前开发分支 `feat/ui-polish`，本地 `main`、`origin/main` 位于 `d50f2f4`；`feat/ui-polish` 领先于 `origin/feat/ui-polish`（旧提交 `9ebdf51`），含连体卡片重构、上下文菜单描边、交接文档与课程详情页精修提交（发布前按需推送）。
-- **工作区**：干净。87 个文件的 UI / 动效 / 上下文菜单 / 连体卡片重构已提交到 `d50f2f4` 并快进推送到 `origin/main`；课程详情页高保真精修已提交到 `feat/ui-polish`。**严禁**对 `main` 强推、`git reset --hard` 或丢弃历史。
+- **仓库**：https://github.com/FloppyPuff/Cadence（Public，默认 `main`）；当前开发分支 `feat/ui-polish`，本地 `main`、`origin/main` 位于 `d50f2f4`；`feat/ui-polish` 领先于 `origin/feat/ui-polish`（旧提交 `9ebdf51`），含连体卡片重构、上下文菜单描边、交接文档、课程详情页精修、像素级收口与主题切换容器残影修复提交（发布前按需推送）。
+- **工作区**：干净。87 个文件的 UI / 动效 / 上下文菜单 / 连体卡片重构已提交到 `d50f2f4` 并快进推送到 `origin/main`；课程详情页高保真精修及后续像素收口、主题切换容器残影修复均已提交到 `feat/ui-polish`。**严禁**对 `main` 强推、`git reset --hard` 或丢弃历史。
 - **技术矩阵**：AGP `9.1.1` · Kotlin `2.4.10` · Compose BOM `2026.09.00`（解析 `compose.ui 1.12.1` / `material3 1.4.0`）· `minSdk 26` / `targetSdk 35` / `compileSdk 37` · Java 17。
-- **最新验证**：`testDebugUnitTest` **35 个测试类 / 225 tests / 0 failures / 0 errors**；`compileDebugKotlin` 与 `assembleRelease`（含 `lintVital`）**BUILD SUCCESSFUL**（2026-12-17 课程详情页精修后）。
-- **APK**：`app/build/outputs/apk/release/app-release.apk`（9,509,597 bytes / 9.07 MiB；`versionName = 1.4.0`、`versionCode = 50`）。
-- **局域网分享**：`http://10.33.3.248:8080/hlutnrn3qi/`（当前版本 **1.4.0** / versionCode **50**，服务位于 `%TEMP%\opencode\cadence-lan-share`，监听 `0.0.0.0:8080`，token `hlutnrn3qi`）；直链 `http://10.33.3.248:8080/hlutnrn3qi/Cadence-1.4.0-release.apk`；SHA-256 `B4FA325B7AE15E57488CA37C4C4E5202B7F22EEEBC69BDD9904FBD9768F4C70D`。
-- **真机状态**：PMW110 无线 ADB 当前离线；最新改动尚未真机回归（重点：课程详情页高保真精修——课程色 Hero、双列 Bento 时间/教室卡、无横线元数据卡与周次光谱条、单行编辑+圆形删除底栏；长按聚光主体 1.25dp 主亮边 + 洞外柔光晕、11 页统一 `LinenSecondaryTopBar` 滚动触发 hairline、18dp 连续圆角内缩按压高亮、卡片无横线留白体系、Settings/Preview 四色主题、上下文菜单毛玻璃、底栏 Dock、课程卡 3D 微倾斜、四入口容器变换、浅/深 + 3 档速度 + 移除动画矩阵、`gfxinfo`）。
+- **最新验证**：`testDebugUnitTest` **35 个测试类 / 225 tests / 0 failures / 0 errors**；`compileDebugKotlin` 与 `assembleRelease`（含 `lintVital`）**BUILD SUCCESSFUL**（2026-12-17 修复浮层打开期间切换主题导致收起落位源残影后）。
+- **APK**：`app/build/outputs/apk/release/app-release.apk`（9,509,597 bytes / 9.07 MiB；`versionName = 1.4.2`、`versionCode = 52`）。
+- **局域网分享**：`http://10.33.3.248:8080/hlutnrn3qi/`（当前版本 **1.4.2** / versionCode **52**，服务位于 `%TEMP%\opencode\cadence-lan-share`，监听 `0.0.0.0:8080`，token `hlutnrn3qi`）；直链 `http://10.33.3.248:8080/hlutnrn3qi/Cadence-1.4.2-release.apk`；SHA-256 `30A26D6F44B89355A6A740C95FA356E6936FEF6348135E964FB41F8CB35F9DF2`。
+- **真机状态**：PMW110 无线 ADB 当前离线；最新改动尚未真机回归（重点：浮层打开期间切换深/浅色或配色后退出，容器收起源底色与源快照即时跟随新主题、不再残留旧主题暗色块；课程详情页周次光谱动态刻度与防碰撞、双列 Bento 基线拉平、元数据卡分组留白、删除圆钮暗色去撞色、Hero 竖条自适应、详情页周次/时间 en-dash 统一；`gfxinfo`）。
 
 ### 关键新增文件（已合入 d50f2f4）
 
@@ -94,4 +94,4 @@ adb install -r app\build\outputs\apk\release\app-release.apk
 - **2026-12-13**：顶光卵石材质、顶栏聚合胶囊、方案 A Dock、高反差主视觉与明暗细节收口；GitHub 仓库发布、README / GPL-3.0 / OFL、AGENTS 分场景构建流程。
 - **2026-12-15**：跨 Agent 主题 / 动效 / 2×2 小组件刷新合入 `9ebdf51`；深链冷启动直达与返程收起对齐；流体云自愈验收通过。
 - **2026-12-16**：连续圆角 / 日期选择器 / 2×2 小组件重做；Space Grotesk、分段滑块物理与 `SEGMENT` 触感；作息模板列表与编辑弹窗对齐；弹窗退场快照化修复触控空窗；Release v34。
-- **2026-12-17**：容器变换多 Session 并行、临界阻尼弹簧（Enter `0.285s` / Exit `0.335s`，ELEGANT `1.18x`）、预测性返回边缘重影修复；4 款小组件日/夜双色自动跟随系统；长按上下文菜单无底栏截帧 + `CourseContextGlassSurface` 真毛玻璃重构；系统级按压/滑动跟手物理体系重构（`JellyPhysics/JellyTouch`、菜单世界锁定橡皮筋拖拽、底栏 tanh 橡皮筋与 Dock 联动形变、分段滑块零逐帧协程、`motionPressScale` 3D 微倾斜与 consumed 取消）；三阶段「连体卡片 + 无横线 + 滚动触发顶栏边界」重构（11 页 `LinenSecondaryTopBar`、无横线留白 Token、同心圆角内缩按压高亮）；长按聚光主体双层描边（`1.25dp` 主亮边 + 洞外柔光晕）；全部改动合入提交 `d50f2f4` 并快进推送 `main`；Release **1.3.2 / versionCode 49**；课程详情页按 HTML 高保真原型精修（课程色 Hero、双列 Bento 卡、周次光谱条、单行底栏），Release **1.4.0 / versionCode 50**（`feat/ui-polish` 已提交），`225 tests / 35 classes` / 0 failures。
+- **2026-12-17**：容器变换多 Session 并行、临界阻尼弹簧（Enter `0.285s` / Exit `0.335s`，ELEGANT `1.18x`）、预测性返回边缘重影修复；4 款小组件日/夜双色自动跟随系统；长按上下文菜单无底栏截帧 + `CourseContextGlassSurface` 真毛玻璃重构；系统级按压/滑动跟手物理体系重构（`JellyPhysics/JellyTouch`、菜单世界锁定橡皮筋拖拽、底栏 tanh 橡皮筋与 Dock 联动形变、分段滑块零逐帧协程、`motionPressScale` 3D 微倾斜与 consumed 取消）；三阶段「连体卡片 + 无横线 + 滚动触发顶栏边界」重构（11 页 `LinenSecondaryTopBar`、无横线留白 Token、同心圆角内缩按压高亮）；长按聚光主体双层描边（`1.25dp` 主亮边 + 洞外柔光晕）；全部改动合入提交 `d50f2f4` 并快进推送 `main`；Release **1.3.2 / versionCode 49**；课程详情页按 HTML 高保真原型精修（课程色 Hero、双列 Bento 卡、周次光谱条、单行底栏），Release **1.4.2 / versionCode 52**（修复浮层打开期间切换主题退出时收起容器残留旧主题源底色/源快照，已提交），`225 tests / 35 classes` / 0 failures。

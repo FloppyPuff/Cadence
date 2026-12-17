@@ -189,6 +189,11 @@ internal class ContainerTransformSession<T : Any>(
     /** 深链直达收起前补采的源卡片快照层（entry 创建时无源层，在 dismiss 首帧按需录制） */
     private var lateSourceCapturedLayer: GraphicsLayer? = null
 
+    /** 浮层打开期间系统/应用主题切换后重录的源快照层（替代旧主题抓拍，避免落位残影与撞色） */
+    private var themeRefreshedSourceLayer: GraphicsLayer? = null
+    private var themeRefreshedSurfaceColor: Color? = null
+    private var themeRefreshedAccentColor: Color? = null
+
     /** 深链直达收起前补采的垂直防穿模掩膜边界（与常规锚点转场对齐） */
     private var lateOverlayMaskBounds: Rect? = null
 
@@ -241,7 +246,7 @@ internal class ContainerTransformSession<T : Any>(
     internal fun displayVisualProgress(): Float = visualProgress(displayFlightProgress(), isClosing)
 
     internal fun capturedLayerFor(entry: ContainerTransformEntry<T>): GraphicsLayer? =
-        entry.capturedLayer ?: lateSourceCapturedLayer
+        themeRefreshedSourceLayer ?: entry.capturedLayer ?: lateSourceCapturedLayer
 
     internal fun sourceSurfaceColorFor(entry: ContainerTransformEntry<T>): Color {
         val snap = entry.anchorKey?.let { anchorRegistry.snapshot(it) }
@@ -272,12 +277,50 @@ internal class ContainerTransformSession<T : Any>(
         if (layer != null && !layer.isReleased) {
             graphicsContext?.releaseGraphicsLayer(layer)
         }
+        val refreshed = themeRefreshedSourceLayer
+        if (refreshed != null && !refreshed.isReleased) {
+            graphicsContext?.releaseGraphicsLayer(refreshed)
+        }
         val late = lateSourceCapturedLayer
         if (late != null && !late.isReleased) {
             graphicsContext?.releaseGraphicsLayer(late)
         }
+        themeRefreshedSourceLayer = null
+        themeRefreshedSurfaceColor = null
+        themeRefreshedAccentColor = null
         lateSourceCapturedLayer = null
         lateOverlayMaskBounds = null
+    }
+
+    /**
+     * 主题/配色在浮层打开期间发生变化时，旧主题抓拍的源快照与旧底色不能直接用于收起落位：
+     * 释放旧源快照并按当前锚点最新主题色重新抓拍一帧，保证收起末段源内容与新主题一致。
+     */
+    private fun refreshSourceCaptureIfThemeChanged(entry: ContainerTransformEntry<T>) {
+        val key = entry.anchorKey ?: return
+        val originalLayer = entry.capturedLayer ?: return
+        val liveSurface = sourceSurfaceColorFor(entry)
+        val liveAccent = sourceAccentColorFor(entry)
+        val lastSurface = themeRefreshedSurfaceColor ?: entry.sourceSurfaceColor
+        val lastAccent = themeRefreshedAccentColor ?: entry.sourceAccentColor
+        val colorsChanged =
+            (liveSurface.alpha > 0.01f && liveSurface != lastSurface) ||
+                (liveAccent.alpha > 0.01f && liveAccent != lastAccent)
+        if (!colorsChanged) return
+        val existingRefreshed = themeRefreshedSourceLayer
+        if (existingRefreshed != null && !existingRefreshed.isReleased) {
+            graphicsContext?.releaseGraphicsLayer(existingRefreshed)
+        }
+        themeRefreshedSourceLayer = null
+        if (!originalLayer.isReleased) {
+            graphicsContext?.releaseGraphicsLayer(originalLayer)
+        }
+        graphicsContext?.createGraphicsLayer()?.also { layer ->
+            themeRefreshedSourceLayer = layer
+            themeRefreshedSurfaceColor = liveSurface
+            themeRefreshedAccentColor = liveAccent
+            anchorRegistry.requestSourceCapture(key, layer)
+        }
     }
 
     internal fun releaseOwnedLayerOnDispose() {
@@ -801,6 +844,7 @@ internal class ContainerTransformSession<T : Any>(
         if (!fallbackFadeOut && anchorKeyForClose != null && isRestingOpaqueFullscreen) {
             anchorRegistry.prepareAnchorForOpen(anchorKeyForClose, rootSize)
         }
+        refreshSourceCaptureIfThemeChanged(entry)
         val liveRect = if (fallbackFadeOut) null else resolveLiveReturnRect(entry)
         fallbackFadeOut = (liveRect == null)
         // 深链直达 entry 无创建期源层：收起首帧按需录制今日课程卡快照，
@@ -918,6 +962,7 @@ internal class ContainerTransformSession<T : Any>(
                 anchorRegistry.prepareAnchorForOpen(anchorKeyForBack, rootSize)
             }
             if (resolveLiveReturnRect(expectedEntry) != null) {
+                refreshSourceCaptureIfThemeChanged(expectedEntry)
                 if (expectedEntry.overlayMaskBounds == null && lateOverlayMaskBounds == null) {
                     lateOverlayMaskBounds = anchorRegistry.deriveOverlayMaskBounds(anchorKeyForBack)
                 }
@@ -1591,13 +1636,19 @@ private fun <T : Any> ContainerTransformSessionLayer(
                     ),
                 )
             }
-            val startSurface = if (session.sourceSurfaceColorFor(entry).alpha > 0.01f) {
-                session.sourceSurfaceColorFor(entry).copy(alpha = 1f)
-            } else {
-                pagePaperColor
+            // 源底色在绘制期实时读取：浮层打开期间切换主题/配色后，收起底板立即跟随新主题，
+            // 不再沿用打开瞬间的旧主题 surfaceColor 造成落位暗色块残影
+            fun resolveStartSurfaceColor(): Color {
+                val liveSurface = session.sourceSurfaceColorFor(entry)
+                return if (liveSurface.alpha > 0.01f) {
+                    liveSurface.copy(alpha = 1f)
+                } else {
+                    pagePaperColor
+                }
             }
-            val isHighContrastSource = remember(startSurface, pagePaperColor) {
-                abs(startSurface.luminance() - pagePaperColor.luminance()) >= 0.35f
+            fun resolveIsHighContrastSource(): Boolean {
+                val startSurface = resolveStartSurfaceColor()
+                return abs(startSurface.luminance() - pagePaperColor.luminance()) >= 0.35f
             }
             val isSceneB = entry.scene == ContainerTransformScene.SCENE_B_COMPACT
 
@@ -1606,7 +1657,7 @@ private fun <T : Any> ContainerTransformSessionLayer(
                 !hasAnchor -> ContainerMotionTokens.computeTargetContentAlpha(
                     rawP,
                     isClosing = session.isClosing,
-                    isHighContrast = isHighContrastSource,
+                    isHighContrast = resolveIsHighContrastSource(),
                 )
                 isSceneB -> ContainerMotionTokens.computeSceneBTargetAlpha(curveP)
                 else -> ContainerMotionTokens.computeFadeThroughTargetAlpha(curveP, session.isClosing)
@@ -1617,7 +1668,7 @@ private fun <T : Any> ContainerTransformSessionLayer(
                 !hasAnchor -> ContainerMotionTokens.computeSourceContentAlpha(
                     rawP,
                     isClosing = session.isClosing,
-                    isHighContrast = isHighContrastSource,
+                    isHighContrast = resolveIsHighContrastSource(),
                 )
                 isSceneB -> ContainerMotionTokens.computeSceneBSourceAlpha(curveP)
                 else -> ContainerMotionTokens.computeFadeThroughSourceAlpha(curveP, session.isClosing)
@@ -1925,6 +1976,9 @@ private fun <T : Any> ContainerTransformSessionLayer(
 
                         clipPath(activeClipPath) {
                             // 1. 实体不透明容器底板：源卡片真实底色 -> 目标页纸色（颜色自带 alpha 一律剥除）
+                            val startSurface = resolveStartSurfaceColor()
+                            val isHighContrastSource =
+                                abs(startSurface.luminance() - pagePaperColor.luminance()) >= 0.35f
                             val surfaceBlend = when {
                                 !hasAnchor || simpleFadeMode -> 1f
                                 isSceneB -> ContainerMotionTokens.computeSceneBBackgroundBlend(curveP)

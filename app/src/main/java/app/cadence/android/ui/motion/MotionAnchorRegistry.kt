@@ -213,6 +213,23 @@ class MotionAnchorRegistry {
         anchors.remove(key)
     }
 
+    /**
+     * 仅刷新锚点的表面/强调色元数据（不触碰冻结期几何、视口或底栏坐标）：
+     * 供明暗/配色切换时飞行容器底板与源快照即时跟随新主题，避免落位阶段残留旧主题色块。
+     */
+    fun updateVisualColors(
+        key: String,
+        surfaceColor: Color,
+        accentColor: Color,
+    ) {
+        val existing = anchors[key] ?: return
+        if (existing.surfaceColor == surfaceColor && existing.accentColor == accentColor) return
+        anchors[key] = existing.copy(
+            surfaceColor = surfaceColor,
+            accentColor = accentColor,
+        )
+    }
+
     fun snapshot(key: String): MotionAnchorSnapshot? = anchors[key]
 
     /**
@@ -510,7 +527,13 @@ private class MotionAnchorNode(
 
         if (metadataChanged && isAttached) {
             val coords = lastCoordinates?.takeIf { it.isAttached } ?: return
-            registerWithCoordinates(coords)
+            val registry = registeredRegistry
+            if (registeredKey == key && registry != null && registry.isUpdatesFrozen) {
+                // 冻结期仅允许主题色元数据刷新，几何与视口严格保持冻结快照
+                registry.updateVisualColors(key, surfaceColor, accentColor)
+            } else {
+                registerWithCoordinates(coords)
+            }
         }
     }
 
