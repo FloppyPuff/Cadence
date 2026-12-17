@@ -1420,6 +1420,8 @@ fun CadenceRoot(
                             showToast("已复制教室：$room", false)
                         },
                         onAnchorInvalidated = { primaryController.invalidateAnchor() },
+                        totalWeeks = (uiState.activeSchedule?.totalWeeks ?: 16).coerceAtLeast(1),
+                        currentWeek = uiState.currentWeekInfo?.actualWeek,
                     )
 
                     is PrimaryOverlayRoute.SettingsSub -> when (route.screen) {
@@ -1841,8 +1843,8 @@ fun CadenceRoot(
                 toast = activeToast,
                 onDismiss = { activeToast = null },
                 bottomPadding = when {
-                    // 详情页底部操作区约 118dp（52dp CTA + 10dp 间距 + 34dp 删除 + 22dp 内边距），再留 10dp 安全距
-                    isCourseDetailOverlay -> 128.dp
+                    // 详情页底部单行操作区 76dp（12dp 顶距 + 54dp 按钮 + 10dp 底距），再留 16dp 安全距
+                    isCourseDetailOverlay -> 92.dp
                     hasFullOverlay -> 20.dp
                     else -> LinenCobaltSpacing.bottomNavHeight +
                         LinenCobaltSpacing.floatingDockBottomMargin + 12.dp

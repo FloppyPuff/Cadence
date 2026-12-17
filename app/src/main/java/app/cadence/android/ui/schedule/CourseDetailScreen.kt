@@ -1,9 +1,6 @@
 package app.cadence.android.ui.schedule
 
 import androidx.activity.compose.BackHandler
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.snap
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -13,6 +10,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -20,7 +18,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
@@ -38,11 +35,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
@@ -51,7 +46,6 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.zIndex
 import app.cadence.android.data.local.db.entity.CourseWithNodes
 import app.cadence.android.data.local.db.entity.TimeSlotEntity
 import app.cadence.android.domain.model.CourseConflictGroup
@@ -62,29 +56,27 @@ import app.cadence.android.domain.util.WeekRangeFormatter
 import app.cadence.android.ui.components.CadenceLineIcons
 import app.cadence.android.ui.components.JellyInteractive
 import app.cadence.android.ui.components.JellyTouchSpec
-import app.cadence.android.ui.components.LinenBackButton
-import app.cadence.android.ui.components.LinenGroupedCard
 import app.cadence.android.ui.components.LinenPrimaryButton
 import app.cadence.android.ui.components.LinenPrimaryButtonTone
 import app.cadence.android.ui.components.LinenSecondaryTopBar
 import app.cadence.android.ui.components.LinenSegmentedPillRow
+import app.cadence.android.ui.components.linenBentoCardSurface
 import app.cadence.android.ui.components.linenEdgeArrivalHaptics
 import app.cadence.android.ui.components.linenPressScale
 import app.cadence.android.ui.haptics.LocalLinenHaptics
 import app.cadence.android.ui.motion.ContainerMotionTokens
 import app.cadence.android.ui.motion.LocalContainerFlightProgress
 import app.cadence.android.ui.motion.LocalContainerHandlesBack
-import app.cadence.android.ui.motion.motionPressScale
-import app.cadence.android.ui.theme.LinenCobaltStroke
-import app.cadence.android.ui.theme.LinenCobaltTypography
-import app.cadence.android.ui.motion.rememberEffectiveMotionSpeed
 import app.cadence.android.ui.theme.CadenceMotion
+import app.cadence.android.ui.theme.LinenCobaltRadius
+import app.cadence.android.ui.theme.LinenCobaltTypography
+import app.cadence.android.ui.theme.LinenCoursePalette
 import app.cadence.android.ui.theme.LocalLinenColors
-import app.cadence.android.ui.theme.rememberReducedMotion
 
 /**
  * 同窗口全屏课程详情页（承接课表 7 列窄卡片 & 今日时间轴卡片的原位共享容器展开与 2D 预测性返回）：
- * - 版式收口为「极简顶栏 + Hero 标题与状态胶囊 + 58/42 时间/教室信息卡 + 底部常驻操作区」；
+ * - 版式收口为「极简顶栏 + Hero 标题与状态胶囊 + 双列时间/教室 Bento 卡 + 周次光谱元数据卡 + 单行底部操作区」；
+ * - 课程色经 [LinenCoursePalette] 收敛后用于 Hero 竖条、时间文字、本周胶囊与周次光谱；
  * - 保留冲突课程分段切换、课程标题、周次/教师/学分/备注信息与删除/编辑操作；
  * - 教室支持轻触复制并复用全局 Toast；
  * - 实时监听 [allCourses]，在双层栈进入编辑页保存返回后即刻刷新最新内容；
@@ -100,14 +92,14 @@ fun CourseDetailScreen(
     onRequestDelete: (DayCourseItem) -> Unit,
     onCopyRoom: (String) -> Unit,
     onAnchorInvalidated: () -> Unit,
+    totalWeeks: Int = 16,
+    currentWeek: Int? = null,
 ) {
     if (!LocalContainerHandlesBack.current) {
         BackHandler(onBack = onBack)
     }
 
     val colors = LocalLinenColors.current
-    val haptics = LocalLinenHaptics.current
-    val reducedMotion = rememberReducedMotion()
     val scrollState = rememberScrollState()
     // 容器变形进度读取器：底部操作栏独立进退（迟到入场 / 抢跑离场），绘制期读取零重组
     val containerFlight = LocalContainerFlightProgress.current
@@ -181,6 +173,30 @@ fun CourseDetailScreen(
     }
     val roomText = activeItem.node.room.trim()
 
+    // 课程强调色经矿物色盘浅/暗双模收敛，避免直接使用原始 HEX 导致暗色发泥
+    val courseStyle = remember(activeItem.course.colorHex, colors.isDark) {
+        LinenCoursePalette.resolveCardStyle(
+            colorHex = activeItem.course.colorHex,
+            isDark = colors.isDark,
+            cardAlpha = 1f,
+        )
+    }
+    val accentBarColor = courseStyle.accentBar
+    val accentTextColor = remember(accentBarColor, colors.ink, colors.isDark) {
+        if (colors.isDark) accentBarColor else lerp(accentBarColor, colors.ink, 0.22f)
+    }
+    val resolvedTotalWeeks = (
+        totalWeeks.takeIf { it > 0 }
+            ?: activeItem.node.weeks.maxOrNull()
+            ?: 16
+        ).coerceAtLeast(1)
+    val resolvedCurrentWeek = currentWeek?.takeIf { it in 1..resolvedTotalWeeks }
+    val courseWeeks = remember(activeItem.node.weeks, resolvedTotalWeeks) {
+        activeItem.node.weeks.asSequence()
+            .filter { it in 1..resolvedTotalWeeks }
+            .toSet()
+    }
+
     // 顶栏底线仅在内容离开顶部后淡入（6dp 阈值 + 绘制期读值）
     val topDividerThresholdPx = with(LocalDensity.current) { 6.dp.toPx() }
     val showTopDivider by remember(scrollState, topDividerThresholdPx) {
@@ -211,36 +227,33 @@ fun CourseDetailScreen(
                 Column(
                     modifier = Modifier
                         .widthIn(max = 560.dp)
-                        .fillMaxWidth(),
+                        .fillMaxWidth()
+                        .padding(horizontal = 20.dp)
+                        .padding(top = 14.dp),
                 ) {
                     // 冲突课程分段切换器（仅同一时段存在多门课 / 多周次安排时出现）
                     if (displayItems.size > 1) {
                         val isSameCourseMultiSlot = remember(displayItems) {
                             displayItems.map { it.course.id }.distinct().size == 1
                         }
-                        Column(
-                            modifier = Modifier
-                                .padding(horizontal = 20.dp)
-                                .padding(top = 16.dp),
-                        ) {
-                            val tabLabels = remember(displayItems, isSameCourseMultiSlot) {
-                                if (isSameCourseMultiSlot) {
-                                    displayItems.map { item ->
-                                        WeekRangeFormatter.format(item.node.weeks).take(8)
-                                    }
-                                } else {
-                                    displayItems.mapIndexed { idx, item ->
-                                        val shortName = item.course.name.take(5)
-                                        if (displayItems.size <= 3) shortName else "${idx + 1}.$shortName"
-                                    }
+                        val tabLabels = remember(displayItems, isSameCourseMultiSlot) {
+                            if (isSameCourseMultiSlot) {
+                                displayItems.map { item ->
+                                    WeekRangeFormatter.format(item.node.weeks).take(8)
+                                }
+                            } else {
+                                displayItems.mapIndexed { idx, item ->
+                                    val shortName = item.course.name.take(5)
+                                    if (displayItems.size <= 3) shortName else "${idx + 1}.$shortName"
                                 }
                             }
-                            LinenSegmentedPillRow(
-                                options = tabLabels,
-                                selectedIndex = safeIndex,
-                                onSelect = { selectedIdx = it },
-                            )
                         }
+                        LinenSegmentedPillRow(
+                            options = tabLabels,
+                            selectedIndex = safeIndex,
+                            onSelect = { selectedIdx = it },
+                        )
+                        Spacer(Modifier.height(16.dp))
                     }
 
                     // Hero：主题色竖条 + 课程名 + 低饱和状态/短备注微胶囊
@@ -248,23 +261,39 @@ fun CourseDetailScreen(
                         title = activeItem.course.name,
                         isCurrentWeek = activeItem.isCurrentWeek,
                         shortNote = shortNote,
+                        isLabCourse = isLabCourse,
+                        accentBarColor = accentBarColor,
+                        accentTextColor = accentTextColor,
                     )
 
-                    // 核心信息卡：左 58% 时间 / 右 42% 教室（轻触复制），下接周次、教师、学分与备注行
-                    CourseInfoCard(
+                    Spacer(Modifier.height(24.dp))
+
+                    // 核心信息区 1：双列等高 Bento 卡（左 1.18 时间 / 右 0.82 教室，轻触复制）
+                    CourseDualInfoCards(
                         timeMainText = timeMainText,
                         timeDetailText = timeDetailText,
                         roomText = roomText,
+                        accentTextColor = accentTextColor,
+                        onCopyRoom = onCopyRoom,
+                    )
+
+                    Spacer(Modifier.height(12.dp))
+
+                    // 核心信息区 2：单张分组元数据卡（周次 + 周次光谱 + 教师 / 学分 / 备注）
+                    CourseMetaCard(
                         weeksText = weeksText,
+                        courseWeeks = courseWeeks,
+                        totalWeeks = resolvedTotalWeeks,
+                        currentWeek = resolvedCurrentWeek,
                         teacherText = teacherText,
                         creditText = creditText,
                         noteText = actualNote,
-                        onCopyRoom = onCopyRoom,
+                        accentColor = accentBarColor,
                     )
                 }
             }
 
-            // 底部常驻操作区：主 CTA（编辑课程）+ 无框文字删除；
+            // 底部常驻操作区：单行编辑主 CTA + 圆形危险删除按钮；
             // 仅在展开入场做错峰显现，收起/侧滑/提交状态保持 100% 不透明，由宿主 targetContentAlpha 统一淡出
             Column(
                 modifier = Modifier
@@ -276,7 +305,7 @@ fun CourseDetailScreen(
                     modifier = Modifier.fillMaxWidth(),
                     contentAlignment = Alignment.TopCenter,
                 ) {
-                    Column(
+                    Row(
                         modifier = Modifier
                             .widthIn(max = 560.dp)
                             .fillMaxWidth()
@@ -303,6 +332,8 @@ fun CourseDetailScreen(
                                 alpha = footerProgress
                                 translationY = (1f - footerProgress) * 10.dp.toPx()
                             },
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
                     ) {
                         LinenPrimaryButton(
                             text = "编辑课程",
@@ -310,13 +341,12 @@ fun CourseDetailScreen(
                             tone = LinenPrimaryButtonTone.INK,
                             onClick = { onEditCourse(activeItem.course.id) },
                             modifier = Modifier
-                                .fillMaxWidth()
-                                .height(52.dp),
+                                .weight(1f)
+                                .height(54.dp),
                         )
-                        Spacer(Modifier.height(12.dp))
-                        DeleteCourseCapsuleButton(
+                        DeleteCourseCircleButton(
                             onClick = { onRequestDelete(activeItem) },
-                            modifier = Modifier.fillMaxWidth(),
+                            modifier = Modifier.size(54.dp),
                         )
                     }
                 }
@@ -325,20 +355,18 @@ fun CourseDetailScreen(
     }
 }
 
-/** Hero 标题区：4×22dp 主题色竖条 + 24sp 课程名 + 16dp 缩进的状态/短备注微胶囊。 */
+/** Hero 标题区：4×24dp 课程强调色竖条 + 24sp 课程名 + 16dp 缩进的状态/短备注微胶囊。 */
 @Composable
 private fun CourseDetailHero(
     title: String,
     isCurrentWeek: Boolean,
     shortNote: String?,
+    isLabCourse: Boolean,
+    accentBarColor: Color,
+    accentTextColor: Color,
 ) {
     val colors = LocalLinenColors.current
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 22.dp)
-            .padding(top = 20.dp, bottom = 18.dp),
-    ) {
+    Column(modifier = Modifier.fillMaxWidth()) {
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
@@ -346,8 +374,8 @@ private fun CourseDetailHero(
             Box(
                 modifier = Modifier
                     .width(4.dp)
-                    .height(22.dp)
-                    .background(colors.lavenderPeak, CircleShape),
+                    .height(24.dp)
+                    .background(accentBarColor, CircleShape),
             )
             Spacer(Modifier.width(12.dp))
             Text(
@@ -355,7 +383,8 @@ private fun CourseDetailHero(
                 color = colors.ink,
                 style = LinenCobaltTypography.largeTitle.copy(
                     fontSize = 24.sp,
-                    lineHeight = 32.sp,
+                    lineHeight = 30.sp,
+                    letterSpacing = (-0.025).sp,
                 ),
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
@@ -370,26 +399,38 @@ private fun CourseDetailHero(
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            WeekStatusPill(isCurrentWeek = isCurrentWeek)
+            WeekStatusPill(
+                isCurrentWeek = isCurrentWeek,
+                accentBarColor = accentBarColor,
+                accentTextColor = accentTextColor,
+            )
             if (shortNote != null) {
-                MicroTagPill(text = shortNote)
+                MicroTagPill(text = shortNote, isLabCourse = isLabCourse)
             }
         }
     }
 }
 
-/** 低饱和无描边状态胶囊：本周有课（主题色）/ 非本周（中性灰）。 */
+/** 低饱和无描边状态胶囊：本周有课（课程强调色）/ 本周无课（中性灰）。 */
 @Composable
-private fun WeekStatusPill(isCurrentWeek: Boolean) {
+private fun WeekStatusPill(
+    isCurrentWeek: Boolean,
+    accentBarColor: Color,
+    accentTextColor: Color,
+) {
     val colors = LocalLinenColors.current
-    val bg = if (isCurrentWeek) colors.cobaltSoft else colors.well
-    val fg = if (isCurrentWeek) colors.cobalt else colors.secondary
-    val dotColor = if (isCurrentWeek) colors.lavenderPeak else colors.secondary
+    val bg = if (isCurrentWeek) {
+        accentBarColor.copy(alpha = if (colors.isDark) 0.18f else 0.12f)
+    } else {
+        colors.well
+    }
+    val fg = if (isCurrentWeek) accentTextColor else colors.secondary
+    val dotColor = if (isCurrentWeek) accentBarColor else colors.secondary
     Row(
         modifier = Modifier
             .clip(CircleShape)
             .background(bg)
-            .padding(horizontal = 10.dp, vertical = 3.5.dp),
+            .padding(horizontal = 11.dp, vertical = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Box(
@@ -399,43 +440,57 @@ private fun WeekStatusPill(isCurrentWeek: Boolean) {
         )
         Spacer(Modifier.width(6.dp))
         Text(
-            text = if (isCurrentWeek) "本周有课" else "非本周",
+            text = if (isCurrentWeek) "本周有课" else "本周无课",
             color = fg,
-            style = LinenCobaltTypography.caption.copy(fontSize = 12.sp, lineHeight = 16.sp),
+            style = LinenCobaltTypography.caption.copy(
+                fontSize = 12.sp,
+                lineHeight = 16.sp,
+                fontWeight = FontWeight.SemiBold,
+            ),
             maxLines = 1,
         )
     }
 }
 
-/** 短备注微胶囊（备注 ≤ 6 字时展示，避免与备注行重复占宽）。 */
+/** 短备注微胶囊（备注 ≤ 6 字时展示，实验课使用成功语义色，其余为中性灰）。 */
 @Composable
-private fun MicroTagPill(text: String) {
+private fun MicroTagPill(
+    text: String,
+    isLabCourse: Boolean,
+) {
     val colors = LocalLinenColors.current
+    val bg = if (isLabCourse) {
+        colors.success.copy(alpha = if (colors.isDark) 0.16f else 0.12f)
+    } else {
+        colors.well
+    }
+    val fg = if (isLabCourse) colors.success else colors.secondary
     Text(
         text = text,
-        color = colors.secondary,
-        style = LinenCobaltTypography.caption.copy(fontSize = 12.sp, lineHeight = 16.sp),
+        color = fg,
+        style = LinenCobaltTypography.caption.copy(
+            fontSize = 12.sp,
+            lineHeight = 16.sp,
+            fontWeight = FontWeight.SemiBold,
+        ),
         maxLines = 1,
         modifier = Modifier
             .clip(CircleShape)
-            .background(colors.well)
-            .padding(horizontal = 10.dp, vertical = 3.5.dp),
+            .background(bg)
+            .padding(horizontal = 11.dp, vertical = 4.dp),
     )
 }
 
 /**
- * 核心信息卡：上区为 58% 时间 / 42% 教室的等比双栏 Bento（中缝 0.65dp 竖细线），
- * 下区为周次、教师、学分与备注的右对齐信息行（左右 20dp 内缩分割线）。
+ * 核心信息区 1：双列等高 Bento 卡。
+ * 左侧 1.18 权重展示上课时间与时钟段，右侧 0.82 权重展示教室与轻触复制提示。
  */
 @Composable
-private fun CourseInfoCard(
+private fun CourseDualInfoCards(
     timeMainText: String,
     timeDetailText: String?,
     roomText: String,
-    weeksText: String,
-    teacherText: String?,
-    creditText: String?,
-    noteText: String,
+    accentTextColor: Color,
     onCopyRoom: (String) -> Unit,
 ) {
     val colors = LocalLinenColors.current
@@ -443,113 +498,269 @@ private fun CourseInfoCard(
     val copyInteraction = remember { MutableInteractionSource() }
     val canCopyRoom = roomText.isNotBlank()
 
-    LinenGroupedCard(modifier = Modifier.padding(horizontal = 20.dp)) {
-        Row(
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(IntrinsicSize.Min),
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        Column(
             modifier = Modifier
-                .fillMaxWidth()
-                .height(IntrinsicSize.Min),
+                .weight(1.18f)
+                .fillMaxHeight()
+                .defaultMinSize(minHeight = 108.dp)
+                .linenBentoCardSurface(
+                    shape = LinenCobaltRadius.CardShape,
+                    elevation = 14.dp,
+                )
+                .padding(16.dp),
+            verticalArrangement = Arrangement.SpaceBetween,
         ) {
-            Column(
-                modifier = Modifier
-                    .weight(0.58f)
-                    .fillMaxHeight()
-                    .padding(start = 20.dp, end = 14.dp, top = 20.dp, bottom = 20.dp),
-            ) {
-                DetailLabel(icon = CadenceLineIcons.Clock, text = "上课时间")
-                Spacer(Modifier.height(8.dp))
+            DetailLabel(icon = CadenceLineIcons.Clock, text = "上课时间")
+            Column(modifier = Modifier.fillMaxWidth()) {
                 Text(
                     text = timeMainText,
                     color = colors.ink,
-                    style = LinenCobaltTypography.cardTitle.copy(fontSize = 16.sp, lineHeight = 22.sp),
+                    style = LinenCobaltTypography.cardTitle.copy(
+                        fontSize = 16.sp,
+                        lineHeight = 22.sp,
+                        fontWeight = FontWeight.SemiBold,
+                    ),
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
                 )
                 if (timeDetailText != null) {
-                    Spacer(Modifier.height(4.dp))
+                    Spacer(Modifier.height(3.dp))
                     Text(
                         text = timeDetailText,
-                        color = colors.cobalt,
-                        style = LinenCobaltTypography.countPill.copy(fontSize = 14.sp, lineHeight = 20.sp),
-                        maxLines = 1,
-                    )
-                }
-            }
-
-            Column(
-                modifier = Modifier
-                    .weight(0.42f)
-                    .fillMaxHeight()
-                    .then(
-                        if (canCopyRoom) {
-                            Modifier
-                                .linenPressScale(copyInteraction, pressedScale = 0.985f)
-                                .clickable(
-                                    interactionSource = copyInteraction,
-                                    indication = null,
-                                    role = Role.Button,
-                                ) {
-                                    haptics.tick()
-                                    onCopyRoom(roomText)
-                                }
-                        } else {
-                            Modifier
-                        },
-                    )
-                    .padding(start = 16.dp, end = 20.dp, top = 20.dp, bottom = 20.dp),
-                verticalArrangement = Arrangement.SpaceBetween,
-            ) {
-                DetailLabel(icon = CadenceLineIcons.LocationPin, text = "上课教室")
-                Column(modifier = Modifier.fillMaxWidth()) {
-                    Text(
-                        text = if (canCopyRoom) roomText else "未填写",
-                        color = if (canCopyRoom) colors.ink else colors.tertiary,
-                        style = LinenCobaltTypography.sectionHead.copy(
-                            fontSize = 19.sp,
-                            lineHeight = 26.sp,
-                            fontWeight = FontWeight.Bold,
+                        color = accentTextColor,
+                        style = LinenCobaltTypography.countPill.copy(
+                            fontSize = 14.sp,
+                            lineHeight = 20.sp,
+                            fontWeight = FontWeight.Medium,
                         ),
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis,
+                        maxLines = 1,
                     )
                 }
             }
         }
 
-        Spacer(Modifier.height(18.dp))
-
-        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            DetailInfoRow(
-                icon = CadenceLineIcons.CalendarGrid,
-                label = "周次",
-                value = weeksText,
-            )
-            if (teacherText != null) {
-                DetailInfoRow(
-                    icon = CadenceLineIcons.Person,
-                    label = "教师",
-                    value = teacherText,
+        Column(
+            modifier = Modifier
+                .weight(0.82f)
+                .fillMaxHeight()
+                .defaultMinSize(minHeight = 108.dp)
+                .then(
+                    if (canCopyRoom) {
+                        Modifier
+                            .linenPressScale(copyInteraction, pressedScale = 0.96f)
+                            .clickable(
+                                interactionSource = copyInteraction,
+                                indication = null,
+                                role = Role.Button,
+                            ) {
+                                haptics.tick()
+                                onCopyRoom(roomText)
+                            }
+                    } else {
+                        Modifier
+                    },
                 )
-            }
-            if (creditText != null) {
-                DetailInfoRow(
-                    icon = CadenceLineIcons.School,
-                    label = "学分",
-                    value = creditText,
+                .linenBentoCardSurface(
+                    shape = LinenCobaltRadius.CardShape,
+                    elevation = 14.dp,
                 )
-            }
-            if (noteText.isNotBlank()) {
-                DetailInfoRow(
-                    icon = CadenceLineIcons.Note,
-                    label = "备注",
-                    value = noteText,
-                    multiline = true,
+                .padding(16.dp),
+            verticalArrangement = Arrangement.SpaceBetween,
+        ) {
+            DetailLabel(icon = CadenceLineIcons.LocationPin, text = "上课教室")
+            Column(modifier = Modifier.fillMaxWidth()) {
+                Text(
+                    text = if (canCopyRoom) roomText else "未填写",
+                    color = if (canCopyRoom) colors.ink else colors.tertiary,
+                    style = LinenCobaltTypography.cardTitle.copy(
+                        fontSize = 16.sp,
+                        lineHeight = 22.sp,
+                        fontWeight = FontWeight.SemiBold,
+                    ),
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
                 )
+                if (canCopyRoom) {
+                    Spacer(Modifier.height(3.dp))
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(
+                            text = "点击复制",
+                            color = colors.tertiary,
+                            style = LinenCobaltTypography.rowSub.copy(
+                                fontSize = 12.sp,
+                                lineHeight = 20.sp,
+                            ),
+                            maxLines = 1,
+                        )
+                        Spacer(Modifier.width(4.dp))
+                        Icon(
+                            imageVector = CadenceLineIcons.Copy,
+                            contentDescription = null,
+                            tint = colors.tertiary,
+                            modifier = Modifier.size(12.dp),
+                        )
+                    }
+                }
             }
         }
     }
 }
 
-/** 小号说明标签：14dp 线性图标 + 6dp 间距 + 12sp 弱化文字。 */
+/** 核心信息区 2：单张无横线分组元数据卡（周次光谱 + 其余信息行）。 */
+@Composable
+private fun CourseMetaCard(
+    weeksText: String,
+    courseWeeks: Set<Int>,
+    totalWeeks: Int,
+    currentWeek: Int?,
+    teacherText: String?,
+    creditText: String?,
+    noteText: String,
+    accentColor: Color,
+) {
+    val hasExtraRows = teacherText != null || creditText != null || noteText.isNotBlank()
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .linenBentoCardSurface(
+                shape = LinenCobaltRadius.CardShape,
+                elevation = 14.dp,
+            )
+            .padding(horizontal = 16.dp),
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(top = 16.dp, bottom = if (hasExtraRows) 12.dp else 16.dp),
+        ) {
+            DetailInfoRow(
+                icon = CadenceLineIcons.CalendarGrid,
+                label = "周次",
+                value = weeksText,
+            )
+            Spacer(Modifier.height(13.dp))
+            WeekSpectrumBar(
+                totalWeeks = totalWeeks,
+                courseWeeks = courseWeeks,
+                currentWeek = currentWeek,
+                accentColor = accentColor,
+            )
+        }
+        if (hasExtraRows) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(bottom = 16.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                if (teacherText != null) {
+                    DetailInfoRow(
+                        icon = CadenceLineIcons.Person,
+                        label = "教师",
+                        value = teacherText,
+                    )
+                }
+                if (creditText != null) {
+                    DetailInfoRow(
+                        icon = CadenceLineIcons.School,
+                        label = "学分",
+                        value = creditText,
+                    )
+                }
+                if (noteText.isNotBlank()) {
+                    DetailInfoRow(
+                        icon = CadenceLineIcons.Note,
+                        label = "备注",
+                        value = noteText,
+                        multiline = true,
+                    )
+                }
+            }
+        }
+    }
+}
+
+/** 轻量周次光谱：按学期总周数动态分段，区分未上课 / 已安排 / 当前周，并附首/当前/末刻度。 */
+@Composable
+private fun WeekSpectrumBar(
+    totalWeeks: Int,
+    courseWeeks: Set<Int>,
+    currentWeek: Int?,
+    accentColor: Color,
+) {
+    val colors = LocalLinenColors.current
+    val safeTotalWeeks = totalWeeks.coerceAtLeast(1)
+    val activeTint = accentColor.copy(alpha = if (colors.isDark) 0.42f else 0.34f)
+    val trackColor = colors.borderControl
+    val tickStyle = LinenCobaltTypography.chartLabel.copy(
+        fontSize = 10.5.sp,
+        lineHeight = 14.sp,
+    )
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(start = 26.dp),
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(6.dp),
+            horizontalArrangement = Arrangement.spacedBy(3.dp),
+        ) {
+            for (week in 1..safeTotalWeeks) {
+                val isCurrent = currentWeek == week && week in courseWeeks
+                val segColor = when {
+                    isCurrent -> accentColor
+                    week in courseWeeks -> activeTint
+                    else -> trackColor
+                }
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(6.dp)
+                        .clip(CircleShape)
+                        .background(segColor),
+                )
+            }
+        }
+        Spacer(Modifier.height(6.dp))
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                text = "1",
+                color = colors.tertiary,
+                style = tickStyle,
+                maxLines = 1,
+            )
+            Text(
+                text = if (currentWeek != null) "第 $currentWeek 周" else "共 $safeTotalWeeks 周",
+                color = if (currentWeek != null) colors.secondary else colors.tertiary,
+                style = tickStyle.copy(
+                    fontWeight = if (currentWeek != null) FontWeight.Medium else FontWeight.Normal,
+                ),
+                maxLines = 1,
+            )
+            Text(
+                text = "$safeTotalWeeks",
+                color = colors.tertiary,
+                style = tickStyle,
+                maxLines = 1,
+            )
+        }
+    }
+}
+
+/** 小号说明标签：14dp 线性图标 + 6dp 间距 + 12sp 次要文字。 */
 @Composable
 private fun DetailLabel(
     icon: ImageVector,
@@ -566,14 +777,18 @@ private fun DetailLabel(
         Spacer(Modifier.width(6.dp))
         Text(
             text = text,
-            color = colors.tertiary,
-            style = LinenCobaltTypography.caption.copy(fontSize = 12.sp, lineHeight = 16.sp),
+            color = colors.secondary,
+            style = LinenCobaltTypography.caption.copy(
+                fontSize = 12.sp,
+                lineHeight = 16.sp,
+                fontWeight = FontWeight.Medium,
+            ),
             maxLines = 1,
         )
     }
 }
 
-/** 右对齐信息行；[multiline] 用于备注，标签顶部对齐并允许值换行。 */
+/** 元数据行：16dp 线性图标 + 10dp 间距 + 14sp 标签 + 右对齐 15sp 值；[multiline] 用于备注。 */
 @Composable
 private fun DetailInfoRow(
     icon: ImageVector,
@@ -583,9 +798,7 @@ private fun DetailInfoRow(
 ) {
     val colors = LocalLinenColors.current
     Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 20.dp, vertical = 15.dp),
+        modifier = Modifier.fillMaxWidth(),
         verticalAlignment = if (multiline) Alignment.Top else Alignment.CenterVertically,
     ) {
         Icon(
@@ -594,18 +807,25 @@ private fun DetailInfoRow(
             tint = colors.tertiary,
             modifier = Modifier.size(16.dp),
         )
-        Spacer(Modifier.width(12.dp))
+        Spacer(Modifier.width(10.dp))
         Text(
             text = label,
-            color = colors.tertiary,
-            style = LinenCobaltTypography.body.copy(fontSize = 14.sp, lineHeight = 20.sp),
+            color = colors.secondary,
+            style = LinenCobaltTypography.body.copy(
+                fontSize = 14.sp,
+                lineHeight = 20.sp,
+            ),
             maxLines = 1,
         )
-        Spacer(Modifier.width(16.dp))
+        Spacer(Modifier.width(12.dp))
         Text(
             text = value,
             color = colors.ink,
-            style = LinenCobaltTypography.body.copy(fontSize = 14.5.sp, fontWeight = FontWeight.Medium),
+            style = LinenCobaltTypography.cardTitle.copy(
+                fontSize = 15.sp,
+                lineHeight = 20.sp,
+                fontWeight = FontWeight.Medium,
+            ),
             textAlign = TextAlign.End,
             maxLines = if (multiline) Int.MAX_VALUE else 2,
             overflow = TextOverflow.Ellipsis,
@@ -614,52 +834,35 @@ private fun DetailInfoRow(
     }
 }
 
-/** 全宽无框柔色危险胶囊（浅色 #FCECEE + #D93848 / 深色 #2E1D25 + #FF7E8A），与全站危险胶囊 100% 同源。 */
+/** 54dp 圆形无框柔色危险按钮（浅色 #FCECEE + #D93848 / 深色 #2E1D25 + #FF7E8A），与全站危险语义同源。 */
 @Composable
-private fun DeleteCourseCapsuleButton(
+private fun DeleteCourseCircleButton(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val colors = LocalLinenColors.current
     val haptics = LocalLinenHaptics.current
-    val bgColor = colors.dangerSoft
-    val fgColor = colors.danger
     JellyInteractive(
-        spec = JellyTouchSpec.WideButton,
+        spec = JellyTouchSpec.Circular,
         shape = CircleShape,
-        luminousOverlayColor = Color.Transparent,
-        luminousRimColor = Color.Transparent,
+        luminousOverlayColor = colors.danger.copy(alpha = 0.10f),
+        luminousRimColor = colors.danger.copy(alpha = 0.14f),
         onClick = {
             haptics.reject()
             onClick()
         },
-        modifier = modifier.height(48.dp),
+        modifier = modifier,
         surfaceModifier = Modifier
             .clip(CircleShape)
-            .background(bgColor),
+            .background(colors.dangerSoft),
         hapticOnPress = false,
         hapticOnClick = false,
     ) {
-        Row(
-            horizontalArrangement = Arrangement.Center,
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Icon(
-                imageVector = CadenceLineIcons.Trash,
-                contentDescription = null,
-                tint = fgColor,
-                modifier = Modifier.size(17.dp),
-            )
-            Spacer(Modifier.width(6.dp))
-            Text(
-                text = "删除课程",
-                color = fgColor,
-                style = LinenCobaltTypography.action.copy(
-                    fontSize = 14.5.sp,
-                    fontWeight = FontWeight.Medium,
-                ),
-                maxLines = 1,
-            )
-        }
+        Icon(
+            imageVector = CadenceLineIcons.Trash,
+            contentDescription = "删除课程",
+            tint = colors.danger,
+            modifier = Modifier.size(20.dp),
+        )
     }
 }
