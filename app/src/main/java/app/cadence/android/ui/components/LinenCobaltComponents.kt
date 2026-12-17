@@ -8,7 +8,9 @@ import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.AnimationVector1D
 import androidx.compose.animation.core.SpringSpec
+import androidx.compose.animation.core.VectorConverter
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.IndicationNodeFactory
@@ -16,16 +18,18 @@ import androidx.compose.foundation.interaction.PressInteraction
 import androidx.compose.ui.geometry.RoundRect
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.ContentDrawScope
+import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.drawscope.withTransform
+import androidx.compose.ui.node.CompositionLocalConsumerModifierNode
 import androidx.compose.ui.node.DelegatableNode
 import androidx.compose.ui.node.DrawModifierNode
+import androidx.compose.ui.node.currentValueOf
 import androidx.compose.ui.node.invalidateDraw
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.onGloballyPositioned
-import app.cadence.android.ui.motion.ContainerMotionTokens
-import app.cadence.android.ui.motion.MotionSpeedPreset
+import app.cadence.android.ui.motion.LocalMotionAnchorRegistry
 import app.cadence.android.ui.motion.rememberEffectiveMotionSpeed
 import kotlinx.coroutines.Job
 import androidx.compose.animation.expandHorizontally
@@ -50,6 +54,7 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
@@ -99,16 +104,21 @@ import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Outline
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.graphics.drawOutline
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp as lerpColor
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.zIndex
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.changedToUpIgnoreConsumed
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChange
@@ -116,6 +126,7 @@ import androidx.compose.ui.input.pointer.util.VelocityTracker
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
@@ -123,23 +134,30 @@ import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.util.lerp
 import app.cadence.android.ui.haptics.LocalLinenHaptics
+import app.cadence.android.ui.motion.MotionSpeedPreset
 import app.cadence.android.ui.theme.CadenceMotion
+import app.cadence.android.ui.theme.ContinuousRoundedCornerShape
+import app.cadence.android.ui.theme.DisplayFontFamily
 import app.cadence.android.ui.theme.LinenCobaltRadius
 import app.cadence.android.ui.theme.LinenCobaltSpacing
 import app.cadence.android.ui.theme.LinenCobaltStroke
 import app.cadence.android.ui.theme.LinenCobaltTypography
-import app.cadence.android.ui.theme.LinenUiFont
 import app.cadence.android.ui.theme.LocalLinenColors
 import app.cadence.android.ui.theme.rememberReducedMotion
 import kotlinx.coroutines.CancellationException
@@ -152,10 +170,12 @@ import kotlinx.coroutines.launch
 import kotlin.math.abs
 import kotlin.math.ceil
 import kotlin.math.floor
+import kotlin.math.hypot
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
 import kotlin.math.sqrt
+import kotlin.math.tanh
 
 private val COLLAPSED_BAR_HEIGHT = 44.dp
 private val TOP_BAR_BACKDROP_HEIGHT = 48.dp
@@ -241,14 +261,16 @@ fun LinenCollapsingTopBar(
     val haptics = LocalLinenHaptics.current
     val reducedMotion = rememberReducedMotion()
     val effectiveSpeed = rememberEffectiveMotionSpeed()
-    val motionOff = !CadenceMotion.isMotionEnabled(effectiveSpeed)
+    val motionOff = reducedMotion
     val density = LocalDensity.current
     val scope = rememberCoroutineScope()
     val currentOnBoundsChanged by rememberUpdatedState(onBoundsChanged)
     val currentOnCoordinatesChanged by rememberUpdatedState(onCoordinatesChanged)
     val titleToastAlphaState = animateFloatAsState(
         targetValue = if (suppressTitle) 0f else 1f,
-        animationSpec = if (suppressTitle) {
+        animationSpec = if (reducedMotion) {
+            snap()
+        } else if (suppressTitle) {
             CadenceMotion.Effects.exitSpec(
                 preset = effectiveSpeed,
                 spatial = CadenceMotion.Spatial.Compact,
@@ -266,12 +288,20 @@ fun LinenCollapsingTopBar(
     )
     val titleToastScaleState = animateFloatAsState(
         targetValue = if (suppressTitle && !motionOff) 0.96f else 1f,
-        animationSpec = CadenceMotion.spatialSpec(CadenceMotion.Spatial.Compact, effectiveSpeed),
+        animationSpec = if (reducedMotion) {
+            snap()
+        } else {
+            CadenceMotion.spatialSpec(CadenceMotion.Spatial.Compact, effectiveSpeed)
+        },
         label = "topBarTitleToastScale",
     )
     val titleToastOffsetPxState = animateFloatAsState(
         targetValue = if (suppressTitle && !motionOff) with(density) { (-4).dp.toPx() } else 0f,
-        animationSpec = CadenceMotion.pixelSpec(CadenceMotion.Spatial.Compact, effectiveSpeed),
+        animationSpec = if (reducedMotion) {
+            snap()
+        } else {
+            CadenceMotion.pixelSpec(CadenceMotion.Spatial.Compact, effectiveSpeed)
+        },
         label = "topBarTitleToastOffsetY",
     )
     val topBarSurfaceColor = colors.paper
@@ -476,6 +506,85 @@ fun LinenCollapsingTopBar(
     }
 }
 
+/**
+ * 统一二级页顶栏：返回/自定义导航图标 + 标题/副标题 + 右侧操作区；
+ * 背景固定 paper，底部 hairline 由 [showDivider] 驱动平滑淡入淡出（160ms / 110ms）。
+ */
+@Composable
+fun LinenSecondaryTopBar(
+    title: String,
+    onBack: () -> Unit,
+    modifier: Modifier = Modifier,
+    subtitle: String? = null,
+    showDivider: Boolean = false,
+    navigationIcon: (@Composable () -> Unit)? = null,
+    actions: (@Composable RowScope.() -> Unit)? = null,
+) {
+    val colors = LocalLinenColors.current
+    val reducedMotion = rememberReducedMotion()
+    val dividerAlpha by animateFloatAsState(
+        targetValue = if (showDivider) 1f else 0f,
+        animationSpec = if (reducedMotion) {
+            snap()
+        } else if (showDivider) {
+            tween(durationMillis = 160)
+        } else {
+            tween(durationMillis = 110)
+        },
+        label = "secondaryTopBarDivider",
+    )
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .zIndex(4f)
+            .drawBehind {
+                drawRect(colors.paper)
+                if (dividerAlpha > 0.005f) {
+                    val lineH = LinenCobaltStroke.hairline.toPx()
+                    drawRect(
+                        color = colors.hairline.copy(alpha = colors.hairline.alpha * dividerAlpha),
+                        topLeft = Offset(0f, size.height - lineH),
+                        size = Size(size.width, lineH),
+                    )
+                }
+            }
+            .statusBarsPadding()
+            .padding(horizontal = LinenCobaltSpacing.margin, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        if (navigationIcon != null) {
+            navigationIcon()
+        } else {
+            LinenBackButton(onClick = onBack)
+        }
+        Spacer(Modifier.width(12.dp))
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = title,
+                color = colors.ink,
+                style = LinenCobaltTypography.sectionHead,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            if (subtitle != null) {
+                Text(
+                    text = subtitle,
+                    color = colors.secondary,
+                    style = LinenCobaltTypography.rowSub,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
+        if (actions != null) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                content = actions,
+            )
+        }
+    }
+}
+
 @Composable
 fun LinenRuledSectionHead(
     title: String,
@@ -553,6 +662,7 @@ fun LinenGroupedCard(
     )
 }
 
+@Deprecated("连体卡片已采用无横线留白体系")
 @Composable
 fun LinenInsetDivider(
     modifier: Modifier = Modifier,
@@ -577,6 +687,7 @@ fun LinenInsetDivider(
     )
 }
 
+@Deprecated("连体卡片已采用无横线留白体系")
 @Composable
 fun LinenFullDivider(modifier: Modifier = Modifier) {
     val dividerColor = LocalLinenColors.current.cardDivider
@@ -597,30 +708,102 @@ fun Modifier.linenPressScale(
     interactionSource: InteractionSource,
     pressedScale: Float = 0.985f,
     enabled: Boolean = true,
+    suppressPressed: Boolean = false,
+    externalPressed: Boolean = false,
 ): Modifier {
     val effectiveSpeed = rememberEffectiveMotionSpeed()
-    if (!enabled || !CadenceMotion.isMotionEnabled(effectiveSpeed)) return this
+    val reducedMotion = rememberReducedMotion()
+    if (!enabled || reducedMotion) return this
+    val registry = app.cadence.android.ui.motion.LocalMotionAnchorRegistry.current
     val pressDownSpring = remember(effectiveSpeed) {
         CadenceMotion.interactivePressDown(effectiveSpeed)
     }
     val releaseSpring = remember(effectiveSpeed) {
         CadenceMotion.interactiveRelease(effectiveSpeed)
     }
+    val reboundSpring = remember(effectiveSpeed) {
+        CadenceMotion.menuAnchorRebound(effectiveSpeed)
+    }
     val isPressed by interactionSource.collectIsPressedAsState()
+    val visuallyPressed = (isPressed || externalPressed) && !suppressPressed
     val scaleState = animateFloatAsState(
-        targetValue = if (isPressed) pressedScale else 1f,
-        animationSpec = if (isPressed) pressDownSpring else releaseSpring,
+        targetValue = if (visuallyPressed) pressedScale else 1f,
+        animationSpec = when {
+            visuallyPressed -> pressDownSpring
+            suppressPressed -> reboundSpring
+            else -> releaseSpring
+        },
         label = "linenPressScale",
     )
     return this.graphicsLayer {
-        val s = scaleState.value
+        // 抓拍源快照当帧禁用按压缩放，防止把按压缩小的内容录入离屏层
+        val s = if (registry?.isCapturingSource == true) 1f else scaleState.value
         scaleX = s
         scaleY = s
     }
 }
 
+private val PressHighlightShape = ContinuousRoundedCornerShape(18.dp)
+private val PressHighlightInsetHorizontal = 6.dp
+private val PressHighlightInsetVertical = 2.dp
+
+private class PressHighlightOutlineCache {
+    private var cachedShape: Shape? = null
+    private var cachedSize: Size = Size.Zero
+    private var cachedLayoutDirection: LayoutDirection = LayoutDirection.Ltr
+    private var cachedDensity: Float = 0f
+    private var cachedOutline: Outline? = null
+
+    fun resolve(
+        shape: Shape,
+        size: Size,
+        layoutDirection: LayoutDirection,
+        density: Density,
+    ): Outline {
+        val existing = cachedOutline
+        if (
+            existing != null &&
+            cachedShape == shape &&
+            cachedSize == size &&
+            cachedLayoutDirection == layoutDirection &&
+            cachedDensity == density.density
+        ) {
+            return existing
+        }
+        val created = shape.createOutline(size, layoutDirection, density)
+        cachedShape = shape
+        cachedSize = size
+        cachedLayoutDirection = layoutDirection
+        cachedDensity = density.density
+        cachedOutline = created
+        return created
+    }
+}
+
+private fun DrawScope.drawInsetPressHighlight(
+    color: Color,
+    alpha: Float,
+    cache: PressHighlightOutlineCache,
+) {
+    if (alpha <= 0.001f) return
+    val insetH = PressHighlightInsetHorizontal.toPx()
+    val insetV = PressHighlightInsetVertical.toPx()
+    val width = size.width - insetH * 2f
+    val height = size.height - insetV * 2f
+    if (width <= 0.5f || height <= 0.5f) return
+    val outline = cache.resolve(
+        shape = PressHighlightShape,
+        size = Size(width, height),
+        layoutDirection = layoutDirection,
+        density = Density(density, fontScale),
+    )
+    withTransform({ translate(insetH, insetV) }) {
+        drawOutline(outline = outline, color = color.copy(alpha = alpha))
+    }
+}
+
 /**
- * 轻量按压反馈：在 drawBehind 绘制 bgPressed 瞬时加深底色。
+ * 轻量按压反馈：在 drawBehind 绘制内缩 6dp/2dp 的 18dp 连续圆角同心高亮。
  */
 @Composable
 fun Modifier.linenPressHighlight(
@@ -629,16 +812,23 @@ fun Modifier.linenPressHighlight(
     maxAlpha: Float = 0.85f,
 ): Modifier {
     val isPressed by interactionSource.collectIsPressedAsState()
+    val registry = LocalMotionAnchorRegistry.current
+    val outlineCache = remember { PressHighlightOutlineCache() }
     val alphaState = animateFloatAsState(
         targetValue = if (isPressed) maxAlpha else 0f,
         animationSpec = tween(durationMillis = if (isPressed) 50 else 140),
         label = "linenPressHighlight",
     )
     return this.drawBehind {
-        val a = alphaState.value
-        if (a > 0.002f) {
-            drawRect(color.copy(alpha = a))
+        // 抓拍源快照及转场期间绝不把按压灰层绘入记录层/可见尾帧
+        if (registry?.isCapturingSource == true || registry?.isRecordingSourceContent == true) {
+            return@drawBehind
         }
+        drawInsetPressHighlight(
+            color = color,
+            alpha = alphaState.value,
+            cache = outlineCache,
+        )
     }
 }
 
@@ -661,7 +851,6 @@ fun LinenPill(
 ) {
     val colors = LocalLinenColors.current
     val reducedMotion = rememberReducedMotion()
-    val interactionSource = remember { MutableInteractionSource() }
     val (toneBg, toneBorder, toneFg) = when (tone) {
         LinenPillTone.DANGER -> Triple(colors.dangerSoft, colors.dangerBorder, colors.danger)
         LinenPillTone.SUCCESS -> Triple(colors.successSoft, colors.successBorder, colors.success)
@@ -674,12 +863,16 @@ fun LinenPill(
     }
     // 允许调用方按「所在表面」而非 App 全局明暗主题覆盖配色（如桌面壁纸预览上的切换钮）
     val effectiveSpeed = rememberEffectiveMotionSpeed()
-    val motionOff = !CadenceMotion.isMotionEnabled(effectiveSpeed)
-    val pillColorSpec = CadenceMotion.Effects.colorSpec(
-        preset = effectiveSpeed,
-        spatial = CadenceMotion.Spatial.Micro,
-        ratio = 0.45f,
-    )
+    val motionOff = reducedMotion
+    val pillColorSpec = if (reducedMotion) {
+        snap<Color>()
+    } else {
+        CadenceMotion.Effects.colorSpec(
+            preset = effectiveSpeed,
+            spatial = CadenceMotion.Spatial.Micro,
+            ratio = 0.45f,
+        )
+    }
     val targetBg = containerColor ?: toneBg
     val targetBorder = borderColor ?: toneBorder
     val targetFg = contentColor ?: toneFg
@@ -699,97 +892,136 @@ fun LinenPill(
         label = "linenPillFg",
     )
 
-    Box(
-        modifier = modifier
-            .then(
-                if (onClick != null) {
-                    Modifier.linenPressScale(interactionSource, pressedScale = 0.985f)
-                } else {
-                    Modifier
-                }
-            )
-            .clip(LinenCobaltRadius.BadgeShape)
-            .drawBehind { drawRect(bgState.value) }
-            .border(LinenCobaltStroke.hairline, borderState.value, LinenCobaltRadius.BadgeShape)
-            .then(
-                if (onClick != null) {
-                    Modifier.clickable(
-                        interactionSource = interactionSource,
-                        indication = null,
-                        role = Role.Button,
-                        onClick = onClick,
-                    )
-                } else {
-                    Modifier
-                }
-            )
-            .padding(horizontal = 9.dp, vertical = 3.dp),
-        contentAlignment = Alignment.Center,
-    ) {
-        AnimatedContent(
-            targetState = text,
-            transitionSpec = {
-                if (motionOff) {
-                    EnterTransition.None togetherWith ExitTransition.None
-                } else {
-                    val slideSpec = CadenceMotion.spatialSpecIntOffset(
-                        CadenceMotion.Spatial.Micro,
-                        effectiveSpeed,
-                    )
-                    (fadeIn(
-                        CadenceMotion.Effects.enterSpec(
-                            preset = effectiveSpeed,
-                            spatial = CadenceMotion.Spatial.Micro,
-                            ratio = 0.45f,
-                        ),
-                    ) + slideInVertically(slideSpec) { it / 3 }) togetherWith
-                        (fadeOut(
-                            CadenceMotion.Effects.exitSpec(
-                                preset = effectiveSpeed,
-                                spatial = CadenceMotion.Spatial.Micro,
-                                ratio = 0.36f,
-                            ),
-                        ) + slideOutVertically(slideSpec) { -it / 3 })
-                }
-            },
-            label = "linenPillText",
-        ) { value ->
-            Text(
-                text = value,
+    if (onClick != null) {
+        JellyInteractive(
+            spec = JellyTouchSpec.CardAction,
+            shape = CircleShape,
+            luminousOverlayColor = Color.Transparent,
+            luminousRimColor = Color.Transparent,
+            onClick = onClick,
+            modifier = modifier,
+            surfaceModifier = Modifier
+                .clip(CircleShape)
+                .drawBehind { drawRect(bgState.value) }
+                .border(LinenCobaltStroke.hairline, borderState.value, CircleShape),
+            contentPadding = PaddingValues(horizontal = 9.dp, vertical = 3.dp),
+            hapticOnPress = false,
+            hapticOnClick = false,
+        ) {
+            LinenPillAnimatedText(
+                text = text,
                 color = fg,
-                style = LinenCobaltTypography.countPill.copy(fontSize = 11.5.sp),
-                maxLines = 1,
+                motionOff = motionOff,
+                effectiveSpeed = effectiveSpeed,
+            )
+        }
+    } else {
+        Box(
+            modifier = modifier
+                .clip(LinenCobaltRadius.BadgeShape)
+                .drawBehind { drawRect(bgState.value) }
+                .border(LinenCobaltStroke.hairline, borderState.value, LinenCobaltRadius.BadgeShape)
+                .padding(horizontal = 9.dp, vertical = 3.dp),
+            contentAlignment = Alignment.Center,
+        ) {
+            LinenPillAnimatedText(
+                text = text,
+                color = fg,
+                motionOff = motionOff,
+                effectiveSpeed = effectiveSpeed,
             )
         }
     }
 }
 
 @Composable
+private fun LinenPillAnimatedText(
+    text: String,
+    color: Color,
+    motionOff: Boolean,
+    effectiveSpeed: MotionSpeedPreset,
+) {
+    AnimatedContent(
+        targetState = text,
+        transitionSpec = {
+            if (motionOff) {
+                EnterTransition.None togetherWith ExitTransition.None
+            } else {
+                val slideSpec = CadenceMotion.spatialSpecIntOffset(
+                    CadenceMotion.Spatial.Micro,
+                    effectiveSpeed,
+                )
+                (fadeIn(
+                    CadenceMotion.Effects.enterSpec(
+                        preset = effectiveSpeed,
+                        spatial = CadenceMotion.Spatial.Micro,
+                        ratio = 0.45f,
+                    ),
+                ) + slideInVertically(slideSpec) { it / 3 }) togetherWith
+                    (fadeOut(
+                        CadenceMotion.Effects.exitSpec(
+                            preset = effectiveSpeed,
+                            spatial = CadenceMotion.Spatial.Micro,
+                            ratio = 0.36f,
+                        ),
+                    ) + slideOutVertically(slideSpec) { -it / 3 })
+            }
+        },
+        label = "linenPillText",
+    ) { value ->
+        Text(
+            text = value,
+            color = color,
+            style = LinenCobaltTypography.countPill.copy(fontSize = 11.5.sp),
+            maxLines = 1,
+        )
+    }
+}
+
+enum class LinenStatusBadgeTone {
+    /** 当前/激活身份：无框、单钴蓝圆点 + 钴蓝文字 */
+    ACTIVE,
+    /** 真正的成功完成态：无边框柔绿软底胶囊，仅保留柔底 + 绿色文字 */
+    SUCCESS,
+    /** 中性计数/待处理：无框纯次级文字 */
+    NEUTRAL,
+}
+
+@Composable
 fun LinenStatusBadge(
     text: String,
-    isSuccess: Boolean,
+    tone: LinenStatusBadgeTone = LinenStatusBadgeTone.NEUTRAL,
     modifier: Modifier = Modifier,
 ) {
     val colors = LocalLinenColors.current
+    val reducedMotion = rememberReducedMotion()
     val effectiveSpeed = rememberEffectiveMotionSpeed()
-    val motionOff = !CadenceMotion.isMotionEnabled(effectiveSpeed)
-    val badgeColorSpec = CadenceMotion.Effects.colorSpec(
-        preset = effectiveSpeed,
-        spatial = CadenceMotion.Spatial.Micro,
-        ratio = 0.45f,
-    )
+    val motionOff = reducedMotion
+    val badgeColorSpec = if (reducedMotion) {
+        snap<Color>()
+    } else {
+        CadenceMotion.Effects.colorSpec(
+            preset = effectiveSpeed,
+            spatial = CadenceMotion.Spatial.Micro,
+            ratio = 0.45f,
+        )
+    }
+    val targetBg = when (tone) {
+        LinenStatusBadgeTone.ACTIVE, LinenStatusBadgeTone.NEUTRAL -> Color.Transparent
+        LinenStatusBadgeTone.SUCCESS -> colors.successSoft
+    }
+    val targetFg = when (tone) {
+        LinenStatusBadgeTone.ACTIVE -> colors.cobalt
+        LinenStatusBadgeTone.SUCCESS -> colors.success
+        LinenStatusBadgeTone.NEUTRAL -> colors.secondary
+    }
     val bgState = animateColorAsState(
-        targetValue = if (isSuccess) colors.successSoft else colors.cobaltSoft,
+        targetValue = targetBg,
         animationSpec = badgeColorSpec,
         label = "statusBadgeBg",
     )
-    val borderState = animateColorAsState(
-        targetValue = if (isSuccess) colors.successBorder else colors.cobaltRest,
-        animationSpec = badgeColorSpec,
-        label = "statusBadgeBorder",
-    )
     val fg by animateColorAsState(
-        targetValue = if (isSuccess) colors.success else colors.cobalt,
+        targetValue = targetFg,
         animationSpec = badgeColorSpec,
         label = "statusBadgeFg",
     )
@@ -797,54 +1029,28 @@ fun LinenStatusBadge(
     Row(
         modifier = modifier
             .clip(LinenCobaltRadius.BadgeShape)
-            .drawBehind { drawRect(bgState.value) }
-            .border(LinenCobaltStroke.hairline, borderState.value, LinenCobaltRadius.BadgeShape)
-            .padding(horizontal = 9.dp, vertical = 3.dp),
+            .drawBehind {
+                val bg = bgState.value
+                if (bg.alpha > 0.001f) {
+                    drawRect(bg)
+                }
+            }
+            .then(
+                if (tone == LinenStatusBadgeTone.SUCCESS) {
+                    Modifier.padding(horizontal = 9.dp, vertical = 3.dp)
+                } else {
+                    Modifier.padding(vertical = 2.dp)
+                },
+            ),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        AnimatedVisibility(
-            visible = isSuccess,
-            enter = if (motionOff) {
-                EnterTransition.None
-            } else {
-                expandHorizontally(
-                    CadenceMotion.spatialSpecIntSize(CadenceMotion.Spatial.Micro, effectiveSpeed),
-                ) + fadeIn(
-                    CadenceMotion.Effects.enterSpec(
-                        preset = effectiveSpeed,
-                        spatial = CadenceMotion.Spatial.Micro,
-                        ratio = 0.45f,
-                    ),
-                ) + scaleIn(
-                    initialScale = 0.4f,
-                    animationSpec = CadenceMotion.spatialSpec(CadenceMotion.Spatial.Micro, effectiveSpeed),
-                )
-            },
-            exit = if (motionOff) {
-                ExitTransition.None
-            } else {
-                fadeOut(
-                    CadenceMotion.Effects.exitSpec(
-                        preset = effectiveSpeed,
-                        spatial = CadenceMotion.Spatial.Micro,
-                        ratio = 0.36f,
-                    ),
-                ) + scaleOut(
-                    targetScale = 0.4f,
-                    animationSpec = CadenceMotion.spatialSpec(CadenceMotion.Spatial.Micro, effectiveSpeed),
-                ) + shrinkHorizontally(
-                    CadenceMotion.spatialSpecIntSize(CadenceMotion.Spatial.Micro, effectiveSpeed),
-                )
-            },
-        ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Box(
-                    modifier = Modifier
-                        .size(4.5.dp)
-                        .background(fg, CircleShape),
-                )
-                Spacer(Modifier.width(5.dp))
-            }
+        if (tone == LinenStatusBadgeTone.ACTIVE) {
+            Box(
+                modifier = Modifier
+                    .size(4.5.dp)
+                    .background(fg, CircleShape),
+            )
+            Spacer(Modifier.width(5.dp))
         }
         AnimatedContent(
             targetState = text,
@@ -872,7 +1078,15 @@ fun LinenStatusBadge(
             Text(
                 text = labelText,
                 color = fg,
-                style = LinenCobaltTypography.countPill.copy(fontFamily = LinenUiFont, fontSize = 11.5.sp),
+                style = LinenCobaltTypography.countPill.copy(
+                    fontFamily = DisplayFontFamily,
+                    fontSize = 11.5.sp,
+                    fontWeight = if (tone == LinenStatusBadgeTone.ACTIVE) {
+                        FontWeight.SemiBold
+                    } else {
+                        FontWeight.Medium
+                    },
+                ),
                 maxLines = 1,
             )
         }
@@ -894,8 +1108,9 @@ private data class LinenRowPressIndication(
 private class LinenRowPressNode(
     private val interactionSource: InteractionSource,
     private val tintColor: Color,
-) : Modifier.Node(), DrawModifierNode {
+) : Modifier.Node(), DrawModifierNode, CompositionLocalConsumerModifierNode {
     private val maxAlpha = 0.85f
+    private val outlineCache = PressHighlightOutlineCache()
     private var alphaAnim: Animatable<Float, AnimationVector1D>? = null
     private var animJob: Job? = null
     private var currentAlpha = 0f
@@ -931,9 +1146,18 @@ private class LinenRowPressNode(
     }
 
     override fun ContentDrawScope.draw() {
-        if (currentAlpha > 0.001f) {
-            drawRect(tintColor.copy(alpha = currentAlpha))
+        val registry = currentValueOf(LocalMotionAnchorRegistry)
+        // 抓拍源快照的帧强制清空按压灰层，避免灰色 state layer 被烤进 sourceLayer 后在返程末段闪灰
+        if (registry?.isCapturingSource == true || registry?.isRecordingSourceContent == true) {
+            currentAlpha = 0f
+            drawContent()
+            return
         }
+        drawInsetPressHighlight(
+            color = tintColor,
+            alpha = currentAlpha,
+            cache = outlineCache,
+        )
         drawContent()
     }
 }
@@ -1049,6 +1273,7 @@ fun LinenListRow(
     }
 }
 
+@Suppress("DEPRECATION")
 @Composable
 fun LinenExpandableRow(
     label: String,
@@ -1064,19 +1289,28 @@ fun LinenExpandableRow(
 ) {
     val colors = LocalLinenColors.current
     val haptics = LocalLinenHaptics.current
+    val reducedMotion = rememberReducedMotion()
     val effectiveSpeed = rememberEffectiveMotionSpeed()
-    val motionOff = !CadenceMotion.isMotionEnabled(effectiveSpeed)
-    val expandColorSpec = CadenceMotion.Effects.colorSpec(
-        preset = effectiveSpeed,
-        spatial = CadenceMotion.Spatial.Surface,
-        ratio = 0.42f,
-    )
+    val motionOff = reducedMotion
+    val expandColorSpec = if (reducedMotion) {
+        snap<Color>()
+    } else {
+        CadenceMotion.Effects.colorSpec(
+            preset = effectiveSpeed,
+            spatial = CadenceMotion.Spatial.Surface,
+            ratio = 0.42f,
+        )
+    }
     val rotationState = animateFloatAsState(
         targetValue = if (expanded) 180f else 0f,
-        animationSpec = CadenceMotion.angleSpec(
-            token = if (expanded) CadenceMotion.Spatial.Surface else CadenceMotion.Spatial.ContainerExit,
-            preset = effectiveSpeed,
-        ),
+        animationSpec = if (reducedMotion) {
+            snap()
+        } else {
+            CadenceMotion.angleSpec(
+                token = if (expanded) CadenceMotion.Spatial.Surface else CadenceMotion.Spatial.ContainerExit,
+                preset = effectiveSpeed,
+            )
+        },
         label = "expandChevron",
     )
     val capsuleBgState = animateColorAsState(
@@ -1258,14 +1492,17 @@ fun LinenStaggeredItem(
     modifier: Modifier = Modifier,
     content: @Composable () -> Unit,
 ) {
+    val reducedMotion = rememberReducedMotion()
     val effectiveSpeed = rememberEffectiveMotionSpeed()
-    val motionOff = !CadenceMotion.isMotionEnabled(effectiveSpeed)
+    val motionOff = reducedMotion
     val density = LocalDensity.current
     val enterOffsetPx = with(density) { 8.dp.toPx() }
 
     val alpha by animateFloatAsState(
         targetValue = if (visible) 1f else 0f,
-        animationSpec = if (visible) {
+        animationSpec = if (reducedMotion) {
+            snap()
+        } else if (visible) {
             CadenceMotion.Effects.enterSpec(
                 preset = effectiveSpeed,
                 spatial = CadenceMotion.Spatial.Micro,
@@ -1283,7 +1520,11 @@ fun LinenStaggeredItem(
     )
     val translationY by animateFloatAsState(
         targetValue = if (visible || motionOff) 0f else enterOffsetPx,
-        animationSpec = CadenceMotion.pixelSpec(CadenceMotion.Spatial.Micro, effectiveSpeed),
+        animationSpec = if (reducedMotion) {
+            snap()
+        } else {
+            CadenceMotion.pixelSpec(CadenceMotion.Spatial.Micro, effectiveSpeed)
+        },
         label = "staggerOffset$index",
     )
 
@@ -1366,10 +1607,15 @@ private fun LinenCompactSwitch(
     modifier: Modifier = Modifier,
 ) {
     val colors = LocalLinenColors.current
+    val reducedMotion = rememberReducedMotion()
     val effectiveSpeed = rememberEffectiveMotionSpeed()
-    val motionEnabled = CadenceMotion.isMotionEnabled(effectiveSpeed)
-    val thumbSpec = remember(effectiveSpeed) {
-        CadenceMotion.spatialSpec(CadenceMotion.Spatial.Micro, effectiveSpeed)
+    val motionEnabled = !reducedMotion
+    val thumbSpec = remember(effectiveSpeed, reducedMotion) {
+        if (reducedMotion) {
+            snap<Float>()
+        } else {
+            CadenceMotion.spatialSpec(CadenceMotion.Spatial.Micro, effectiveSpeed)
+        }
     }
 
     val thumbOffsetState = animateFloatAsState(
@@ -1379,7 +1625,9 @@ private fun LinenCompactSwitch(
     )
     val thumbStretchState = animateFloatAsState(
         targetValue = if (isPressed && motionEnabled) 2.5f else 0f,
-        animationSpec = if (isPressed) {
+        animationSpec = if (reducedMotion) {
+            snap()
+        } else if (isPressed) {
             CadenceMotion.interactivePressDownSpec(effectiveSpeed)
         } else {
             CadenceMotion.interactiveReleaseSpec(effectiveSpeed)
@@ -1388,20 +1636,28 @@ private fun LinenCompactSwitch(
     )
     val checkedProgressState = animateFloatAsState(
         targetValue = if (checked) 1f else 0f,
-        animationSpec = CadenceMotion.Effects.enterSpec(
-            preset = effectiveSpeed,
-            spatial = CadenceMotion.Spatial.Micro,
-            ratio = 0.48f,
-        ),
+        animationSpec = if (reducedMotion) {
+            snap()
+        } else {
+            CadenceMotion.Effects.enterSpec(
+                preset = effectiveSpeed,
+                spatial = CadenceMotion.Spatial.Micro,
+                ratio = 0.48f,
+            )
+        },
         label = "switchCheckedProgress",
     )
     val thumbColorState = animateColorAsState(
         targetValue = if (checked) colors.switchOnThumb else colors.switchOffThumb,
-        animationSpec = CadenceMotion.Effects.colorSpec(
-            preset = effectiveSpeed,
-            spatial = CadenceMotion.Spatial.Micro,
-            ratio = 0.48f,
-        ),
+        animationSpec = if (reducedMotion) {
+            snap<Color>()
+        } else {
+            CadenceMotion.Effects.colorSpec(
+                preset = effectiveSpeed,
+                spatial = CadenceMotion.Spatial.Micro,
+                ratio = 0.48f,
+            )
+        },
         label = "switchThumbColor",
     )
     val onTrackColor = colors.switchOnTrack
@@ -1450,6 +1706,51 @@ private fun LinenCompactSwitch(
     )
 }
 
+private data class SegmentedSpringSpecs(
+    val mainSpring: SpringSpec<Float>,
+    val edgeFrontSpring: SpringSpec<Float>,
+    val edgeBackSpring: SpringSpec<Float>,
+    val pressSpring: SpringSpec<Float>,
+)
+
+private fun segmentedSpringSpecs(preset: MotionSpeedPreset): SegmentedSpringSpecs {
+    fun spec(damping: Float, stiffness: Float): SpringSpec<Float> = spring(
+        dampingRatio = damping,
+        stiffness = stiffness,
+        visibilityThreshold = CadenceMotion.NORMALIZED_VISIBILITY,
+    )
+    return when (preset) {
+        MotionSpeedPreset.SNAPPY -> SegmentedSpringSpecs(
+            mainSpring = spec(0.72f, 560f),
+            edgeFrontSpring = spec(0.74f, 700f),
+            edgeBackSpring = spec(0.74f, 460f),
+            pressSpring = spec(0.70f, 860f),
+        )
+        MotionSpeedPreset.SMOOTH -> SegmentedSpringSpecs(
+            mainSpring = spec(0.68f, 420f),
+            edgeFrontSpring = spec(0.70f, 520f),
+            edgeBackSpring = spec(0.70f, 340f),
+            pressSpring = spec(0.65f, 650f),
+        )
+        MotionSpeedPreset.ELEGANT -> SegmentedSpringSpecs(
+            mainSpring = spec(0.70f, 300f),
+            edgeFrontSpring = spec(0.71f, 370f),
+            edgeBackSpring = spec(0.71f, 240f),
+            pressSpring = spec(0.67f, 460f),
+        )
+    }
+}
+
+private data class SegmentedTextLayouts(
+    val medium: TextLayoutResult,
+    val semibold: TextLayoutResult,
+)
+
+private class SegmentedGestureState(initialTarget: Int) {
+    var isGestureActive: Boolean = false
+    var lastAnimatedTarget: Int = initialTarget
+}
+
 @Composable
 fun LinenSegmentedPillRow(
     options: List<String>,
@@ -1461,57 +1762,123 @@ fun LinenSegmentedPillRow(
     val colors = LocalLinenColors.current
     val haptics = LocalLinenHaptics.current
     val effectiveSpeed = rememberEffectiveMotionSpeed()
-    val motionProfile = ContainerMotionTokens.profileFor(effectiveSpeed)
-    val reducedMotion = !motionProfile.isContainerTransformEnabled
+    val reducedMotion = rememberReducedMotion()
+    val count = options.size
+    val maxIndex = (count - 1).coerceAtLeast(0)
     val hasValidSelection = selectedIndex in options.indices
-    val maxIndex = (options.size - 1).coerceAtLeast(0)
-    val compactSpring = remember(effectiveSpeed) {
-        CadenceMotion.spatialSpring(CadenceMotion.Spatial.Compact, effectiveSpeed)
-    }
-    val snapSpec = tween<Float>(0)
+    val safeSelectedIndex = selectedIndex.coerceIn(0, maxIndex)
+    val scope = rememberCoroutineScope()
+    val density = LocalDensity.current
+    val layoutDirection = LocalLayoutDirection.current
+    val isRtl = layoutDirection == LayoutDirection.Rtl
+    val latestSelectedIndex by rememberUpdatedState(selectedIndex)
+    val latestOnSelect by rememberUpdatedState(onSelect)
+    val latestHaptics by rememberUpdatedState(haptics)
+    val springSpecs = remember(effectiveSpeed) { segmentedSpringSpecs(effectiveSpeed) }
 
-    var lastValidIndex by remember(options.size) {
-        mutableIntStateOf(selectedIndex.coerceIn(0, maxIndex))
-    }
-    var snapPosition by remember(options.size) { mutableStateOf(false) }
-    var wasUnselected by remember(options.size) { mutableStateOf(!hasValidSelection) }
+    var wasUnselected by remember(count) { mutableStateOf(!hasValidSelection) }
+    val gestureState = remember(count) { SegmentedGestureState(safeSelectedIndex) }
+    val indicatorProgress = remember(count) { Animatable(safeSelectedIndex.toFloat()) }
+    val leftEdge = remember(count) { Animatable(safeSelectedIndex - 0.5f) }
+    val rightEdge = remember(count) { Animatable(safeSelectedIndex + 0.5f) }
+    val pressScale = remember(count) { Animatable(1f) }
+    var isDragging by remember(count) { mutableStateOf(false) }
+    var dragProgressValue by remember(count) { mutableFloatStateOf(0f) }
+    var dragLeftEdgeValue by remember(count) { mutableFloatStateOf(0f) }
+    var dragRightEdgeValue by remember(count) { mutableFloatStateOf(0f) }
+    val positionJob = remember(count) { arrayOfNulls<Job>(1) }
+    val leftJob = remember(count) { arrayOfNulls<Job>(1) }
+    val rightJob = remember(count) { arrayOfNulls<Job>(1) }
+    val pressJob = remember(count) { arrayOfNulls<Job>(1) }
 
-    if (hasValidSelection) {
-        if (wasUnselected) {
-            snapPosition = true
-            lastValidIndex = selectedIndex
-        } else if (selectedIndex != lastValidIndex) {
-            snapPosition = false
-            lastValidIndex = selectedIndex
-        } else {
-            snapPosition = false
+    fun cancelMotion() {
+        positionJob[0]?.cancel()
+        leftJob[0]?.cancel()
+        rightJob[0]?.cancel()
+    }
+
+    fun settleSelection(
+        targetIndex: Int,
+        initialVelocitySlots: Float,
+        directionHint: Float,
+    ) {
+        gestureState.lastAnimatedTarget = targetIndex
+        cancelMotion()
+        if (reducedMotion) {
+            scope.launch(start = CoroutineStart.UNDISPATCHED) {
+                indicatorProgress.snapTo(targetIndex.toFloat())
+                leftEdge.snapTo(targetIndex - 0.5f)
+                rightEdge.snapTo(targetIndex + 0.5f)
+            }
+            return
         }
-        wasUnselected = false
-    } else {
-        snapPosition = false
-        wasUnselected = true
+        val target = targetIndex.toFloat()
+        val currentCenter = indicatorProgress.value
+        val direction = when {
+            directionHint > 0.02f -> 1f
+            directionHint < -0.02f -> -1f
+            target > currentCenter -> 1f
+            target < currentCenter -> -1f
+            else -> 1f
+        }
+        val leftSpring = if (direction > 0f) springSpecs.edgeBackSpring else springSpecs.edgeFrontSpring
+        val rightSpring = if (direction > 0f) springSpecs.edgeFrontSpring else springSpecs.edgeBackSpring
+        val velocity = initialVelocitySlots.coerceIn(-14f, 14f)
+        positionJob[0] = scope.launch(start = CoroutineStart.UNDISPATCHED) {
+            indicatorProgress.animateTo(
+                targetValue = target,
+                animationSpec = springSpecs.mainSpring,
+                initialVelocity = velocity,
+            )
+        }
+        leftJob[0] = scope.launch(start = CoroutineStart.UNDISPATCHED) {
+            leftEdge.animateTo(
+                targetValue = target - 0.5f,
+                animationSpec = leftSpring,
+                initialVelocity = velocity,
+            )
+        }
+        rightJob[0] = scope.launch(start = CoroutineStart.UNDISPATCHED) {
+            rightEdge.animateTo(
+                targetValue = target + 0.5f,
+                animationSpec = rightSpring,
+                initialVelocity = velocity,
+            )
+        }
     }
 
-    val targetPos = lastValidIndex.toFloat()
-    val progressSpec = if (reducedMotion || snapPosition) snapSpec else compactSpring
+    LaunchedEffect(selectedIndex, count, hasValidSelection, reducedMotion, effectiveSpeed) {
+        if (hasValidSelection) {
+            val target = selectedIndex.toFloat()
+            if (wasUnselected) {
+                wasUnselected = false
+                gestureState.lastAnimatedTarget = selectedIndex
+                cancelMotion()
+                pressJob[0]?.cancel()
+                indicatorProgress.snapTo(target)
+                leftEdge.snapTo(target - 0.5f)
+                rightEdge.snapTo(target + 0.5f)
+                pressScale.snapTo(1f)
+            } else if (!gestureState.isGestureActive && gestureState.lastAnimatedTarget != selectedIndex) {
+                latestHaptics.segmentTick()
+                settleSelection(selectedIndex, 0f, 0f)
+            }
+        } else {
+            wasUnselected = true
+        }
+    }
 
-    val leftProgressState = animateFloatAsState(
-        targetValue = targetPos,
-        animationSpec = progressSpec,
-        label = "segPillLeft",
-    )
-    val rightProgressState = animateFloatAsState(
-        targetValue = targetPos,
-        animationSpec = progressSpec,
-        label = "segPillRight",
-    )
     val highlightAlphaState = animateFloatAsState(
         targetValue = if (hasValidSelection) 1f else 0f,
-        animationSpec = CadenceMotion.Effects.enterSpec(
-            preset = effectiveSpeed,
-            spatial = CadenceMotion.Spatial.Compact,
-            ratio = 0.42f,
-        ),
+        animationSpec = if (reducedMotion) {
+            snap()
+        } else {
+            CadenceMotion.Effects.enterSpec(
+                preset = effectiveSpeed,
+                spatial = CadenceMotion.Spatial.Compact,
+                ratio = 0.42f,
+            )
+        },
         label = "segPillAlpha",
     )
 
@@ -1520,7 +1887,6 @@ fun LinenSegmentedPillRow(
     } else {
         SolidColor(colors.well)
     }
-    val trackBorderBrush: Brush? = null
     val thumbBrush = if (colors.isDark) {
         SolidColor(colors.segmentedThumbBg)
     } else {
@@ -1535,52 +1901,296 @@ fun LinenSegmentedPillRow(
     } else {
         null
     }
-    val count = options.size
     val selectedFg = colors.ink
     val unselectedFg = colors.secondary
+    val textMeasurer = rememberTextMeasurer()
+    val labelFontSize = if (count >= 5) 12.5.sp else 13.sp
+    val mediumStyle = remember(labelFontSize) {
+        LinenCobaltTypography.rowSub.copy(
+            fontFamily = DisplayFontFamily,
+            fontSize = labelFontSize,
+            fontWeight = FontWeight.Medium,
+        )
+    }
+    val semiboldStyle = remember(labelFontSize) {
+        LinenCobaltTypography.rowSub.copy(
+            fontFamily = DisplayFontFamily,
+            fontSize = labelFontSize,
+            fontWeight = FontWeight.SemiBold,
+        )
+    }
 
-    Box(
+    BoxWithConstraints(
         modifier = modifier
             .fillMaxWidth()
             .height(38.dp)
             .background(trackBrush, CircleShape)
-            .then(
-                if (trackBorderBrush != null) {
-                    Modifier.border(0.75.dp, trackBorderBrush, CircleShape)
-                } else {
-                    Modifier
-                },
-            )
-            .padding(3.5.dp),
+            .pointerInput(count, isRtl, effectiveSpeed, reducedMotion) {
+                if (count <= 1) return@pointerInput
+                val touchSlop = viewConfiguration.touchSlop
+                val trackPadPx = 3.5.dp.toPx()
+                val maxOverscrollPx = 8.dp.toPx()
+                val rtlSign = if (isRtl) -1f else 1f
+                awaitEachGesture {
+                    val down = awaitFirstDown(requireUnconsumed = false)
+                    val pointerId = down.id
+                    gestureState.isGestureActive = true
+                    val contentWidth = (size.width - trackPadPx * 2f).coerceAtLeast(1f)
+                    val slotWidthPx = (contentWidth / count).coerceAtLeast(1f)
+                    val maxOverscrollSlots = maxOverscrollPx / slotWidthPx
+                    val velocityTracker = VelocityTracker()
+                    velocityTracker.addPosition(down.uptimeMillis, down.position)
+                    var dragging = false
+                    var completedCleanly = false
+                    var cancelledByScroll = false
+                    var dragStartX = down.position.x
+                    var dragStartProgress = indicatorProgress.value.coerceIn(0f, maxIndex.toFloat())
+                    var lastVisualProgress = dragStartProgress
+                    var lastPreviewIndex = dragStartProgress.roundToInt().coerceIn(0, maxIndex)
+                    var dragVelocitySlots = 0f
+                    var lastMoveX = down.position.x
+                    var lastMoveTime = down.uptimeMillis
+                    var lastVisualLeftEdge = dragStartProgress - 0.5f
+                    var lastVisualRightEdge = dragStartProgress + 0.5f
+
+                    if (!reducedMotion) {
+                        pressJob[0]?.cancel()
+                        pressJob[0] = scope.launch(start = CoroutineStart.UNDISPATCHED) {
+                            pressScale.animateTo(0.97f, springSpecs.pressSpring)
+                        }
+                    }
+                    try {
+                        while (true) {
+                            val event = awaitPointerEvent()
+                            if (event.changes.count { it.pressed } > 1) {
+                                // 多指参与：立即中止当前单指手势并平滑回弹
+                                cancelledByScroll = true
+                                break
+                            }
+                            val change = event.changes.firstOrNull { it.id == pointerId } ?: break
+                            velocityTracker.addPosition(change.uptimeMillis, change.position)
+                            if (!change.pressed) {
+                                completedCleanly = true
+                                if (dragging) change.consume()
+                                break
+                            }
+                            val dx = change.position.x - down.position.x
+                            val dy = change.position.y - down.position.y
+                            if (!dragging) {
+                                if (abs(dy) > touchSlop && abs(dy) > abs(dx)) {
+                                    // 纵向滚动优先，不抢占列表滚动
+                                    cancelledByScroll = true
+                                    break
+                                }
+                                if (abs(dx) > touchSlop && abs(dx) >= abs(dy)) {
+                                    dragging = true
+                                    dragStartX = change.position.x
+                                    dragStartProgress = indicatorProgress.value.coerceIn(0f, maxIndex.toFloat())
+                                    lastVisualProgress = dragStartProgress
+                                    lastPreviewIndex = dragStartProgress.roundToInt().coerceIn(0, maxIndex)
+                                    lastMoveX = change.position.x
+                                    lastMoveTime = change.uptimeMillis
+                                    dragVelocitySlots = 0f
+                                    cancelMotion()
+                                    dragProgressValue = dragStartProgress
+                                    lastVisualLeftEdge = dragStartProgress - 0.5f
+                                    lastVisualRightEdge = dragStartProgress + 0.5f
+                                    dragLeftEdgeValue = lastVisualLeftEdge
+                                    dragRightEdgeValue = lastVisualRightEdge
+                                    isDragging = true
+                                    if (!reducedMotion) {
+                                        pressJob[0]?.cancel()
+                                        pressJob[0] = scope.launch(start = CoroutineStart.UNDISPATCHED) {
+                                            pressScale.animateTo(1.035f, springSpecs.pressSpring)
+                                        }
+                                    }
+                                    change.consume()
+                                }
+                            }
+                            if (dragging) {
+                                change.consume()
+                                val dt = (change.uptimeMillis - lastMoveTime).coerceAtLeast(1L)
+                                val rawVelocity = ((change.position.x - lastMoveX) * 1000f / dt) /
+                                    slotWidthPx * rtlSign
+                                dragVelocitySlots += (rawVelocity - dragVelocitySlots) * 0.35f
+                                lastMoveX = change.position.x
+                                lastMoveTime = change.uptimeMillis
+
+                                val deltaSlots = (change.position.x - dragStartX) / slotWidthPx * rtlSign
+                                val rawProgress = dragStartProgress + deltaSlots
+                                val maxIndexFloat = maxIndex.toFloat()
+                                val clamped = rawProgress.coerceIn(0f, maxIndexFloat)
+                                val visualProgress = when {
+                                    rawProgress < 0f -> -(maxOverscrollSlots * tanh(-rawProgress / maxOverscrollSlots))
+                                    rawProgress > maxIndexFloat -> maxIndexFloat +
+                                        maxOverscrollSlots * tanh((rawProgress - maxIndexFloat) / maxOverscrollSlots)
+                                    else -> rawProgress
+                                }
+                                lastVisualProgress = visualProgress
+
+                                val overscrollOffset = visualProgress - clamped
+                                val velocityStretch = (abs(dragVelocitySlots) * 0.025f).coerceIn(0f, 0.12f)
+                                val overscrollStretch = (abs(overscrollOffset) / maxOverscrollSlots * 0.06f)
+                                    .coerceIn(0f, 0.06f)
+                                val leftStretch = velocityStretch * 0.5f +
+                                    if (overscrollOffset < 0f) overscrollStretch else 0f
+                                val rightStretch = velocityStretch * 0.5f +
+                                    if (overscrollOffset > 0f) overscrollStretch else 0f
+                                // 拖拽期直接写绘制状态，彻底消除每帧 Coroutine 调度开销
+                                lastVisualLeftEdge = visualProgress - 0.5f - leftStretch
+                                lastVisualRightEdge = visualProgress + 0.5f + rightStretch
+                                dragProgressValue = visualProgress
+                                dragLeftEdgeValue = lastVisualLeftEdge
+                                dragRightEdgeValue = lastVisualRightEdge
+
+                                val previewIndex = visualProgress.roundToInt().coerceIn(0, maxIndex)
+                                if (previewIndex != lastPreviewIndex) {
+                                    lastPreviewIndex = previewIndex
+                                    latestHaptics.segmentTick()
+                                }
+                            }
+                        }
+                    } finally {
+                        if (dragging) {
+                            // 同步落盘到动画源后再退出拖拽态，避免松手首帧回跳
+                            scope.launch(start = CoroutineStart.UNDISPATCHED) {
+                                indicatorProgress.snapTo(lastVisualProgress)
+                                leftEdge.snapTo(lastVisualLeftEdge)
+                                rightEdge.snapTo(lastVisualRightEdge)
+                            }
+                            isDragging = false
+                            val vxPx = runCatching { velocityTracker.calculateVelocity().x }.getOrDefault(0f)
+                            val normalizedVelocity = (vxPx / slotWidthPx * rtlSign).coerceIn(-14f, 14f)
+                            val targetIndex = if (completedCleanly) {
+                                val projected = lastVisualProgress + normalizedVelocity * 0.16f
+                                projected.roundToInt().coerceIn(0, maxIndex)
+                            } else {
+                                latestSelectedIndex.coerceIn(0, maxIndex)
+                            }
+                            if (completedCleanly && targetIndex != lastPreviewIndex) {
+                                latestHaptics.segmentTick()
+                            }
+                            settleSelection(
+                                targetIndex = targetIndex,
+                                initialVelocitySlots = if (completedCleanly) normalizedVelocity else 0f,
+                                directionHint = if (completedCleanly) normalizedVelocity else 0f,
+                            )
+                            if (completedCleanly && targetIndex != latestSelectedIndex) {
+                                latestOnSelect(targetIndex)
+                            }
+                        } else if (completedCleanly && !cancelledByScroll) {
+                            val contentX = down.position.x - trackPadPx
+                            val visualIndex = floor(contentX / slotWidthPx).toInt().coerceIn(0, count - 1)
+                            val logicalIndex = if (isRtl) count - 1 - visualIndex else visualIndex
+                            if (logicalIndex != latestSelectedIndex) {
+                                latestHaptics.segmentTick()
+                                settleSelection(
+                                    targetIndex = logicalIndex,
+                                    initialVelocitySlots = 0f,
+                                    directionHint = if (logicalIndex > latestSelectedIndex) 1f else -1f,
+                                )
+                                latestOnSelect(logicalIndex)
+                            }
+                        }
+                        if (!reducedMotion) {
+                            pressJob[0]?.cancel()
+                            pressJob[0] = scope.launch(start = CoroutineStart.UNDISPATCHED) {
+                                pressScale.animateTo(1f, springSpecs.pressSpring)
+                            }
+                        } else {
+                            scope.launch(start = CoroutineStart.UNDISPATCHED) {
+                                pressScale.snapTo(1f)
+                            }
+                        }
+                        gestureState.isGestureActive = false
+                    }
+                }
+            },
     ) {
-        Row(
+        val totalWidthPx = with(density) { maxWidth.toPx() }
+        val trackPadPx = with(density) { 3.5.dp.toPx() }
+        val contentWidthPx = (totalWidthPx - trackPadPx * 2f).coerceAtLeast(1f)
+        val slotWidthPx = contentWidthPx / count
+        val labelPadPx = with(density) { if (count >= 5) 2.dp.toPx() else 8.dp.toPx() }
+        val maxLabelWidth = (slotWidthPx - labelPadPx * 2f).toInt().coerceAtLeast(1)
+        val labelLayouts = remember(
+            options,
+            maxLabelWidth,
+            layoutDirection,
+            mediumStyle,
+            semiboldStyle,
+            textMeasurer,
+        ) {
+            options.map { label ->
+                val medium = textMeasurer.measure(
+                    text = label,
+                    style = mediumStyle,
+                    overflow = TextOverflow.Ellipsis,
+                    softWrap = false,
+                    maxLines = 1,
+                    constraints = Constraints(maxWidth = maxLabelWidth),
+                    layoutDirection = layoutDirection,
+                )
+                val semibold = textMeasurer.measure(
+                    text = label,
+                    style = semiboldStyle,
+                    overflow = TextOverflow.Ellipsis,
+                    softWrap = false,
+                    maxLines = 1,
+                    constraints = Constraints(maxWidth = maxLabelWidth),
+                    layoutDirection = layoutDirection,
+                )
+                SegmentedTextLayouts(medium, semibold)
+            }
+        }
+        Box(
             modifier = Modifier
                 .fillMaxSize()
                 .drawBehind {
                     val alpha = highlightAlphaState.value
-                    if (!reducedMotion && alpha > 0.005f && count > 0) {
-                        val slotWidthPx = size.width / count
-                        val lp = leftProgressState.value
-                        val rp = rightProgressState.value
-                        val minEdge = min(lp, rp)
-                        val maxEdge = max(lp, rp)
-                        val thumbH = size.height
-                        val thumbLeft = minEdge * slotWidthPx
-                        val thumbW = ((maxEdge - minEdge) * slotWidthPx + slotWidthPx).coerceAtLeast(thumbH)
-                        val radius = thumbH / 2f
+                    val trackPad = 3.5.dp.toPx()
+                    val contentW = (size.width - trackPad * 2f).coerceAtLeast(1f)
+                    val contentH = (size.height - trackPad * 2f).coerceAtLeast(1f)
+                    val slotW = contentW / count
+                    val progress = if (isDragging) dragProgressValue else indicatorProgress.value
+                    val leftEdgeVisual = if (isDragging) dragLeftEdgeValue else leftEdge.value
+                    val rightEdgeVisual = if (isDragging) dragRightEdgeValue else rightEdge.value
 
-                        // 浅色无框纯白悬浮滑块：极轻冷调弥散投影
+                    if (alpha > 0.005f && count > 0) {
+                        val widthSlots = (rightEdgeVisual - leftEdgeVisual).coerceIn(0.86f, 1.16f)
+                        val stretchExtra = (widthSlots - 1f).coerceAtLeast(0f)
+                        val squashY = (1f - stretchExtra * 0.55f).coerceIn(0.93f, 1f)
+                        val press = if (reducedMotion) 1f else pressScale.value.coerceIn(0.9f, 1.08f)
+                        val maxCenterIndex = (count - 1).toFloat()
+                        val visualProgress = if (isRtl) maxCenterIndex - progress else progress
+                        val centerX = trackPad + (visualProgress + 0.5f) * slotW
+                        val thumbW = (widthSlots * slotW * press).coerceAtLeast(contentH * 0.5f)
+                        val thumbH = (contentH * squashY * press).coerceAtMost(size.height)
+                        val thumbLeft = centerX - thumbW / 2f
+                        val thumbTop = (size.height - thumbH) / 2f
+                        val radius = thumbH / 2f
+                        val lift = (
+                            (press - 1f).coerceAtLeast(0f) * 0.7f + stretchExtra * 0.25f
+                            ).coerceIn(0f, 0.35f)
+
+                        // 浅色无框纯白悬浮滑块：极轻冷调弥散投影，抓起/拉伸时略微增强
                         if (!colors.isDark) {
                             val shadowColor = colors.shadowTint
                             drawRoundRect(
-                                color = shadowColor.copy(alpha = 0.055f * alpha),
-                                topLeft = Offset(thumbLeft - 0.5.dp.toPx(), 1.5.dp.toPx()),
+                                color = shadowColor.copy(alpha = (0.055f + lift * 0.045f) * alpha),
+                                topLeft = Offset(
+                                    thumbLeft - 0.5.dp.toPx(),
+                                    thumbTop + (1.5.dp + 1.2.dp * lift).toPx(),
+                                ),
                                 size = Size(thumbW + 1.dp.toPx(), thumbH + 0.5.dp.toPx()),
                                 cornerRadius = CornerRadius(radius, radius),
                             )
                             drawRoundRect(
-                                color = shadowColor.copy(alpha = 0.03f * alpha),
-                                topLeft = Offset(thumbLeft - 1.5.dp.toPx(), 2.5.dp.toPx()),
+                                color = shadowColor.copy(alpha = (0.03f + lift * 0.025f) * alpha),
+                                topLeft = Offset(
+                                    thumbLeft - 1.5.dp.toPx(),
+                                    thumbTop + (2.5.dp + 1.6.dp * lift).toPx(),
+                                ),
                                 size = Size(thumbW + 3.dp.toPx(), thumbH + 1.5.dp.toPx()),
                                 cornerRadius = CornerRadius(radius + 1.dp.toPx(), radius + 1.dp.toPx()),
                             )
@@ -1588,7 +2198,7 @@ fun LinenSegmentedPillRow(
                         drawRoundRect(
                             brush = thumbBrush,
                             alpha = alpha,
-                            topLeft = Offset(thumbLeft, 0f),
+                            topLeft = Offset(thumbLeft, thumbTop),
                             size = Size(thumbW, thumbH),
                             cornerRadius = CornerRadius(radius, radius),
                         )
@@ -1598,8 +2208,11 @@ fun LinenSegmentedPillRow(
                             drawRoundRect(
                                 brush = thumbBorderBrush,
                                 alpha = alpha,
-                                topLeft = Offset(thumbLeft + halfStroke, halfStroke),
-                                size = Size((thumbW - strokePx).coerceAtLeast(0f), (thumbH - strokePx).coerceAtLeast(0f)),
+                                topLeft = Offset(thumbLeft + halfStroke, thumbTop + halfStroke),
+                                size = Size(
+                                    (thumbW - strokePx).coerceAtLeast(0f),
+                                    (thumbH - strokePx).coerceAtLeast(0f),
+                                ),
                                 cornerRadius = CornerRadius(
                                     (radius - halfStroke).coerceAtLeast(0f),
                                     (radius - halfStroke).coerceAtLeast(0f),
@@ -1608,66 +2221,79 @@ fun LinenSegmentedPillRow(
                             )
                         }
                     }
+
+                    // 文字高光与滑块实时同步：按重合度连续混色并交叉过渡字重
+                    val textProgress = progress.coerceIn(0f, (count - 1).coerceAtLeast(0).toFloat())
+                    for (index in 0 until count) {
+                        val layouts = labelLayouts[index]
+                        val fraction = (1f - abs(textProgress - index)).coerceIn(0f, 1f)
+                        val visualSlot = if (isRtl) count - 1 - index else index
+                        val slotLeft = trackPad + visualSlot * slotW
+                        val medium = layouts.medium
+                        val semibold = layouts.semibold
+                        if (fraction <= 0.001f) {
+                            drawText(
+                                textLayoutResult = medium,
+                                color = unselectedFg,
+                                topLeft = Offset(
+                                    slotLeft + (slotW - medium.size.width) / 2f,
+                                    trackPad + (contentH - medium.size.height) / 2f,
+                                ),
+                            )
+                        } else if (fraction >= 0.999f) {
+                            drawText(
+                                textLayoutResult = semibold,
+                                color = selectedFg,
+                                topLeft = Offset(
+                                    slotLeft + (slotW - semibold.size.width) / 2f,
+                                    trackPad + (contentH - semibold.size.height) / 2f,
+                                ),
+                            )
+                        } else {
+                            drawText(
+                                textLayoutResult = medium,
+                                color = unselectedFg,
+                                topLeft = Offset(
+                                    slotLeft + (slotW - medium.size.width) / 2f,
+                                    trackPad + (contentH - medium.size.height) / 2f,
+                                ),
+                            )
+                            drawText(
+                                textLayoutResult = semibold,
+                                color = selectedFg.copy(alpha = fraction),
+                                topLeft = Offset(
+                                    slotLeft + (slotW - semibold.size.width) / 2f,
+                                    trackPad + (contentH - semibold.size.height) / 2f,
+                                ),
+                            )
+                        }
+                    }
                 },
+        ) {}
+        Row(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(3.5.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             options.forEachIndexed { index, label ->
-                val selected = index == selectedIndex
-                val slotInteraction = remember { MutableInteractionSource() }
-                val fgColor by animateColorAsState(
-                    targetValue = if (selected) selectedFg else unselectedFg,
-                    animationSpec = CadenceMotion.Effects.colorSpec(
-                        preset = effectiveSpeed,
-                        spatial = CadenceMotion.Spatial.Compact,
-                        ratio = 0.42f,
-                    ),
-                    label = "segTextColor$index",
-                )
-                val reducedThumbModifier = if (reducedMotion && selected) {
-                    Modifier
-                        .background(thumbBrush, LinenCobaltRadius.BadgeShape)
-                        .then(
-                            if (thumbBorderBrush != null) {
-                                Modifier.border(0.75.dp, thumbBorderBrush, LinenCobaltRadius.BadgeShape)
-                            } else {
-                                Modifier
-                            },
-                        )
-                } else {
-                    Modifier
-                }
-
                 Box(
                     modifier = Modifier
                         .weight(1f)
                         .fillMaxHeight()
-                        .then(reducedThumbModifier)
-                        .linenPressScale(slotInteraction, pressedScale = 0.985f)
-                        .clickable(
-                            interactionSource = slotInteraction,
-                            indication = null,
-                            role = Role.RadioButton,
-                        ) {
-                            if (index != selectedIndex) {
-                                haptics.tick()
-                                onSelect(index)
+                        .semantics {
+                            role = Role.RadioButton
+                            selected = index == selectedIndex
+                            contentDescription = label
+                            onClick(label = label) {
+                                if (index != latestSelectedIndex) {
+                                    latestHaptics.segmentTick()
+                                    latestOnSelect(index)
+                                }
+                                true
                             }
-                        }
-                        .padding(horizontal = if (options.size >= 5) 2.dp else 8.dp),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Text(
-                        text = label,
-                        color = fgColor,
-                        fontFamily = LinenUiFont,
-                        fontSize = if (options.size >= 5) 12.5.sp else 13.sp,
-                        fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
-                        style = LinenCobaltTypography.rowSub,
-                        maxLines = 1,
-                        softWrap = false,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                }
+                        },
+                )
             }
         }
     }
@@ -1701,7 +2327,7 @@ fun LinenFilterChip(
         Text(
             text = label,
             color = fg,
-            fontFamily = LinenUiFont,
+            fontFamily = DisplayFontFamily,
             fontSize = 13.5.sp,
             fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
             style = LinenCobaltTypography.rowSub,
@@ -1870,9 +2496,12 @@ internal object FloatingTabBarMath {
             .coerceIn(0f, maxIndex.toFloat())
     }
 
+    /** 拖拽越界渐近上限（槽位）：tanh 橡皮筋最多越界 0.35 格 */
+    const val DRAG_MAX_OVERSCROLL_SLOTS = 0.35f
+
     /**
      * 手指相对位移映射：从拖拽起始视觉进度出发 1:1 跟手，
-     * 越过 [0, maxIndex] 后按 0.25x 做橡皮筋抵抗，绝不产生按下即跳位。
+     * 越过 [0, maxIndex] 后按 tanh 渐近曲线做橡皮筋抵抗，绝不产生按下即跳位。
      */
     fun dragProgressFromDelta(
         startProgress: Float,
@@ -1882,20 +2511,21 @@ internal object FloatingTabBarMath {
     ): Float {
         if (maxIndex <= 0 || unselectedWidthPx <= 0f) return 0f
         val raw = startProgress + deltaXPx / unselectedWidthPx
-        return rubberBand(raw, 0f, maxIndex.toFloat(), 0.25f)
+        return rubberBand(raw, 0f, maxIndex.toFloat(), DRAG_MAX_OVERSCROLL_SLOTS)
     }
 
-    /** 线性橡皮筋：越界部分只保留 [resistance] 比例 */
+    /** tanh 渐近橡皮筋：越界位移平滑收敛到 [maxOverscroll]，边界导数为 0、无硬折点 */
     fun rubberBand(
         value: Float,
         minValue: Float,
         maxValue: Float,
-        resistance: Float,
+        maxOverscroll: Float = DRAG_MAX_OVERSCROLL_SLOTS,
     ): Float {
-        val factor = resistance.coerceIn(0f, 1f)
+        val limit = maxOverscroll.coerceAtLeast(0f)
+        if (limit <= 0f) return value.coerceIn(minValue, maxValue)
         return when {
-            value < minValue -> minValue - (minValue - value) * factor
-            value > maxValue -> maxValue + (value - maxValue) * factor
+            value < minValue -> minValue - limit * tanh(((minValue - value) / limit).toDouble()).toFloat()
+            value > maxValue -> maxValue + limit * tanh(((value - maxValue) / limit).toDouble()).toFloat()
             else -> value
         }
     }
@@ -1997,10 +2627,17 @@ fun LinenBottomDockContentSpacer(modifier: Modifier = Modifier) {
 }
 
 private val TabBarLabelStyle = TextStyle(
-    fontFamily = LinenUiFont,
+    fontFamily = DisplayFontFamily,
     fontSize = 13.5.sp,
     fontWeight = FontWeight.SemiBold,
 )
+
+private const val DOCK_MAX_HORIZONTAL_SHIFT_DP = 7f
+private const val DOCK_MAX_VERTICAL_FOLLOW_DP = 3.5f
+private const val DOCK_VERTICAL_DAMPING_DP = 48f
+private const val DOCK_MAX_HORIZONTAL_STRETCH = 0.022f
+private const val DOCK_RELEASE_DAMPING = 0.62f
+private const val DOCK_RELEASE_BASE_RESPONSE = 0.26f
 
 /**
  * 极简紧凑型悬浮 Tab 栏（液态弹簧 + 双层蒙版反色 + 恒定总宽槽位数学模型）：
@@ -2011,7 +2648,7 @@ private val TabBarLabelStyle = TextStyle(
  *   胶囊内部绝不会残留深灰线框或半透明灰字；
  * - 单一 `Animatable<Float>` 驱动 progress，速度拉伸、纵向压扁、按压缩放、图标落定微表情全部在
  *   Layout / Draw / graphicsLayer 阶段读取，动画全程零重组；
- * - 四档速度弹簧：迅捷 / 丝滑（默认） / 优雅 / 关闭直接 snap；
+ * - 三档速度弹簧：迅捷 / 丝滑（默认） / 优雅；系统移除动画直接 snap；
  * - 拖拽 1:1 跟手 + 边缘 0.25x 橡皮筋 + VelocityTracker 弹簧续飞 + 跨中线轻触感；
  * - 跨两格点击使用 jump 进度快速掠过中间项，仅点亮中间图标、抑制其文字展开。
  */
@@ -2042,7 +2679,7 @@ fun LinenFloatingTabBar(
 
     val effectiveMotionSpeed = rememberEffectiveMotionSpeed()
     val reducedMotion = rememberReducedMotion()
-    val motionOff = reducedMotion || effectiveMotionSpeed == MotionSpeedPreset.OFF
+    val motionOff = reducedMotion
 
     // 统一 CadenceMotion：胶囊落位 Compact、按压/落定微表情 Micro
     val barSpring: SpringSpec<Float> = remember(effectiveMotionSpeed) {
@@ -2100,6 +2737,27 @@ fun LinenFloatingTabBar(
     val latestDelightSpring by rememberUpdatedState(delightSpring)
     val latestDelightPeakSpring by rememberUpdatedState(delightPeakSpring)
 
+    val dockShiftReleaseSpring = remember(effectiveMotionSpeed) {
+        spring<Offset>(
+            dampingRatio = DOCK_RELEASE_DAMPING,
+            stiffness = CadenceMotion.responseToStiffness(
+                CadenceMotion.effectiveResponse(DOCK_RELEASE_BASE_RESPONSE, effectiveMotionSpeed),
+            ),
+            visibilityThreshold = Offset(0.5f, 0.5f),
+        )
+    }
+    val dockStretchReleaseSpring = remember(effectiveMotionSpeed) {
+        spring<Float>(
+            dampingRatio = DOCK_RELEASE_DAMPING,
+            stiffness = CadenceMotion.responseToStiffness(
+                CadenceMotion.effectiveResponse(DOCK_RELEASE_BASE_RESPONSE, effectiveMotionSpeed),
+            ),
+            visibilityThreshold = 0.001f,
+        )
+    }
+    val latestDockShiftReleaseSpring by rememberUpdatedState(dockShiftReleaseSpring)
+    val latestDockStretchReleaseSpring by rememberUpdatedState(dockStretchReleaseSpring)
+
     // 单一物理进度源 + 直跳专用进度：所有逐帧读取都留在 layout / draw / graphicsLayer 阶段
     val progress = remember { Animatable(clampedSelected.toFloat()) }
     val jumpProgress = remember { Animatable(0f) }
@@ -2109,6 +2767,8 @@ fun LinenFloatingTabBar(
     val delightLift = remember { Animatable(0f) }
 
     var isDragging by remember { mutableStateOf(false) }
+    var dragOverrideActive by remember { mutableStateOf(false) }
+    var dragProgressOverride by remember { mutableFloatStateOf(0f) }
     var isJumping by remember { mutableStateOf(false) }
     var jumpFromIndex by remember { mutableIntStateOf(clampedSelected) }
     var jumpToIndex by remember { mutableIntStateOf(clampedSelected) }
@@ -2118,6 +2778,13 @@ fun LinenFloatingTabBar(
     var delightJob by remember { mutableStateOf<Job?>(null) }
     var delightIndex by remember { mutableIntStateOf(-1) }
     var dragVelocityDpPerSec by remember { mutableFloatStateOf(0f) }
+
+    // 外轨 Dock 联动形变：越界横向位移 + 轴向拉伸、纵向轻度跟手，松手统一阻尼 0.62 弹回
+    var dockShift by remember { mutableStateOf(Offset.Zero) }
+    var dockStretch by remember { mutableFloatStateOf(1f) }
+    val dockShiftDriver = remember { Animatable(Offset.Zero, Offset.VectorConverter) }
+    val dockStretchDriver = remember { Animatable(1f) }
+    val dockReleaseJob = remember { arrayOfNulls<Job>(1) }
 
     fun dispatchSelect(target: Int, fromDragRelease: Boolean) {
         val cbWithSource = latestOnSelectWithSource
@@ -2130,11 +2797,73 @@ fun LinenFloatingTabBar(
 
     fun currentVisualProgress(): Float {
         return when {
+            dragOverrideActive -> dragProgressOverride
             isJumping -> lerp(jumpFromIndex.toFloat(), jumpToIndex.toFloat(), jumpProgress.value)
             !isDragging && latestSwipeActive && latestSwipeProvider != null ->
                 latestSwipeProvider!!.invoke().coerceIn(0f, maxIndex.toFloat())
             else -> progress.value
         }
+    }
+
+    fun cancelDockRelease() {
+        dockReleaseJob[0]?.cancel()
+        dockReleaseJob[0] = null
+    }
+
+    fun releaseDock() {
+        cancelDockRelease()
+        if (latestMotionOff) {
+            dockShift = Offset.Zero
+            dockStretch = 1f
+            return
+        }
+        val startShift = dockShift
+        val startStretch = dockStretch
+        if (startShift == Offset.Zero && abs(startStretch - 1f) < 0.0005f) return
+        dockReleaseJob[0] = scope.launch(start = CoroutineStart.UNDISPATCHED) {
+            coroutineScope {
+                launch {
+                    dockShiftDriver.snapTo(startShift)
+                    dockShiftDriver.animateTo(
+                        targetValue = Offset.Zero,
+                        animationSpec = latestDockShiftReleaseSpring,
+                    ) {
+                        dockShift = value
+                    }
+                }
+                launch {
+                    dockStretchDriver.snapTo(startStretch)
+                    dockStretchDriver.animateTo(
+                        targetValue = 1f,
+                        animationSpec = latestDockStretchReleaseSpring,
+                    ) {
+                        dockStretch = value
+                    }
+                }
+            }
+        }
+    }
+
+    fun applyDockDrag(overscrollProgress: Float, rawDy: Float) {
+        cancelDockRelease()
+        if (latestMotionOff) {
+            dockShift = Offset.Zero
+            dockStretch = 1f
+            return
+        }
+        val clamped = overscrollProgress.coerceIn(0f, maxIndex.toFloat())
+        val overscroll = overscrollProgress - clamped
+        val overscrollPx = overscroll * unselectedWidthPx
+        val maxShiftX = with(density) { DOCK_MAX_HORIZONTAL_SHIFT_DP.dp.toPx() }
+        val maxShiftY = with(density) { DOCK_MAX_VERTICAL_FOLLOW_DP.dp.toPx() }
+        val dampingPx = with(density) { DOCK_VERTICAL_DAMPING_DP.dp.toPx() }
+        val shiftX = JellyPhysics.rubberBand(overscrollPx, maxShiftX, dampingPx)
+        val shiftY = JellyPhysics.rubberBand(rawDy, maxShiftY, dampingPx)
+        val stretchRatio = (
+            abs(overscroll) / FloatingTabBarMath.DRAG_MAX_OVERSCROLL_SLOTS
+            ).coerceIn(0f, 1f)
+        dockShift = Offset(shiftX, shiftY)
+        dockStretch = 1f + DOCK_MAX_HORIZONTAL_STRETCH * stretchRatio
     }
 
     fun currentVisualVelocity(): Float {
@@ -2366,6 +3095,15 @@ fun LinenFloatingTabBar(
                 .padding(bottom = LinenCobaltSpacing.floatingDockBottomMargin)
                 .width(outerWidthDp)
                 .height(LinenCobaltSpacing.bottomNavHeight)
+                .graphicsLayer {
+                    if (motionOff) return@graphicsLayer
+                    val shift = dockShift
+                    translationX = shift.x
+                    translationY = shift.y
+                    val stretch = dockStretch.coerceAtLeast(0.5f)
+                    scaleX = stretch
+                    scaleY = 1f / sqrt(stretch)
+                }
                 .then(
                     if (colors.isDark) {
                         Modifier
@@ -2434,13 +3172,17 @@ fun LinenFloatingTabBar(
                         var lastDragProgress = dragStartProgress
                         var lastPreviewIndex = dragStartVisualIndex
 
-                        // 按下即蓄力：胶囊轻微 0.96 缩放，松手回弹
-                        animateScaleTo(0.96f)
+                        // 按下即蓄力：胶囊 0.97 缩放，拖拽态放大至 1.035 叠加液态速度拉伸
+                        animateScaleTo(0.97f)
                         dragVelocityDpPerSec = 0f
 
                         try {
                             while (true) {
                                 val event = awaitPointerEvent()
+                                if (event.changes.count { it.pressed } > 1) {
+                                    // 多指保护：立即中止手势并平滑回弹
+                                    break
+                                }
                                 val change = event.changes.firstOrNull { it.id == pointerId } ?: break
                                 lastPos = change.position
                                 velocityTracker.addPosition(change.uptimeMillis, change.position)
@@ -2452,13 +3194,16 @@ fun LinenFloatingTabBar(
 
                                 val dx = change.position.x - downPos.x
                                 val dy = change.position.y - downPos.y
-                                if (!dragging && abs(dy) > touchSlop && abs(dy) > abs(dx)) {
-                                    // 纵向滚动优先：不再把这一手势误判成 Tab 点击
+                                if (!dragging && abs(dy) > touchSlop && abs(dy) > abs(dx) * 1.2f) {
+                                    // 纵向滚动优先：立即中止横向追踪，不再把这一手势误判成 Tab 点击或拖拽
                                     verticallyMoved = true
+                                    break
                                 }
                                 if (!dragging && abs(dx) > touchSlop) {
                                     dragging = true
-                                    isDragging = true
+                                    cancelDockRelease()
+                                    dockShift = Offset.Zero
+                                    dockStretch = 1f
                                     latestOnDragStateChanged?.invoke(true)
                                     activeTransitionJob?.cancel()
                                     resetIconDelight()
@@ -2474,7 +3219,11 @@ fun LinenFloatingTabBar(
                                     dragStartVisualIndex = startVisual.roundToInt().coerceIn(0, maxIndex)
                                     dragStartX = change.position.x
                                     lastDragProgress = startVisual
+                                    dragProgressOverride = startVisual
+                                    dragOverrideActive = true
+                                    isDragging = true
                                     lastPreviewIndex = dragStartVisualIndex
+                                    animateScaleTo(1.035f)
                                     change.consume()
                                 }
 
@@ -2493,9 +3242,8 @@ fun LinenFloatingTabBar(
                                         maxIndex = maxIndex,
                                     )
                                     lastDragProgress = nextProgress
-                                    scope.launch(start = CoroutineStart.UNDISPATCHED) {
-                                        progress.snapTo(nextProgress)
-                                    }
+                                    dragProgressOverride = nextProgress
+                                    applyDockDrag(nextProgress, dy)
 
                                     val previewIndex = nextProgress.coerceIn(0f, maxIndex.toFloat()).roundToInt()
                                     if (previewIndex != lastPreviewIndex) {
@@ -2531,8 +3279,11 @@ fun LinenFloatingTabBar(
                                 latestOnDragStateChanged?.invoke(false)
                                 dragVelocityDpPerSec = 0f
                                 animateScaleTo(1f)
+                                releaseDock()
                                 activeTransitionJob?.cancel()
                                 activeTransitionJob = scope.launch(start = CoroutineStart.UNDISPATCHED) {
+                                    progress.snapTo(lastDragProgress)
+                                    dragOverrideActive = false
                                     progress.animateTo(
                                         targetValue = finalTarget.toFloat(),
                                         animationSpec = latestBarSpring,
@@ -2548,6 +3299,7 @@ fun LinenFloatingTabBar(
                                 }
                             } else if (completedCleanly) {
                                 animateScaleTo(1f)
+                                releaseDock()
                                 val inVertical = lastPos.y >= -tapVerticalTolerancePx &&
                                     lastPos.y <= size.height + tapVerticalTolerancePx
                                 val inHorizontal = lastPos.x >= -tapHorizontalTolerancePx &&
@@ -2575,6 +3327,7 @@ fun LinenFloatingTabBar(
                                 }
                             } else {
                                 animateScaleTo(1f)
+                                releaseDock()
                             }
                         }
                     }
@@ -2977,6 +3730,327 @@ private fun TabBarActiveLayer(
                     val labelScale = 0.94f + 0.06f * labelAlpha
                     scaleX = labelScale
                     scaleY = labelScale
+                }
+            }
+        }
+    }
+}
+
+/**
+ * 顶栏多按钮聚合胶囊条目：供 [LinenTopBarActionCluster] 的单手势三槽位精准命中使用。
+ */
+data class LinenTopBarClusterAction(
+    val icon: ImageVector,
+    val contentDescription: String,
+    val onClick: () -> Unit,
+)
+
+/**
+ * 顶栏多按钮聚合胶囊（整颗胶囊一个物理整体跟手位移/拉伸）：
+ * - 外层静态布局容器承载 motionAnchor（保持容器转场起飞源坐标稳定）；
+ * - 单个 [JellyTouchState]（TopBarCapsule）驱动表面层 `jellySurfaceTransform` 与内容层 `jellyContentTransform`；
+ * - 单手势 Main pass 命中三个 38dp 槽位，整颗胶囊统一位移/回弹，槽位仅保留独立圆形按压高亮、触感与语义；
+ * - 全部按压高亮透明度只在 `drawBehind` 读取，零逐帧重组。
+ */
+@Composable
+fun LinenTopBarActionCluster(
+    actions: List<LinenTopBarClusterAction>,
+    modifier: Modifier = Modifier,
+) {
+    if (actions.isEmpty()) return
+
+    val colors = LocalLinenColors.current
+    val haptics = LocalLinenHaptics.current
+    val density = LocalDensity.current
+    val scope = rememberCoroutineScope()
+    val effectiveSpeed = rememberEffectiveMotionSpeed()
+    val motionOff = rememberReducedMotion()
+    val spec = JellyTouchSpec.TopBarCapsule
+    val shape = CircleShape
+    val state = rememberJellyTouchState()
+
+    val pressSpring = remember(effectiveSpeed) {
+        CadenceMotion.interactivePressDown(effectiveSpeed)
+    }
+    val reboundSpring = remember(effectiveSpeed) {
+        CadenceMotion.jellyRebound(effectiveSpeed)
+    }
+    val offsetReboundSpring = remember(effectiveSpeed) {
+        spring<Offset>(
+            dampingRatio = CadenceMotion.JELLY_REBOUND_DAMPING,
+            stiffness = CadenceMotion.responseToStiffness(
+                CadenceMotion.effectiveResponse(
+                    CadenceMotion.JELLY_REBOUND_BASE_RESPONSE,
+                    effectiveSpeed,
+                ),
+            ),
+            visibilityThreshold = Offset(0.5f, 0.5f),
+        )
+    }
+
+    val slotSize = 38.dp
+    val hPad = 4.dp
+    val vPad = 2.dp
+    val slotGap = 2.dp
+    val clusterHeight = slotSize + vPad * 2
+    val maxOffsetPx = with(density) { spec.maxOffset.toPx() }
+    val dampingPx = with(density) { spec.dampingFactor.toPx() }
+    val slotSizePx = with(density) { slotSize.toPx() }
+    val hPadPx = with(density) { hPad.toPx() }
+    val gapPx = with(density) { slotGap.toPx() }
+    val horizontalTolerancePx = with(density) { 12.dp.toPx() }
+    val verticalTolerancePx = with(density) { 24.dp.toPx() }
+    val actionCount = actions.size
+    val latestActions by rememberUpdatedState(actions)
+    val latestHaptics by rememberUpdatedState(haptics)
+
+    val pressedIndexState = remember { mutableIntStateOf(-1) }
+    val highlightAlpha = remember { Animatable(0f) }
+    val highlightJob = remember { arrayOfNulls<Job>(1) }
+
+    Box(
+        modifier = Modifier
+            .height(clusterHeight)
+            .then(modifier)
+            .zIndex(if (state.isElevated) 16f else 0f)
+            .pointerInput(
+                actionCount,
+                spec,
+                motionOff,
+                pressSpring,
+                reboundSpring,
+                offsetReboundSpring,
+                maxOffsetPx,
+                dampingPx,
+                slotSizePx,
+                hPadPx,
+                gapPx,
+                horizontalTolerancePx,
+                verticalTolerancePx,
+            ) {
+                val touchSlop = viewConfiguration.touchSlop
+                var gestureGen = 0
+
+                fun cancelHighlight() {
+                    highlightJob[0]?.cancel()
+                    highlightJob[0] = null
+                }
+
+                fun animateHighlightTo(target: Float) {
+                    cancelHighlight()
+                    highlightJob[0] = scope.launch(start = CoroutineStart.UNDISPATCHED) {
+                        if (motionOff) {
+                            highlightAlpha.snapTo(target)
+                        } else {
+                            highlightAlpha.animateTo(
+                                targetValue = target,
+                                animationSpec = tween(
+                                    durationMillis = if (target > 0.5f) 60 else 110,
+                                ),
+                            )
+                        }
+                    }
+                }
+
+                awaitEachGesture {
+                    val down = awaitFirstDown(requireUnconsumed = false)
+                    val count = latestActions.size
+                    if (count == 0) return@awaitEachGesture
+                    var downSlot = 0
+                    var bestDist = Float.MAX_VALUE
+                    for (i in 0 until count) {
+                        val center = hPadPx + slotSizePx / 2f + i * (slotSizePx + gapPx)
+                        val dist = abs(down.position.x - center)
+                        if (dist < bestDist) {
+                            bestDist = dist
+                            downSlot = i
+                        }
+                    }
+                    gestureGen++
+                    val gen = gestureGen
+                    pressedIndexState.intValue = downSlot
+                    cancelHighlight()
+                    highlightJob[0] = scope.launch(start = CoroutineStart.UNDISPATCHED) {
+                        if (motionOff) {
+                            highlightAlpha.snapTo(1f)
+                        } else {
+                            highlightAlpha.snapTo(0f)
+                            highlightAlpha.animateTo(1f, tween(durationMillis = 60))
+                        }
+                    }
+                    val slotCenterX = hPadPx + slotSizePx / 2f + downSlot * (slotSizePx + gapPx)
+                    val clusterCenterY = size.height / 2f
+                    var withinPressedSlot = true
+
+                    fun isWithinSlot(pos: Offset): Boolean =
+                        abs(pos.x - slotCenterX) <= slotSizePx / 2f + horizontalTolerancePx &&
+                            abs(pos.y - clusterCenterY) <= verticalTolerancePx
+
+                    val velocityTracker = VelocityTracker()
+                    velocityTracker.addPosition(down.uptimeMillis, down.position)
+                    var hasDragged = false
+                    var dragMoveSamples = 0
+                    var lastRawDx = 0f
+                    var lastRawDy = 0f
+
+                    state.onPressStart(scope, motionOff, pressSpring)
+                    latestHaptics.tick()
+
+                    var cancelledByGesture = false
+                    try {
+                        while (true) {
+                            val event = awaitPointerEvent(PointerEventPass.Main)
+                            if (event.changes.count { it.pressed } > 1) {
+                                cancelledByGesture = true
+                                break
+                            }
+                            val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                            velocityTracker.addPosition(change.uptimeMillis, change.position)
+                            if (change.isConsumed) {
+                                cancelledByGesture = true
+                                break
+                            }
+                            if (change.changedToUpIgnoreConsumed()) {
+                                if (!cancelledByGesture && isWithinSlot(change.position)) {
+                                    latestActions.getOrNull(downSlot)?.let { action ->
+                                        latestHaptics.click()
+                                        action.onClick()
+                                    }
+                                }
+                                break
+                            }
+                            if (!change.pressed) break
+
+                            val rawDx = change.position.x - down.position.x
+                            val rawDy = change.position.y - down.position.y
+                            lastRawDx = rawDx
+                            lastRawDy = rawDy
+                            val dragDist = hypot(rawDx.toDouble(), rawDy.toDouble())
+                            if (dragDist > touchSlop * 0.25f) {
+                                hasDragged = true
+                                dragMoveSamples++
+                            }
+                            val nowWithin = isWithinSlot(change.position)
+                            if (nowWithin != withinPressedSlot) {
+                                withinPressedSlot = nowWithin
+                                animateHighlightTo(if (nowWithin) 1f else 0f)
+                            }
+                            if (dragDist > touchSlop * 0.4f) {
+                                change.consume()
+                            }
+                            val dx = JellyPhysics.rubberBand(rawDx, maxOffsetPx, dampingPx)
+                            val dy = JellyPhysics.rubberBand(rawDy, maxOffsetPx, dampingPx)
+                            state.onDragSnap(dx, dy, motionOff)
+                        }
+                    } finally {
+                        val releaseVelocity: Offset
+                        if (!motionOff && hasDragged && dragMoveSamples >= 2 && !cancelledByGesture) {
+                            val rawVelocity = velocityTracker.calculateVelocity()
+                            val maxOffsetForVel = maxOffsetPx.coerceAtLeast(1f)
+                            val maxClampedPxPerSec = maxOffsetForVel * 12f
+                            val releaseVx = if (rawVelocity.x.isFinite()) {
+                                (rawVelocity.x * JellyPhysics.rubberBandDerivative(
+                                    lastRawDx,
+                                    maxOffsetForVel,
+                                    dampingPx,
+                                )).coerceIn(-maxClampedPxPerSec, maxClampedPxPerSec)
+                            } else {
+                                0f
+                            }
+                            val releaseVy = if (rawVelocity.y.isFinite()) {
+                                (rawVelocity.y * JellyPhysics.rubberBandDerivative(
+                                    lastRawDy,
+                                    maxOffsetForVel,
+                                    dampingPx,
+                                )).coerceIn(-maxClampedPxPerSec, maxClampedPxPerSec)
+                            } else {
+                                0f
+                            }
+                            releaseVelocity = Offset(releaseVx, releaseVy)
+                        } else {
+                            releaseVelocity = Offset.Zero
+                        }
+                        state.onRelease(
+                            scope = scope,
+                            motionOff = motionOff,
+                            reboundSpring = reboundSpring,
+                            offsetReboundSpring = offsetReboundSpring,
+                            initialVelocity = releaseVelocity,
+                        )
+                        if (cancelledByGesture) {
+                            cancelHighlight()
+                            pressedIndexState.intValue = -1
+                            highlightJob[0] = scope.launch(start = CoroutineStart.UNDISPATCHED) {
+                                highlightAlpha.snapTo(0f)
+                            }
+                        } else {
+                            cancelHighlight()
+                            highlightJob[0] = scope.launch(start = CoroutineStart.UNDISPATCHED) {
+                                if (motionOff) {
+                                    highlightAlpha.snapTo(0f)
+                                } else {
+                                    highlightAlpha.animateTo(0f, tween(durationMillis = 110))
+                                }
+                                if (gestureGen == gen && pressedIndexState.intValue == downSlot) {
+                                    pressedIndexState.intValue = -1
+                                }
+                            }
+                        }
+                    }
+                }
+            },
+    ) {
+        Box(
+            modifier = Modifier
+                .matchParentSize()
+                .jellySurfaceTransform(
+                    state = state,
+                    spec = spec,
+                    shape = shape,
+                    luminousOverlayColor = Color.Transparent,
+                    luminousRimColor = Color.Transparent,
+                )
+                .then(Modifier.linenPebbleSurface(CircleShape, LinenPebbleTone.SECONDARY)),
+        )
+        Row(
+            modifier = Modifier
+                .jellyContentTransform(state, spec)
+                .padding(horizontal = hPad, vertical = vPad),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(slotGap),
+        ) {
+            actions.forEachIndexed { index, action ->
+                Box(
+                    modifier = Modifier
+                        .size(slotSize)
+                        .semantics {
+                            role = Role.Button
+                            contentDescription = action.contentDescription
+                            onClick(label = action.contentDescription) {
+                                latestHaptics.click()
+                                action.onClick()
+                                true
+                            }
+                        }
+                        .drawBehind {
+                            if (pressedIndexState.intValue == index) {
+                                val alpha = highlightAlpha.value.coerceIn(0f, 1f)
+                                if (alpha > 0.001f) {
+                                    drawCircle(
+                                        color = colors.bgPressed.copy(alpha = 0.7f * alpha),
+                                        radius = size.minDimension / 2f,
+                                    )
+                                }
+                            }
+                        },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        imageVector = action.icon,
+                        contentDescription = null,
+                        tint = if (colors.isDark) Color(0xFFEDEDEF) else colors.ink,
+                        modifier = Modifier.size(20.dp),
+                    )
                 }
             }
         }

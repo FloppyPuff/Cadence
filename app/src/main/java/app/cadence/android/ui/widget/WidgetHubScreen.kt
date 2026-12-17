@@ -30,6 +30,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -42,6 +43,7 @@ import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -61,7 +63,9 @@ import app.cadence.android.ui.components.LinenCompactTonalButton
 import app.cadence.android.ui.components.LinenGroupedCard
 import app.cadence.android.ui.components.LinenPill
 import app.cadence.android.ui.components.LinenPillTone
+import app.cadence.android.ui.components.LinenSecondaryTopBar
 import app.cadence.android.ui.components.LinenStatusBadge
+import app.cadence.android.ui.components.LinenStatusBadgeTone
 import app.cadence.android.ui.components.LinenTopBarIconButton
 import app.cadence.android.ui.components.linenEdgeArrivalHaptics
 import app.cadence.android.ui.haptics.LocalLinenHaptics
@@ -85,7 +89,6 @@ import kotlin.math.roundToInt
 private data class WidgetCatalogEntry(
     val title: String,
     val sizeTag: String,
-    val description: String,
     val previewKind: WidgetPreviewKind,
     val receiverClass: Class<*>,
 )
@@ -110,7 +113,10 @@ fun WidgetHubScreen(
     val lifecycleOwner = LocalLifecycleOwner.current
     val scope = rememberCoroutineScope()
     val scrollState = rememberScrollState()
-    val topHairline = colors.hairline
+    val topDividerThresholdPx = with(LocalDensity.current) { 6.dp.toPx() }
+    val showTopDivider by remember(scrollState, topDividerThresholdPx) {
+        derivedStateOf { scrollState.value > topDividerThresholdPx }
+    }
     var reloadTrigger by remember { mutableIntStateOf(0) }
     var activeInstancesMap by remember { mutableStateOf<Map<Class<*>, List<ActiveWidgetInstance>>>(emptyMap()) }
 
@@ -135,28 +141,24 @@ fun WidgetHubScreen(
             WidgetCatalogEntry(
                 title = "下一节聚焦卡",
                 sizeTag = "2 × 2",
-                description = "展示进行中课程进度条与剩余分钟，或下一节开课倒计时。",
                 previewKind = WidgetPreviewKind.FOCUS_2X2,
                 receiverClass = FocusNextWidgetReceiver::class.java,
             ),
             WidgetCatalogEntry(
                 title = "今日日程列表",
                 sizeTag = "4 × 2",
-                description = "纸感时间轴，今日无课或全部上完后自动切换展示明日课程。",
                 previewKind = WidgetPreviewKind.TODAY_LIST_4X2,
                 receiverClass = TodayListWidgetReceiver::class.java,
             ),
             WidgetCatalogEntry(
                 title = "今明双列卡",
                 sizeTag = "4 × 2",
-                description = "左右双列同屏预览今天与明天安排，提前准备次日早八。",
                 previewKind = WidgetPreviewKind.DUAL_DAY_4X2,
                 receiverClass = DualDayWidgetReceiver::class.java,
             ),
             WidgetCatalogEntry(
                 title = "整周课表网格",
                 sizeTag = "4 × 4",
-                description = "整周课表总览，高亮当天并支持冲突角标与周末显示。",
                 previewKind = WidgetPreviewKind.WEEK_GRID_4X4,
                 receiverClass = WeekGridWidgetReceiver::class.java,
             ),
@@ -218,40 +220,25 @@ fun WidgetHubScreen(
             .fillMaxSize()
             .background(colors.paper),
     ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .zIndex(4f)
-                .drawBehind {
-                    drawRect(colors.paper)
-                    val lineH = LinenCobaltStroke.hairline.toPx()
-                    drawRect(topHairline, Offset(0f, size.height - lineH), Size(size.width, lineH))
-                }
-                .statusBarsPadding()
-                .padding(horizontal = LinenCobaltSpacing.margin, vertical = 10.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            LinenBackButton(onClick = onBack)
-            Spacer(Modifier.width(12.dp))
-            Text(
-                text = "桌面小组件",
-                color = colors.ink,
-                style = LinenCobaltTypography.sectionHead,
-                modifier = Modifier.weight(1f),
-            )
-            LinenTopBarIconButton(
-                icon = CadenceLineIcons.Refresh,
-                contentDescription = "刷新全部小组件",
-                onClick = {
-                    scope.launch {
-                        WidgetRefreshHelper.refreshAll(context)
-                        WidgetUpdateScheduler.scheduleNextTick(context)
-                        haptics.confirm()
-                        onToast("已立即刷新全部桌面小组件", false)
-                    }
-                },
-            )
-        }
+        LinenSecondaryTopBar(
+            title = "桌面小组件",
+            onBack = onBack,
+            showDivider = showTopDivider,
+            actions = {
+                LinenTopBarIconButton(
+                    icon = CadenceLineIcons.Refresh,
+                    contentDescription = "刷新全部小组件",
+                    onClick = {
+                        scope.launch {
+                            WidgetRefreshHelper.refreshAll(context)
+                            WidgetUpdateScheduler.scheduleNextTick(context)
+                            haptics.confirm()
+                            onToast("已刷新桌面小组件", false)
+                        }
+                    },
+                )
+            },
+        )
 
         Column(
             modifier = Modifier
@@ -266,14 +253,6 @@ fun WidgetHubScreen(
                 modifier = Modifier.widthIn(max = 560.dp).fillMaxWidth(),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                // 完整清晰的顶部副标题（去开发框架术语，杜绝截断）
-                Text(
-                    text = "提供 4 款桌面小组件，添加后自动同步当前课表",
-                    color = colors.secondary,
-                    style = LinenCobaltTypography.rowSub,
-                    modifier = Modifier.padding(horizontal = 4.dp),
-                )
-
                 catalog.forEach { entry ->
                     val instances = activeInstancesMap[entry.receiverClass].orEmpty()
                     LinenGroupedCard(clipContent = false) {
@@ -300,19 +279,14 @@ fun WidgetHubScreen(
                                         )
                                         LinenPill(text = entry.sizeTag, tone = LinenPillTone.NEUTRAL)
                                         if (instances.isNotEmpty()) {
-                                            // 统一带圆点绿色语义胶囊（• 已添 N），与全站 • 当前使用 / • 已预约 / • 已授权 保持一致
-                                            LinenStatusBadge(text = "已添 ${instances.size}", isSuccess = true)
+                                            // 数量计数走中性纯文字，不再与激活/成功态争夺视觉权重
+                                            LinenStatusBadge(
+                                                text = "已添 ${instances.size}",
+                                                tone = LinenStatusBadgeTone.NEUTRAL,
+                                            )
                                         }
                                     }
-                                    Spacer(Modifier.height(4.dp))
-                                    Text(
-                                        text = entry.description,
-                                        color = colors.secondary,
-                                        style = LinenCobaltTypography.rowSub,
-                                        maxLines = 2,
-                                        overflow = TextOverflow.Ellipsis,
-                                    )
-                                    Spacer(Modifier.height(8.dp))
+                                    Spacer(Modifier.height(10.dp))
                                     Row(
                                         modifier = Modifier.fillMaxWidth(),
                                         horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),

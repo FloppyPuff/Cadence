@@ -53,6 +53,8 @@ data class MotionAnchorSnapshot(
     val coordinates: LayoutCoordinates? = null,
     /** 滚动视口实时提供器：仅在无景深缩放态（起飞采样 / 解冻刷新）调用，飞行期严禁读缩放值 */
     val viewportProvider: (() -> Rect?)? = null,
+    /** 四角独立圆角：分组首行/末行等非对称源形状的真实圆角 */
+    val cornerRadii: CornerRadiiDp = CornerRadiiDp.all(cornerRadiusDp),
 )
 
 /**
@@ -69,8 +71,11 @@ class MotionAnchorRegistry {
     /** 底部悬浮 Tab 栏在静止态（progress == 0f）的顶部 Y 坐标（根窗口像素），用于防底栏穿模交集裁切 */
     private var bottomOccludingTopPx: Float? = null
 
-    /** 单一隐藏态数据源提供器：由根级容器控制器绑定并在绘制阶段实时读取 */
+    /** 单一隐藏态数据源提供器：保留向后兼容（单控制器旧路径） */
     internal var hiddenKeyProvider: () -> String? by mutableStateOf({ null })
+
+    /** 多 Session 活跃隐藏 Key 集合提供器：任意在飞 Session 的源槽位均须严格隐藏占位 */
+    internal var hiddenKeysProvider: () -> Set<String> by mutableStateOf({ emptySet() })
 
     /**
      * 源控件交叉淡变 alpha 提供器：
@@ -92,14 +97,23 @@ class MotionAnchorRegistry {
     internal var captureCompleted: Boolean = false
         private set
 
+    /** 抓拍帧强制源卡片按压/高亮等绘制期缩放归 1f，防止快照带按压缩小位移污染 */
+    internal var isCapturingSource: Boolean by mutableStateOf(false)
+        private set
+
+    /** 仅在该源卡片同步录制离屏快照期间为真：供卡片跳过底板/描边自绘，避免容器内外重复叠色或嵌套边框 */
+    internal var isRecordingSourceContent: Boolean = false
+
     fun requestSourceCapture(key: String, layer: GraphicsLayer) {
         captureTargetLayer = layer
         captureCompleted = false
         captureRequestKey = key
+        isCapturingSource = true
     }
 
     internal fun markSourceCaptureCompleted() {
         captureCompleted = true
+        isCapturingSource = false
     }
 
     fun clearSourceCapture(key: String? = null) {
@@ -107,11 +121,16 @@ class MotionAnchorRegistry {
             captureRequestKey = null
             captureTargetLayer = null
             captureCompleted = false
+            isCapturingSource = false
         }
     }
 
     fun bindHiddenKeyProvider(provider: () -> String?) {
         hiddenKeyProvider = provider
+    }
+
+    fun bindHiddenKeysProvider(provider: () -> Set<String>) {
+        hiddenKeysProvider = provider
     }
 
     fun bindSourceAlphaProvider(provider: ((String) -> Float)?) {
@@ -122,7 +141,8 @@ class MotionAnchorRegistry {
         freezeUpdatesProvider = provider
     }
 
-    fun isHidden(key: String): Boolean = hiddenKeyProvider() == key
+    fun isHidden(key: String): Boolean =
+        key in hiddenKeysProvider() || hiddenKeyProvider() == key
 
     fun sourceAlpha(key: String): Float {
         sourceAlphaProvider?.let { return it(key).coerceIn(0f, 1f) }
@@ -158,6 +178,7 @@ class MotionAnchorRegistry {
         bottomOccludingInsetPx: Float = 0f,
         coordinates: LayoutCoordinates? = null,
         viewportProvider: (() -> Rect?)? = null,
+        cornerRadii: CornerRadiiDp = CornerRadiiDp.all(cornerRadiusDp),
     ) {
         val existing = anchors[key]
         // 过渡期（母页处于景深缩放）仅保留静止期已采集的精准 boundsInRoot 与 viewportClipRect，绝不写入缩偏坐标
@@ -184,6 +205,7 @@ class MotionAnchorRegistry {
             bottomOccludingInsetPx = bottomOccludingInsetPx,
             coordinates = coordinates ?: existing?.coordinates,
             viewportProvider = viewportProvider ?: existing?.viewportProvider,
+            cornerRadii = cornerRadii,
         )
     }
 
@@ -366,6 +388,7 @@ fun Modifier.motionAnchor(
     respectBottomOccludingBar: Boolean = false,
     isDashedCard: Boolean = false,
     bottomOccludingInsetDp: Float = ContainerMotionTokens.BOTTOM_BAR_SHADOW_SAFETY_DP,
+    cornerRadii: CornerRadiiDp = CornerRadiiDp.all(cornerRadiusDp),
 ): Modifier = this then MotionAnchorElement(
     key = key,
     cornerRadiusDp = cornerRadiusDp,
@@ -376,6 +399,7 @@ fun Modifier.motionAnchor(
     respectBottomOccludingBar = respectBottomOccludingBar,
     isDashedCard = isDashedCard,
     bottomOccludingInsetDp = bottomOccludingInsetDp,
+    cornerRadii = cornerRadii,
 )
 
 private data class MotionAnchorElement(
@@ -388,6 +412,7 @@ private data class MotionAnchorElement(
     val respectBottomOccludingBar: Boolean,
     val isDashedCard: Boolean,
     val bottomOccludingInsetDp: Float,
+    val cornerRadii: CornerRadiiDp,
 ) : ModifierNodeElement<MotionAnchorNode>() {
     override fun create(): MotionAnchorNode = MotionAnchorNode(
         key = key,
@@ -399,6 +424,7 @@ private data class MotionAnchorElement(
         respectBottomOccludingBar = respectBottomOccludingBar,
         isDashedCard = isDashedCard,
         bottomOccludingInsetDp = bottomOccludingInsetDp,
+        cornerRadii = cornerRadii,
     )
 
     override fun update(node: MotionAnchorNode) {
@@ -412,6 +438,7 @@ private data class MotionAnchorElement(
             respectBottomOccludingBar = respectBottomOccludingBar,
             isDashedCard = isDashedCard,
             bottomOccludingInsetDp = bottomOccludingInsetDp,
+            cornerRadii = cornerRadii,
         )
     }
 
@@ -431,6 +458,7 @@ private class MotionAnchorNode(
     var respectBottomOccludingBar: Boolean,
     var isDashedCard: Boolean,
     var bottomOccludingInsetDp: Float,
+    var cornerRadii: CornerRadiiDp,
 ) : Modifier.Node(),
     GlobalPositionAwareModifierNode,
     DrawModifierNode,
@@ -451,10 +479,12 @@ private class MotionAnchorNode(
         respectBottomOccludingBar: Boolean,
         isDashedCard: Boolean,
         bottomOccludingInsetDp: Float,
+        cornerRadii: CornerRadiiDp,
     ) {
         val oldKey = this.key
         val metadataChanged = oldKey != key ||
             this.cornerRadiusDp != cornerRadiusDp ||
+            this.cornerRadii != cornerRadii ||
             this.surfaceColor != surfaceColor ||
             this.accentColor != accentColor ||
             this.isDashedCard != isDashedCard ||
@@ -464,6 +494,7 @@ private class MotionAnchorNode(
 
         this.key = key
         this.cornerRadiusDp = cornerRadiusDp
+        this.cornerRadii = cornerRadii
         this.surfaceColor = surfaceColor
         this.accentColor = accentColor
         this.captureSnapshot = captureSnapshot
@@ -514,6 +545,7 @@ private class MotionAnchorNode(
             bottomOccludingInsetPx = bottomInsetPx,
             coordinates = coords,
             viewportProvider = viewportClipProvider,
+            cornerRadii = cornerRadii,
         )
     }
 
@@ -529,6 +561,25 @@ private class MotionAnchorNode(
             drawContent()
             return
         }
+        // 抓拍优先于 sourceAlpha 裁剪：深链直达后卡片锚点可能处于源槽隐藏状态，
+        // 收起前仍需录制其完整内容作为来源快照，保证返回动画与常规转场一致。
+        if (captureSnapshot && registry.captureRequestKey == key && !registry.captureCompleted) {
+            val layer = registry.captureTargetLayer
+            if (layer != null && !layer.isReleased) {
+                layer.alpha = 1f
+                registry.isRecordingSourceContent = true
+                try {
+                    layer.record {
+                        this@draw.drawContent()
+                    }
+                } finally {
+                    registry.isRecordingSourceContent = false
+                }
+                registry.markSourceCaptureCompleted()
+                drawLayer(layer)
+                return
+            }
+        }
         val sourceAlpha = registry.sourceAlpha(key)
         if (sourceAlpha <= 0.001f) return
         if (sourceAlpha < 0.999f) {
@@ -540,19 +591,6 @@ private class MotionAnchorNode(
             drawContent()
             drawContext.canvas.restore()
             return
-        }
-
-        if (captureSnapshot && registry.captureRequestKey == key && !registry.captureCompleted) {
-            val layer = registry.captureTargetLayer
-            if (layer != null && !layer.isReleased) {
-                layer.alpha = 1f
-                layer.record {
-                    this@draw.drawContent()
-                }
-                registry.markSourceCaptureCompleted()
-                drawLayer(layer)
-                return
-            }
         }
         drawContent()
     }

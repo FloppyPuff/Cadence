@@ -1,17 +1,9 @@
 package app.cadence.android.ui.components
 
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.EnterTransition
-import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.scaleIn
-import androidx.compose.animation.scaleOut
-import androidx.compose.animation.slideInVertically
-import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.snap
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -34,12 +26,12 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -48,11 +40,12 @@ import androidx.compose.ui.unit.sp
 import app.cadence.android.ui.motion.rememberEffectiveMotionSpeed
 import app.cadence.android.ui.theme.CadenceMotion
 import app.cadence.android.ui.theme.LinenCobaltRadius
-import app.cadence.android.ui.theme.LinenCobaltStroke
 import app.cadence.android.ui.theme.LinenCobaltTypography
 import app.cadence.android.ui.theme.LinenUiFont
 import app.cadence.android.ui.theme.LocalLinenColors
+import app.cadence.android.ui.theme.rememberReducedMotion
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 
 @Immutable
 data class LinenToastMessage(
@@ -63,9 +56,12 @@ data class LinenToastMessage(
 )
 
 /**
- * 底部居中悬浮提示微胶囊（高不透明度纯色 + 图标弹簧弹入，零实时背景模糊开销）。
+ * 底部居中悬浮提示微胶囊：
+ * - 高反差反色浮岛材质（浅色曜石黑 / 深色珍珠白）+ 语义状态徽标，在任意页面与卡片上都清晰可辨；
+ * - 单一连续进度驱动透明度、缩放与纵向位移，入场微回弹、退场干脆收敛，逐帧仅刷新 graphicsLayer 零重组；
+ * - 字号 14sp / 行高 20sp / 最多 3 行，并按文案长度自适应延长停留时间，方便阅读长提示。
  *
- * 放置在页面根 `Box` 中，默认 `bottomPadding = 84.dp` 以避开底部悬浮胶囊 Tab 栏。
+ * 放置在页面根 `Box` 中时需位于最高 zIndex 层，默认 `bottomPadding = 84.dp` 以避开底部悬浮胶囊 Tab 栏。
  */
 @Composable
 fun LinenToastOverlay(
@@ -76,136 +72,167 @@ fun LinenToastOverlay(
 ) {
     val colors = LocalLinenColors.current
     val effectiveSpeed = rememberEffectiveMotionSpeed()
-    val motionOff = !CadenceMotion.isMotionEnabled(effectiveSpeed)
-    val density = LocalDensity.current
-    val exitDurationMs = CadenceMotion.Effects.coupledDurationMs(
-        spatial = CadenceMotion.Spatial.Compact,
-        preset = effectiveSpeed,
-        ratio = 0.36f,
+    val motionOff = rememberReducedMotion()
+    val currentOnDismiss by rememberUpdatedState(onDismiss)
+    // 页面切换导致可用高度变化（如详情页收起）时顺滑过渡，避免 Toast 在阅读中途突然跳位
+    val animatedBottomPadding by animateDpAsState(
+        targetValue = bottomPadding,
+        animationSpec = if (motionOff) {
+            snap()
+        } else {
+            CadenceMotion.spatialSpecDp(CadenceMotion.Spatial.Surface, effectiveSpeed)
+        },
+        label = "toastBottomPadding",
     )
 
-    var renderedToast by remember { mutableStateOf(toast) }
-    var visible by remember { mutableStateOf(toast != null) }
+    var renderedToast by remember { mutableStateOf<LinenToastMessage?>(null) }
+    // 0f = 完全收起，1f = 完整落位；弹簧尾段允许轻微过冲形成丝滑回弹
+    val visibility = remember { Animatable(0f) }
+    val badgePop = remember { Animatable(1f) }
 
     LaunchedEffect(toast?.id) {
-        if (toast != null) {
-            renderedToast = toast
-            visible = true
-            delay(toast.durationMs)
-            visible = false
-            if (!motionOff) {
-                delay((exitDurationMs + 40L).coerceAtLeast(160L))
+        val incoming = toast
+        if (incoming == null) {
+            if (renderedToast != null) {
+                if (motionOff) {
+                    visibility.snapTo(0f)
+                } else {
+                    visibility.animateTo(
+                        targetValue = 0f,
+                        animationSpec = CadenceMotion.Effects.exitSpec(
+                            preset = effectiveSpeed,
+                            spatial = CadenceMotion.Spatial.Compact,
+                            ratio = 0.42f,
+                        ),
+                    )
+                }
+                renderedToast = null
             }
-            renderedToast = null
-            onDismiss()
+            return@LaunchedEffect
+        }
+
+        renderedToast = incoming
+        if (motionOff) {
+            visibility.snapTo(1f)
+            badgePop.snapTo(1f)
         } else {
-            visible = false
+            launch {
+                badgePop.snapTo(0.55f)
+                badgePop.animateTo(
+                    targetValue = 1f,
+                    animationSpec = CadenceMotion.spatialSpring(
+                        CadenceMotion.Spatial.Micro,
+                        effectiveSpeed,
+                    ),
+                )
+            }
+            if (visibility.value < 0.999f) {
+                visibility.animateTo(
+                    targetValue = 1f,
+                    animationSpec = CadenceMotion.spatialSpring(
+                        CadenceMotion.Spatial.Micro,
+                        effectiveSpeed,
+                    ),
+                )
+            }
+        }
+
+        // 阅读友好：短提示保持轻快节奏，长提示按字数延长停留时间
+        val holdMs = maxOf(
+            incoming.durationMs,
+            1_500L + incoming.message.length * 42L,
+        ).coerceAtMost(5_200L)
+        delay(holdMs)
+
+        if (motionOff) {
+            visibility.snapTo(0f)
+        } else {
+            visibility.animateTo(
+                targetValue = 0f,
+                animationSpec = CadenceMotion.Effects.exitSpec(
+                    preset = effectiveSpeed,
+                    spatial = CadenceMotion.Spatial.Compact,
+                    ratio = 0.42f,
+                ),
+            )
+        }
+        if (renderedToast?.id == incoming.id) {
+            renderedToast = null
+            currentOnDismiss()
         }
     }
 
     val current = renderedToast ?: return
-    val toastBg = colors.card
-    val toastInk = colors.ink
-    val toastBorder = if (current.isError) colors.dangerBorder else colors.borderControl
-    val badgeColor = if (current.isError) colors.danger else colors.success
-
-    val badgePop = remember(current.id) { Animatable(if (motionOff) 1f else 0.6f) }
-    LaunchedEffect(current.id, visible, effectiveSpeed) {
-        if (visible && !motionOff) {
-            badgePop.snapTo(0.6f)
-            badgePop.animateTo(
-                targetValue = 1f,
-                animationSpec = CadenceMotion.spatialSpring(CadenceMotion.Spatial.Micro, effectiveSpeed),
-            )
-        } else {
-            badgePop.snapTo(1f)
-        }
+    val toastInk = colors.invertedInk
+    val isError = current.isError
+    // 反色浮岛底色明暗相反：浅色模式为曜石黑底 + 亮色语义徽标，深色模式为珍珠白底 + 深色语义徽标
+    val badgeColor = if (isError) {
+        if (colors.isDark) Color(0xFFD93848) else Color(0xFFFF8A94)
+    } else {
+        if (colors.isDark) Color(0xFF059669) else Color(0xFF34D399)
     }
+    val badgeGlyphColor = if (colors.isDark) Color.White else Color(0xFF121216)
+    val toastShape = LinenCobaltRadius.PillShape
 
-    AnimatedVisibility(
-        visible = visible,
+    Box(
         modifier = modifier
             .navigationBarsPadding()
-            .padding(bottom = bottomPadding),
-        enter = if (motionOff) {
-            EnterTransition.None
-        } else {
-            fadeIn(
-                CadenceMotion.Effects.enterSpec(
-                    preset = effectiveSpeed,
-                    spatial = CadenceMotion.Spatial.Micro,
-                    ratio = 0.45f,
-                ),
-            ) + scaleIn(
-                initialScale = 0.92f,
-                animationSpec = CadenceMotion.spatialSpec(CadenceMotion.Spatial.Micro, effectiveSpeed),
-            ) + slideInVertically(
-                animationSpec = CadenceMotion.spatialSpecIntOffset(CadenceMotion.Spatial.Micro, effectiveSpeed),
-            ) { with(density) { 10.dp.roundToPx() } }
-        },
-        exit = if (motionOff) {
-            ExitTransition.None
-        } else {
-            fadeOut(
-                CadenceMotion.Effects.exitSpec(
-                    preset = effectiveSpeed,
-                    spatial = CadenceMotion.Spatial.Compact,
-                    ratio = 0.36f,
-                ),
-            ) + scaleOut(
-                targetScale = 0.95f,
-                animationSpec = CadenceMotion.spatialSpec(CadenceMotion.Spatial.Compact, effectiveSpeed),
-            ) + slideOutVertically(
-                animationSpec = CadenceMotion.spatialSpecIntOffset(CadenceMotion.Spatial.Compact, effectiveSpeed),
-            ) { with(density) { 8.dp.roundToPx() } }
-        },
+            .padding(bottom = animatedBottomPadding)
+            .fillMaxWidth()
+            .padding(horizontal = 20.dp),
+        contentAlignment = Alignment.Center,
     ) {
-        Box(
+        Row(
             modifier = Modifier
-                .fillMaxWidth()
-                .padding(start = 20.dp, end = 20.dp, top = 4.dp, bottom = 14.dp),
-            contentAlignment = Alignment.Center,
-        ) {
-            Row(
-                modifier = Modifier
-                    .widthIn(max = 310.dp)
-                    .defaultMinSize(minHeight = 38.dp)
-                    .background(toastBg, LinenCobaltRadius.PillShape)
-                    .border(LinenCobaltStroke.control, toastBorder, LinenCobaltRadius.PillShape)
-                    .padding(horizontal = 14.dp, vertical = 7.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Box(
-                    modifier = Modifier
-                        .size(16.dp)
-                        .graphicsLayer {
-                            val s = badgePop.value
-                            scaleX = s
-                            scaleY = s
-                        }
-                        .background(badgeColor, CircleShape),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Icon(
-                        imageVector = if (current.isError) Icons.Rounded.Close else Icons.Rounded.Check,
-                        contentDescription = null,
-                        tint = if (colors.isDark) colors.paper else Color.White,
-                        modifier = Modifier.size(11.dp),
-                    )
+                .widthIn(max = 344.dp)
+                .defaultMinSize(minHeight = 44.dp)
+                .graphicsLayer {
+                    val p = visibility.value
+                    val clamped = p.coerceIn(0f, 1f)
+                    alpha = (clamped * 1.55f).coerceIn(0f, 1f)
+                    val scale = 0.90f + 0.10f * p
+                    scaleX = scale
+                    scaleY = scale
+                    translationY = (1f - p) * 22.dp.toPx()
                 }
-                Spacer(Modifier.width(7.dp))
-                Text(
-                    text = current.message,
-                    color = toastInk,
-                    style = LinenCobaltTypography.rowSub.copy(
-                        fontFamily = LinenUiFont,
-                        fontSize = 13.sp,
-                        fontWeight = FontWeight.Medium,
-                    ),
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
+                .linenPebbleSurface(
+                    shape = toastShape,
+                    tone = LinenPebbleTone.HIGH_CONTRAST,
+                )
+                .padding(horizontal = 15.dp, vertical = 11.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(18.dp)
+                    .graphicsLayer {
+                        val s = badgePop.value
+                        scaleX = s
+                        scaleY = s
+                    }
+                    .background(badgeColor, CircleShape),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    imageVector = if (isError) Icons.Rounded.Close else Icons.Rounded.Check,
+                    contentDescription = null,
+                    tint = badgeGlyphColor,
+                    modifier = Modifier.size(12.dp),
                 )
             }
+            Spacer(Modifier.width(10.dp))
+            Text(
+                text = current.message,
+                color = toastInk,
+                style = LinenCobaltTypography.body.copy(
+                    fontFamily = LinenUiFont,
+                    fontSize = 14.sp,
+                    lineHeight = 20.sp,
+                    fontWeight = FontWeight.Medium,
+                ),
+                maxLines = 3,
+                overflow = TextOverflow.Ellipsis,
+            )
         }
     }
 }

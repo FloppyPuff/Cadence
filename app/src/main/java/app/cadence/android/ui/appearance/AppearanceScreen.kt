@@ -13,6 +13,7 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -29,7 +30,6 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -70,12 +70,14 @@ import app.cadence.android.domain.usecase.WeekGridData
 import app.cadence.android.domain.util.WeekRangeFormatter
 import app.cadence.android.ui.components.CadenceLineIcons
 import app.cadence.android.ui.components.CourseGridCard
+import app.cadence.android.ui.components.JellyInteractive
+import app.cadence.android.ui.components.JellyTouchSpec
 import app.cadence.android.ui.components.LinenBackButton
 import app.cadence.android.ui.components.LinenCardActionTone
 import app.cadence.android.ui.components.LinenGroupedCard
-import app.cadence.android.ui.components.LinenInsetDivider
 import app.cadence.android.ui.components.LinenListRow
 import app.cadence.android.ui.components.LinenRuledSectionHead
+import app.cadence.android.ui.components.LinenSecondaryTopBar
 import app.cadence.android.ui.components.LinenSegmentedPillRow
 import app.cadence.android.ui.components.LinenSliderRow
 import app.cadence.android.ui.components.LinenSwitchRow
@@ -84,6 +86,7 @@ import app.cadence.android.ui.components.linenBentoCardSurface
 import app.cadence.android.ui.components.linenEdgeArrivalHaptics
 import app.cadence.android.ui.components.linenPressScale
 import app.cadence.android.ui.haptics.LocalLinenHaptics
+import app.cadence.android.ui.theme.ContinuousRoundedCornerShape
 import app.cadence.android.ui.theme.DisplayFontFamily
 import app.cadence.android.ui.theme.LinenCobaltRadius
 import app.cadence.android.ui.theme.LinenCobaltSpacing
@@ -140,7 +143,6 @@ fun AppearanceScreen(
     val haptics = LocalLinenHaptics.current
     val scope = rememberCoroutineScope()
     val scrollState = rememberScrollState()
-    val topHairline = colors.hairline
 
     // 滑块与开关使用本地即时状态实现 120Hz 真实课表实时预览，松手或切换时统一持久化
     var bgPath by remember(schedule.id, schedule.appearance.backgroundUri) {
@@ -354,42 +356,13 @@ fun AppearanceScreen(
             .fillMaxSize()
             .background(colors.paper),
     ) {
-        // 顶部纯色栏
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .zIndex(4f)
-                .drawBehind {
-                    drawRect(colors.paper)
-                    val lineH = LinenCobaltStroke.hairline.toPx()
-                    drawRect(
-                        color = topHairline,
-                        topLeft = Offset(0f, size.height - lineH),
-                        size = Size(size.width, lineH),
-                    )
-                }
-                .statusBarsPadding()
-                .padding(horizontal = LinenCobaltSpacing.margin, vertical = 10.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            LinenBackButton(onClick = onBack)
-            Spacer(Modifier.width(12.dp))
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = "外观与主题",
-                    color = colors.ink,
-                    style = LinenCobaltTypography.sectionHead,
-                    maxLines = 1,
-                )
-                Text(
-                    text = schedule.name,
-                    color = colors.secondary,
-                    style = LinenCobaltTypography.rowSub,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
-            LinenTopBarTonalButton(
+        LinenSecondaryTopBar(
+            title = "外观与主题",
+            onBack = onBack,
+            subtitle = schedule.name,
+            showDivider = false,
+            actions = {
+                LinenTopBarTonalButton(
                 text = "恢复默认",
                 leadingIcon = null,
                 tone = LinenCardActionTone.NEUTRAL,
@@ -438,7 +411,8 @@ fun AppearanceScreen(
                     onToast("已恢复默认课表外观", false)
                 },
             )
-        }
+            },
+        )
 
         // 顶部吸顶实时预览卡（直接展示当前真实课表，空课表自动退回样板课）
         Box(
@@ -510,29 +484,26 @@ fun AppearanceScreen(
                 Column(modifier = Modifier.widthIn(max = 560.dp).fillMaxWidth()) {
                     // 区块 1：外观与配色（跟随系统 / 浅色 / 深色 + 柔光雾紫 / 极简黑白 双精品配色）
                     LinenRuledSectionHead(title = "外观与配色")
-                    LinenGroupedCard {
-                        Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp)) {
+                    LinenGroupedCard(clipContent = false) {
+                        Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 16.dp)) {
                             LinenSegmentedPillRow(
                                 options = themeLabels,
                                 selectedIndex = selectedThemeIndex,
                                 onSelect = { idx -> onThemeModeChange(themeModes[idx]) },
                             )
-                        }
-                        LinenInsetDivider(startIndent = 16.dp)
-                        Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp)) {
+                            Spacer(Modifier.height(LinenCobaltSpacing.cardBlockGap))
                             Text(
                                 text = "配色风格",
                                 color = colors.secondary,
                                 style = LinenCobaltTypography.rowSub,
                             )
-                            Spacer(Modifier.height(10.dp))
+                            Spacer(Modifier.height(LinenCobaltSpacing.cardSectionLabelGap))
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.spacedBy(10.dp),
                             ) {
                                 LinenColorScheme.entries.forEach { preset ->
                                     val selected = preset == colorScheme
-                                    val itemInteraction = remember(preset) { MutableInteractionSource() }
                                     val canvasDot = if (colors.isDark) preset.darkCanvasPreview else preset.lightCanvasPreview
                                     val accentDot = if (colors.isDark) preset.darkAccentPreview else preset.lightAccentPreview
                                     val itemBg = if (selected) {
@@ -540,12 +511,21 @@ fun AppearanceScreen(
                                     } else {
                                         colors.cardActionNeutralBg
                                     }
-                                    val itemShape = RoundedCornerShape(16.dp)
+                                    val itemShape = remember { ContinuousRoundedCornerShape(16.dp) }
 
-                                    Row(
-                                        modifier = Modifier
-                                            .weight(1f)
-                                            .linenPressScale(itemInteraction, pressedScale = 0.97f)
+                                    JellyInteractive(
+                                        spec = JellyTouchSpec.WideButton,
+                                        shape = itemShape,
+                                        luminousOverlayColor = Color.Transparent,
+                                        luminousRimColor = Color.Transparent,
+                                        onClick = {
+                                            if (!selected) {
+                                                haptics.tick()
+                                                onColorSchemeChange(preset)
+                                            }
+                                        },
+                                        modifier = Modifier.weight(1f),
+                                        surfaceModifier = Modifier
                                             .clip(itemShape)
                                             .background(itemBg)
                                             .then(
@@ -561,38 +541,32 @@ fun AppearanceScreen(
                                                 } else {
                                                     Modifier
                                                 },
-                                            )
-                                            .clickable(
-                                                interactionSource = itemInteraction,
-                                                indication = null,
-                                                role = Role.RadioButton,
-                                            ) {
-                                                if (!selected) {
-                                                    haptics.tick()
-                                                    onColorSchemeChange(preset)
-                                                }
-                                            }
-                                            .padding(horizontal = 12.dp, vertical = 12.dp),
-                                        verticalAlignment = Alignment.CenterVertically,
+                                            ),
+                                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 12.dp),
+                                        hapticOnPress = false,
+                                        hapticOnClick = false,
                                     ) {
-                                        // 双色预览圆点（左：画布色温，右：点缀主色）
-                                        Row(verticalAlignment = Alignment.CenterVertically) {
-                                            Box(
-                                                modifier = Modifier
-                                                    .size(16.dp)
-                                                    .background(canvasDot, CircleShape)
-                                                    .border(0.75.dp, colors.borderControl, CircleShape),
-                                            )
-                                            Box(
-                                                modifier = Modifier
-                                                    .offset(x = (-5).dp)
-                                                    .size(16.dp)
-                                                    .background(accentDot, CircleShape)
-                                                    .border(0.75.dp, colors.borderControl, CircleShape),
-                                            )
-                                        }
-                                        Spacer(Modifier.width(6.dp))
-                                        Column(modifier = Modifier.weight(1f)) {
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                        ) {
+                                            // 双色预览圆点（左：画布色温，右：点缀主色）
+                                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                                Box(
+                                                    modifier = Modifier
+                                                        .size(16.dp)
+                                                        .background(canvasDot, CircleShape)
+                                                        .border(0.75.dp, colors.borderControl, CircleShape),
+                                                )
+                                                Box(
+                                                    modifier = Modifier
+                                                        .offset(x = (-5).dp)
+                                                        .size(16.dp)
+                                                        .background(accentDot, CircleShape)
+                                                        .border(0.75.dp, colors.borderControl, CircleShape),
+                                                )
+                                            }
+                                            Spacer(Modifier.width(6.dp))
                                             Text(
                                                 text = preset.label,
                                                 color = if (selected) colors.cardActionAccentFg else colors.ink,
@@ -602,14 +576,7 @@ fun AppearanceScreen(
                                                 ),
                                                 maxLines = 1,
                                                 overflow = TextOverflow.Ellipsis,
-                                            )
-                                            Spacer(Modifier.height(1.dp))
-                                            Text(
-                                                text = preset.subtitle,
-                                                color = colors.secondary,
-                                                style = LinenCobaltTypography.caption.copy(fontSize = 10.5.sp),
-                                                maxLines = 1,
-                                                overflow = TextOverflow.Ellipsis,
+                                                modifier = Modifier.weight(1f),
                                             )
                                         }
                                     }
@@ -623,6 +590,7 @@ fun AppearanceScreen(
                     // 区块 2：背景壁纸
                     LinenRuledSectionHead(title = "背景壁纸")
                     LinenGroupedCard {
+                        Spacer(Modifier.height(LinenCobaltSpacing.cardListVerticalPadding))
                         LinenListRow(
                             icon = CadenceLineIcons.Image,
                             label = if (bgPath != null) "更换背景图片" else "选择背景图片",
@@ -634,7 +602,6 @@ fun AppearanceScreen(
                             },
                         )
                         if (bgPath != null) {
-                            LinenInsetDivider()
                             LinenListRow(
                                 icon = CadenceLineIcons.Crop,
                                 label = "调整裁切区域",
@@ -643,7 +610,6 @@ fun AppearanceScreen(
                                     reCroppingExisting = true
                                 },
                             )
-                            LinenInsetDivider()
                             LinenListRow(
                                 icon = CadenceLineIcons.Trash,
                                 label = "移除背景图片",
@@ -657,7 +623,7 @@ fun AppearanceScreen(
                                     onToast("已移除自定义背景", false)
                                 },
                             )
-                            LinenInsetDivider()
+                            Spacer(Modifier.height(LinenCobaltSpacing.cardBlockGap))
                             LinenSliderRow(
                                 label = "背景模糊度",
                                 valueText = "${blurRadius.roundToInt()}",
@@ -667,7 +633,6 @@ fun AppearanceScreen(
                                 onValueChange = { blurRadius = it },
                                 onValueChangeFinished = { persistCurrent(newBlur = blurRadius) },
                             )
-                            LinenInsetDivider()
                             LinenSliderRow(
                                 label = "背景压暗",
                                 valueText = "${(dimAlpha * 100).roundToInt()}%",
@@ -678,13 +643,14 @@ fun AppearanceScreen(
                                 onValueChangeFinished = { persistCurrent(newDim = dimAlpha) },
                             )
                         }
+                        Spacer(Modifier.height(LinenCobaltSpacing.cardListVerticalPadding))
                     }
 
                     Spacer(Modifier.height(LinenCobaltSpacing.sectionGap))
 
                     // 区块 3：网格与卡片
                     LinenRuledSectionHead(title = "网格与卡片")
-                    LinenGroupedCard {
+                    LinenGroupedCard(clipContent = false) {
                         LinenSliderRow(
                             label = "单节行高",
                             valueText = "${(nodeHeightDp * 100f / defaultNodeHeightDp).roundToInt()}%",
@@ -694,7 +660,6 @@ fun AppearanceScreen(
                             onValueChange = { nodeHeightDp = it.roundToInt() },
                             onValueChangeFinished = { persistCurrent(newNodeHeight = nodeHeightDp) },
                         )
-                        LinenInsetDivider()
                         LinenSliderRow(
                             label = "卡片圆角",
                             valueText = cornerRadiusLabel(cardCornerDp),
@@ -704,7 +669,6 @@ fun AppearanceScreen(
                             onValueChange = { cardCornerDp = it.roundToInt() },
                             onValueChangeFinished = { persistCurrent(newCorner = cardCornerDp) },
                         )
-                        LinenInsetDivider()
                         LinenSliderRow(
                             label = "卡片不透明度",
                             valueText = "${(cardAlpha * 100).roundToInt()}%",
@@ -714,7 +678,6 @@ fun AppearanceScreen(
                             onValueChange = { cardAlpha = it },
                             onValueChangeFinished = { persistCurrent(newCardAlpha = cardAlpha) },
                         )
-                        LinenInsetDivider()
                         LinenSliderRow(
                             label = "非本周不透明度",
                             valueText = "${(nonCurrentAlpha * 100).roundToInt()}%",
@@ -724,7 +687,6 @@ fun AppearanceScreen(
                             onValueChange = { nonCurrentAlpha = it },
                             onValueChangeFinished = { persistCurrent(newNonCurrentAlpha = nonCurrentAlpha) },
                         )
-                        LinenInsetDivider()
                         LinenSliderRow(
                             label = "文字大小",
                             valueText = fontSizeLabel(fontSizeSp),
@@ -734,18 +696,22 @@ fun AppearanceScreen(
                             onValueChange = { fontSizeSp = it.roundToInt() },
                             onValueChangeFinished = { persistCurrent(newFontSize = fontSizeSp) },
                         )
-                        LinenInsetDivider()
+                        Spacer(Modifier.height(LinenCobaltSpacing.cardBlockGap))
                         Column(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(horizontal = 16.dp, vertical = 12.dp),
+                                .padding(
+                                    start = LinenCobaltSpacing.cardPadding,
+                                    end = LinenCobaltSpacing.cardPadding,
+                                    bottom = LinenCobaltSpacing.cardPadding,
+                                ),
                         ) {
                             Text(
                                 text = "卡片文字对齐",
                                 color = colors.ink,
                                 style = LinenCobaltTypography.rowLabel,
                             )
-                            Spacer(Modifier.height(10.dp))
+                            Spacer(Modifier.height(LinenCobaltSpacing.cardSectionLabelGap))
                             LinenSegmentedPillRow(
                                 options = alignLabels,
                                 selectedIndex = if (centerCardText) 1 else 0,
@@ -763,6 +729,7 @@ fun AppearanceScreen(
                     // 区块 4：显示选项
                     LinenRuledSectionHead(title = "显示选项")
                     LinenGroupedCard {
+                        Spacer(Modifier.height(LinenCobaltSpacing.cardListVerticalPadding))
                         LinenSwitchRow(
                             icon = CadenceLineIcons.Weekend,
                             label = "显示周六",
@@ -772,7 +739,6 @@ fun AppearanceScreen(
                                 persistCurrent(newShowSaturday = it)
                             },
                         )
-                        LinenInsetDivider()
                         LinenSwitchRow(
                             icon = CadenceLineIcons.Weekend,
                             label = "显示周日",
@@ -782,7 +748,6 @@ fun AppearanceScreen(
                                 persistCurrent(newShowSunday = it)
                             },
                         )
-                        LinenInsetDivider()
                         LinenSwitchRow(
                             icon = CadenceLineIcons.Clock,
                             label = "节数栏显示时间",
@@ -792,7 +757,6 @@ fun AppearanceScreen(
                                 persistCurrent(newShowTimeAxisTimes = it)
                             },
                         )
-                        LinenInsetDivider()
                         LinenSwitchRow(
                             icon = CadenceLineIcons.Eye,
                             label = "显示非本周课程",
@@ -802,7 +766,6 @@ fun AppearanceScreen(
                                 persistCurrent(newShowNonCurrent = it)
                             },
                         )
-                        LinenInsetDivider()
                         LinenSwitchRow(
                             icon = CadenceLineIcons.GridLines,
                             label = "显示网格线",
@@ -812,7 +775,6 @@ fun AppearanceScreen(
                                 persistCurrent(newGridLines = it)
                             },
                         )
-                        LinenInsetDivider()
                         LinenSwitchRow(
                             icon = CadenceLineIcons.LocationPin,
                             label = "卡片显示地点",
@@ -822,7 +784,6 @@ fun AppearanceScreen(
                                 persistCurrent(newShowLocation = it)
                             },
                         )
-                        LinenInsetDivider()
                         LinenSwitchRow(
                             icon = CadenceLineIcons.Person,
                             label = "卡片显示教师",
@@ -832,7 +793,6 @@ fun AppearanceScreen(
                                 persistCurrent(newShowTeacher = it)
                             },
                         )
-                        LinenInsetDivider()
                         LinenSwitchRow(
                             icon = CadenceLineIcons.Note,
                             label = "卡片显示备注",
@@ -842,6 +802,7 @@ fun AppearanceScreen(
                                 persistCurrent(newShowNote = it)
                             },
                         )
+                        Spacer(Modifier.height(LinenCobaltSpacing.cardListVerticalPadding))
                     }
                 }
                 Spacer(Modifier.navigationBarsPadding().height(36.dp))
@@ -1100,7 +1061,7 @@ private fun AppearanceLivePreviewCard(
                         }
 
                         // 右侧真实课卡网格（自定义 Layout 消除 BoxWithConstraints 滑块拖动期子组合）
-                        val previewCardShape = remember(cornerDp) { RoundedCornerShape(cornerDp) }
+                        val previewCardShape = remember(cornerDp) { ContinuousRoundedCornerShape(cornerDp) }
                         Layout(
                             modifier = Modifier
                                 .weight(1f)

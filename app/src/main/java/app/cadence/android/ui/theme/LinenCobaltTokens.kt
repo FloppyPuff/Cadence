@@ -1,7 +1,6 @@
 package app.cadence.android.ui.theme
 
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Brush
@@ -26,7 +25,6 @@ import app.cadence.android.R
  */
 enum class LinenColorScheme(
     val label: String,
-    val subtitle: String,
     val lightCanvasPreview: Color,
     val lightAccentPreview: Color,
     val darkCanvasPreview: Color,
@@ -34,7 +32,6 @@ enum class LinenColorScheme(
 ) {
     SOFT_BENTO(
         label = "柔光雾紫",
-        subtitle = "雾灰白卡 · 薰衣草紫",
         lightCanvasPreview = Color(0xFFF5F5F9),
         lightAccentPreview = Color(0xFF8466FF),
         darkCanvasPreview = Color(0xFF111118),
@@ -42,7 +39,6 @@ enum class LinenColorScheme(
     ),
     PURE_MONO(
         label = "极简黑白",
-        subtitle = "纯白炭灰 · 瑞士钴蓝",
         lightCanvasPreview = Color(0xFFFFFFFF),
         lightAccentPreview = Color(0xFF2563EB),
         darkCanvasPreview = Color(0xFF161618),
@@ -70,6 +66,11 @@ val DisplayFontFamily = FontFamily(
     Font(resId = R.font.space_grotesk_bold, weight = FontWeight.Bold),
 )
 
+/**
+ * 正文字体：仅用于长正文、表单输入等需要系统中文可读性的场景；
+ * 标题、控件、按钮、标签、副标题与日期数字统一优先使用 [DisplayFontFamily]（Space Grotesk），
+ * 无中文字形时由系统 CJK 字体自动回退，让品牌字形贯穿界面中的拉丁字符与数字。
+ */
 val LinenUiFont: FontFamily = FontFamily.SansSerif
 val LinenMonoFont: FontFamily = FontFamily.Monospace
 
@@ -556,7 +557,7 @@ val PureMonoLightColors: LinenCobaltColors = buildLinenPalette(
     lavenderMistBrush = LightCobaltMistBrush,
     lightCardHasShadow = false,
     shadowTint = Color(0xFF111113),
-    cardActionNeutralBg = Color(0xFFEAEAEF),
+    cardActionNeutralBg = Color(0xFFFFFFFF),
     cardActionNeutralFg = Color(0xFF18181B),
     cardActionAccentBg = Color(0xFFEDF4FF),
     cardActionAccentFg = Color(0xFF1D4ED8),
@@ -681,7 +682,7 @@ object LinenCobaltTypography {
         fontFeatureSettings = "tnum",
     )
     val cardTitle = TextStyle(
-        fontFamily = LinenUiFont,
+        fontFamily = DisplayFontFamily,
         fontSize = 16.5.sp,
         fontWeight = FontWeight.SemiBold,
         lineHeight = 22.sp,
@@ -689,14 +690,14 @@ object LinenCobaltTypography {
         fontFeatureSettings = "tnum",
     )
     val rowLabel = TextStyle(
-        fontFamily = LinenUiFont,
+        fontFamily = DisplayFontFamily,
         fontSize = 15.sp,
         fontWeight = FontWeight.Normal,
         lineHeight = 21.sp,
         fontFeatureSettings = "tnum",
     )
     val optionTitle = TextStyle(
-        fontFamily = LinenUiFont,
+        fontFamily = DisplayFontFamily,
         fontSize = 15.sp,
         fontWeight = FontWeight.SemiBold,
         lineHeight = 21.sp,
@@ -710,7 +711,7 @@ object LinenCobaltTypography {
         fontFeatureSettings = "tnum",
     )
     val action = TextStyle(
-        fontFamily = LinenUiFont,
+        fontFamily = DisplayFontFamily,
         fontSize = 14.sp,
         fontWeight = FontWeight.Medium,
         lineHeight = 18.sp,
@@ -724,7 +725,7 @@ object LinenCobaltTypography {
         fontFeatureSettings = "tnum",
     )
     val rowSub = TextStyle(
-        fontFamily = LinenUiFont,
+        fontFamily = DisplayFontFamily,
         fontSize = 13.sp,
         fontWeight = FontWeight.Normal,
         lineHeight = 18.sp,
@@ -738,7 +739,7 @@ object LinenCobaltTypography {
         fontFeatureSettings = "tnum",
     )
     val caption = TextStyle(
-        fontFamily = LinenUiFont,
+        fontFamily = DisplayFontFamily,
         fontSize = 12.sp,
         fontWeight = FontWeight.Medium,
         lineHeight = 16.sp,
@@ -753,7 +754,7 @@ object LinenCobaltTypography {
         fontFeatureSettings = "tnum",
     )
     val mono = TextStyle(
-        fontFamily = LinenMonoFont,
+        fontFamily = DisplayFontFamily,
         fontSize = 13.5.sp,
         fontWeight = FontWeight.Medium,
         lineHeight = 18.sp,
@@ -801,12 +802,12 @@ object LinenCobaltRadius {
     val dialog = 24.dp
     val full = 9999.dp
 
-    val CardShape = RoundedCornerShape(card)
-    val DialogShape = RoundedCornerShape(dialog)
-    val ButtonShape = RoundedCornerShape(button)
-    val BannerShape = RoundedCornerShape(banner)
-    val ControlShape = RoundedCornerShape(control)
-    val FieldShape = RoundedCornerShape(field)
+    val CardShape = ContinuousRoundedCornerShape(card)
+    val DialogShape = ContinuousRoundedCornerShape(dialog)
+    val ButtonShape = ContinuousRoundedCornerShape(button)
+    val BannerShape = ContinuousRoundedCornerShape(banner)
+    val ControlShape = ContinuousRoundedCornerShape(control)
+    val FieldShape = ContinuousRoundedCornerShape(field)
     val BadgeShape = CircleShape
     val PillShape = CircleShape
 }
@@ -823,6 +824,11 @@ object LinenCobaltSpacing {
     val sectionGap = 20.dp
     val headToCard = 8.dp
     val formGroupGap = 20.dp
+    val cardListVerticalPadding = 6.dp
+    val cardBlockGap = 20.dp
+    val cardSectionLabelGap = 8.dp
+    val cardActionGap = 16.dp
+    val multiLineRowVerticalPadding = 13.dp
     /** 与文字左边缘严格对齐的细分割线起始缩进（16dp 行距 + 18dp 裸露图标 + 12dp 间距） */
     val insetDividerStart = 46.dp
     /** 底部紧凑悬浮胶囊导航栏高度与安全底距 */

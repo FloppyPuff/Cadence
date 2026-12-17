@@ -20,6 +20,7 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -32,7 +33,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.GridView
@@ -56,6 +56,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
@@ -77,15 +78,18 @@ import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.cadence.android.domain.util.CourseCardFormatter
+import app.cadence.android.ui.components.JellyInteractive
+import app.cadence.android.ui.components.JellyTouchSpec
 import app.cadence.android.ui.components.LinenTopBarPrimaryButton
-import app.cadence.android.ui.components.linenPressScale
 import app.cadence.android.ui.haptics.LocalLinenHaptics
 import app.cadence.android.ui.motion.rememberEffectiveMotionSpeed
 import app.cadence.android.ui.theme.CadenceMotion
+import app.cadence.android.ui.theme.ContinuousRoundedCornerShape
 import app.cadence.android.ui.theme.LinenCobaltTypography
 import app.cadence.android.ui.theme.LinenCoursePalette
 import app.cadence.android.ui.theme.LinenUiFont
 import app.cadence.android.ui.theme.LocalLinenColors
+import app.cadence.android.ui.theme.rememberReducedMotion
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
@@ -209,7 +213,7 @@ fun BackgroundCropScreen(
     val maxScale = (minCoverScale * 5f).coerceAtLeast(5f)
 
     val effectiveSpeed = rememberEffectiveMotionSpeed()
-    val motionEnabled = CadenceMotion.isMotionEnabled(effectiveSpeed)
+    val motionEnabled = !rememberReducedMotion()
     val scaleSnapBackSpec = remember(effectiveSpeed) {
         CadenceMotion.spatialSpec(CadenceMotion.Spatial.Surface, effectiveSpeed)
     }
@@ -345,21 +349,19 @@ fun BackgroundCropScreen(
                 .padding(horizontal = 16.dp, vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            val closeInteraction = remember { MutableInteractionSource() }
-            Box(
-                modifier = Modifier
-                    .size(42.dp)
-                    .linenPressScale(closeInteraction, pressedScale = 0.985f)
-                    .background(Color(0xFF262930), CircleShape)
-                    .clickable(
-                        interactionSource = closeInteraction,
-                        indication = null,
-                        role = Role.Button,
-                    ) {
-                        haptics.click()
-                        onCancel()
-                    },
-                contentAlignment = Alignment.Center,
+            JellyInteractive(
+                spec = JellyTouchSpec.Circular,
+                shape = CircleShape,
+                luminousOverlayColor = Color.Transparent,
+                luminousRimColor = Color.Transparent,
+                onClick = {
+                    haptics.click()
+                    onCancel()
+                },
+                modifier = Modifier.size(42.dp),
+                surfaceModifier = Modifier.background(Color(0xFF262930), CircleShape),
+                hapticOnPress = false,
+                hapticOnClick = false,
             ) {
                 Icon(
                     imageVector = Icons.Rounded.Close,
@@ -369,20 +371,13 @@ fun BackgroundCropScreen(
                 )
             }
             Spacer(Modifier.width(12.dp))
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = "调整背景构图",
-                    color = Color(0xFFE2E4E9),
-                    style = LinenCobaltTypography.cardTitle,
-                    maxLines = 1,
-                )
-                Text(
-                    text = "单指拖动 · 双指缩放，自动贴合屏幕不留黑边",
-                    color = Color(0xFF9499A4),
-                    style = LinenCobaltTypography.caption,
-                    maxLines = 1,
-                )
-            }
+            Text(
+                text = "调整背景构图",
+                color = Color(0xFFE2E4E9),
+                style = LinenCobaltTypography.cardTitle,
+                maxLines = 1,
+                modifier = Modifier.weight(1f),
+            )
             LinenTopBarPrimaryButton(
                 text = if (isSaving) "保存中…" else "应用",
                 enabled = !isSaving && editableBitmap != null,
@@ -663,87 +658,90 @@ fun BackgroundCropScreen(
             horizontalArrangement = Arrangement.spacedBy(10.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            val previewInteraction = remember { MutableInteractionSource() }
-            Row(
+            JellyInteractive(
+                spec = JellyTouchSpec.TopBarCapsule,
+                shape = CircleShape,
+                luminousOverlayColor = Color.Transparent,
+                luminousRimColor = Color.Transparent,
+                onClick = {
+                    haptics.click()
+                    showScheduleOverlay = !showScheduleOverlay
+                },
                 modifier = Modifier
                     .weight(1f)
-                    .height(40.dp)
-                    .linenPressScale(previewInteraction, pressedScale = 0.96f)
-                    .background(
-                        color = if (showScheduleOverlay) colors.cobaltSoft else Color(0xFF22252C),
-                        shape = CircleShape,
-                    )
-                    .clickable(
-                        interactionSource = previewInteraction,
-                        indication = null,
-                        role = Role.Switch,
-                    ) {
-                        haptics.click()
-                        showScheduleOverlay = !showScheduleOverlay
-                    }
-                    .padding(horizontal = 14.dp),
-                horizontalArrangement = Arrangement.Center,
-                verticalAlignment = Alignment.CenterVertically,
+                    .height(40.dp),
+                surfaceModifier = Modifier.background(
+                    color = if (showScheduleOverlay) colors.cobaltSoft else Color(0xFF22252C),
+                    shape = CircleShape,
+                ),
+                contentPadding = PaddingValues(horizontal = 14.dp),
+                hapticOnPress = false,
+                hapticOnClick = false,
             ) {
-                Icon(
-                    imageVector = Icons.Rounded.GridView,
-                    contentDescription = null,
-                    tint = if (showScheduleOverlay) colors.cobalt else Color(0xFF9BA3B3),
-                    modifier = Modifier.size(16.dp),
-                )
-                Spacer(Modifier.width(6.dp))
-                Text(
-                    text = if (showScheduleOverlay) "实时课表预览：开" else "实时课表预览：关",
-                    color = if (showScheduleOverlay) colors.cobalt else Color(0xFFD5D9E2),
-                    fontFamily = LinenUiFont,
-                    fontSize = 13.5.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    maxLines = 1,
-                )
+                Row(
+                    horizontalArrangement = Arrangement.Center,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.GridView,
+                        contentDescription = null,
+                        tint = if (showScheduleOverlay) colors.cobalt else Color(0xFF9BA3B3),
+                        modifier = Modifier.size(16.dp),
+                    )
+                    Spacer(Modifier.width(6.dp))
+                    Text(
+                        text = if (showScheduleOverlay) "实时课表预览：开" else "实时课表预览：关",
+                        color = if (showScheduleOverlay) colors.cobalt else Color(0xFFD5D9E2),
+                        fontFamily = LinenUiFont,
+                        fontSize = 13.5.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1,
+                    )
+                }
             }
 
-            val resetInteraction = remember { MutableInteractionSource() }
-            Row(
-                modifier = Modifier
-                    .height(40.dp)
-                    .linenPressScale(resetInteraction, pressedScale = 0.95f)
-                    .background(Color(0xFF22252C), CircleShape)
-                    .clickable(
-                        interactionSource = resetInteraction,
-                        indication = null,
-                        role = Role.Button,
-                    ) {
-                        haptics.tick()
-                        cancelActiveSettle()
-                        settleJobHolder[0] = scope.launch {
-                            if (!motionEnabled) {
-                                scaleAnim.snapTo(minCoverScale)
-                                panXAnim.snapTo(0f)
-                                panYAnim.snapTo(0f)
-                            } else {
-                                launch { scaleAnim.animateTo(minCoverScale, scaleSnapBackSpec) }
-                                launch { panXAnim.animateTo(0f, panSnapBackSpec) }
-                                launch { panYAnim.animateTo(0f, panSnapBackSpec) }
-                            }
+            JellyInteractive(
+                spec = JellyTouchSpec.TopBarCapsule,
+                shape = CircleShape,
+                luminousOverlayColor = Color.Transparent,
+                luminousRimColor = Color.Transparent,
+                onClick = {
+                    haptics.tick()
+                    cancelActiveSettle()
+                    settleJobHolder[0] = scope.launch {
+                        if (!motionEnabled) {
+                            scaleAnim.snapTo(minCoverScale)
+                            panXAnim.snapTo(0f)
+                            panYAnim.snapTo(0f)
+                        } else {
+                            launch { scaleAnim.animateTo(minCoverScale, scaleSnapBackSpec) }
+                            launch { panXAnim.animateTo(0f, panSnapBackSpec) }
+                            launch { panYAnim.animateTo(0f, panSnapBackSpec) }
                         }
                     }
-                    .padding(horizontal = 16.dp),
-                verticalAlignment = Alignment.CenterVertically,
+                },
+                modifier = Modifier.height(40.dp),
+                surfaceModifier = Modifier.background(Color(0xFF22252C), CircleShape),
+                contentPadding = PaddingValues(horizontal = 16.dp),
+                hapticOnPress = false,
+                hapticOnClick = false,
             ) {
-                Icon(
-                    imageVector = Icons.Rounded.Refresh,
-                    contentDescription = null,
-                    tint = Color(0xFFD5D9E2),
-                    modifier = Modifier.size(16.dp),
-                )
-                Spacer(Modifier.width(4.dp))
-                Text(
-                    text = "重置",
-                    color = Color(0xFFD5D9E2),
-                    fontFamily = LinenUiFont,
-                    fontSize = 13.5.sp,
-                    fontWeight = FontWeight.Medium,
-                )
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Icon(
+                        imageVector = Icons.Rounded.Refresh,
+                        contentDescription = null,
+                        tint = Color(0xFFD5D9E2),
+                        modifier = Modifier.size(16.dp),
+                    )
+                    Spacer(Modifier.width(4.dp))
+                    Text(
+                        text = "重置",
+                        color = Color(0xFFD5D9E2),
+                        fontFamily = LinenUiFont,
+                        fontSize = 13.5.sp,
+                        fontWeight = FontWeight.Medium,
+                    )
+                }
             }
         }
     }
@@ -760,7 +758,8 @@ private fun CropLiveScheduleOverlay(
     modifier: Modifier = Modifier,
 ) {
     val colors = LocalLinenColors.current
-    val shape = RoundedCornerShape(cardCornerDp.coerceIn(4, 16).dp)
+    val cornerDp = cardCornerDp.coerceIn(4, 16).dp
+    val shape = remember(cornerDp) { ContinuousRoundedCornerShape(cornerDp) }
     val gridLineColor = colors.hairline.copy(alpha = if (colors.isDark) 0.40f else 0.55f)
     val clampedDim = dimAlpha.coerceIn(0f, 0.8f)
 
@@ -865,7 +864,7 @@ private fun MiniOverlayCard(
     hex: String,
     cardAlpha: Float,
     fontSizeSp: Int,
-    shape: RoundedCornerShape,
+    shape: Shape,
     modifier: Modifier = Modifier,
 ) {
     val colors = LocalLinenColors.current

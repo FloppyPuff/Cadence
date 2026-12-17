@@ -19,6 +19,7 @@ import app.cadence.android.ui.theme.LinenCobaltColors
 import app.cadence.android.ui.theme.LinenCobaltRadius
 import app.cadence.android.ui.theme.LinenCobaltStroke
 import app.cadence.android.ui.theme.LocalLinenColors
+import app.cadence.android.ui.theme.shadowCompatibleShape
 
 /** 标识当前处于卡片/弹窗内部表面，用于让次级按钮自动切换为浅灰实体态防白底融白。 */
 val LocalOnCardSurface = compositionLocalOf { false }
@@ -133,10 +134,11 @@ fun Modifier.linenObsidianSheenSurface(
 ): Modifier {
     val colors = LocalLinenColors.current
     val fillBrush = Brush.verticalGradient(listOf(colors.anchorGradTop, colors.anchorGradBottom))
+    val shadowShape = shape.shadowCompatibleShape()
     val base = if (elevation > 0.dp) {
         this.shadow(
             elevation = elevation,
-            shape = shape,
+            shape = shadowShape,
             clip = false,
             ambientColor = colors.obsidian.copy(alpha = 0.12f),
             spotColor = colors.obsidian.copy(alpha = 0.16f),
@@ -160,10 +162,11 @@ fun Modifier.linenPearlAnchorSurface(
 ): Modifier {
     val colors = LocalLinenColors.current
     val fillBrush = Brush.verticalGradient(listOf(colors.anchorGradTop, colors.anchorGradBottom))
+    val shadowShape = shape.shadowCompatibleShape()
     val base = if (elevation > 0.dp) {
         this.shadow(
             elevation = elevation,
-            shape = shape,
+            shape = shadowShape,
             clip = false,
             ambientColor = Color.Black.copy(alpha = 0.26f),
             spotColor = Color.Black.copy(alpha = 0.34f),
@@ -192,17 +195,18 @@ fun Modifier.linenBentoCardSurface(
     clipContent: Boolean = true,
 ): Modifier {
     val colors = LocalLinenColors.current
+    val shadowShape = shape.shadowCompatibleShape()
     val withShadow = when {
         !colors.isDark && colors.lightCardHasShadow && elevation > 0.dp -> this.shadow(
             elevation = elevation,
-            shape = shape,
+            shape = shadowShape,
             clip = false,
             ambientColor = colors.shadowTint.copy(alpha = 0.06f),
             spotColor = colors.shadowTint.copy(alpha = 0.07f),
         )
         colors.isDark && elevation > 0.dp -> this.shadow(
             elevation = (elevation * 0.72f).coerceAtMost(10.dp),
-            shape = shape,
+            shape = shadowShape,
             clip = false,
             ambientColor = Color.Black.copy(alpha = 0.24f),
             spotColor = Color.Black.copy(alpha = 0.30f),
@@ -232,6 +236,7 @@ fun Modifier.linenPebbleSurface(
     borderWidth: Dp = 0.75.dp,
 ): Modifier {
     val colors = LocalLinenColors.current
+    val shadowShape = shape.shadowCompatibleShape()
     if (!colors.isDark) {
         val lightIslandBorder = colors.floatingIslandLightBorder
         return when (tone) {
@@ -240,7 +245,7 @@ fun Modifier.linenPebbleSurface(
                     if (colors.lightCardHasShadow) {
                         Modifier.shadow(
                             elevation = 10.dp,
-                            shape = shape,
+                            shape = shadowShape,
                             clip = false,
                             ambientColor = colors.shadowTint.copy(alpha = 0.09f),
                             spotColor = colors.shadowTint.copy(alpha = 0.13f),
@@ -260,7 +265,7 @@ fun Modifier.linenPebbleSurface(
             LinenPebbleTone.ELEVATED -> this
                 .shadow(
                     elevation = 12.dp,
-                    shape = shape,
+                    shape = shadowShape,
                     clip = false,
                     ambientColor = colors.shadowTint.copy(alpha = 0.10f),
                     spotColor = colors.shadowTint.copy(alpha = 0.14f),

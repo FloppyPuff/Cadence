@@ -51,6 +51,7 @@ class UserPreferencesDataStore @Inject constructor(
                 else -> runCatching { LinenColorScheme.valueOf(raw) }.getOrDefault(LinenColorScheme.SOFT_BENTO)
             },
             hapticsEnabled = prefs[KEY_HAPTICS_ENABLED] ?: true,
+            // 旧版已移除的「OFF（关闭）」档会在这里安全回落为默认 SMOOTH。
             motionSpeed = prefs[KEY_MOTION_SPEED]
                 ?.let { raw -> runCatching { MotionSpeedPreset.valueOf(raw) }.getOrNull() }
                 ?: MotionSpeedPreset.SMOOTH,

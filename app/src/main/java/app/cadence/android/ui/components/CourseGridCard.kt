@@ -4,7 +4,7 @@ import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.AnimationVector1D
 import androidx.compose.foundation.IndicationNodeFactory
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.foundation.interaction.InteractionSource
@@ -17,7 +17,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
@@ -27,8 +26,10 @@ import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.drawOutline
 import androidx.compose.ui.graphics.drawscope.ContentDrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.scale
@@ -48,16 +49,18 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.cadence.android.domain.util.CourseCardFormatter
 import app.cadence.android.domain.util.CourseNoteFormatter
+import app.cadence.android.ui.motion.LocalMotionAnchorRegistry
 import app.cadence.android.ui.motion.LocalMotionSpeedPreset
-import app.cadence.android.ui.motion.MotionSpeedPreset
-import app.cadence.android.ui.motion.rememberEffectiveMotionSpeed
+import app.cadence.android.ui.theme.CONTINUOUS_CORNER_MIN_RADIUS_DP
 import app.cadence.android.ui.theme.CadenceMotion
+import app.cadence.android.ui.theme.ContinuousRoundedCornerShape
 import app.cadence.android.ui.theme.DisplayFontFamily
 import app.cadence.android.ui.theme.LinenCobaltTypography
 import app.cadence.android.ui.theme.LinenCoursePalette
 import app.cadence.android.ui.theme.LinenUiFont
 import app.cadence.android.ui.theme.LocalLinenColors
 import app.cadence.android.ui.theme.LocalReducedMotion
+import app.cadence.android.ui.theme.buildContinuousRoundedRectPath
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 
@@ -73,92 +76,16 @@ private val ConflictBadgeTextStyle = LinenCobaltTypography.monoSmall.copy(
  * 让「文献检索」优先 2+2、「计算机体系结构」优先 4+3，避免末行只落单字。
  * 仅影响排版，不改变字号、行高与最大行数策略。
  */
-private val BalancedCourseTitleStyle = TextStyle(lineBreak = LineBreak.Heading)
-
-/**
- * 零空闲分配按压缩放 Indication（供课表卡片、今日时间轴卡片、周历日期格共用）：
- * - 静态展示与滑动期间零 `Animatable`、零 `MutableState`、零 `graphicsLayer` 离屏层；
- * - 仅在用户真实按压时按需懒初始化弹簧缩放并局部重绘。
- */
-data class CadencePressScaleIndication(
-    private val pressedScale: Float = 0.95f,
-) : IndicationNodeFactory {
-    override fun create(interactionSource: InteractionSource): DelegatableNode =
-        CardPressScaleNode(interactionSource, pressedScale)
-}
-
-private val DefaultCourseCardPressIndication = CadencePressScaleIndication(0.985f)
-
-private class CardPressScaleNode(
-    private val interactionSource: InteractionSource,
-    private val pressedScale: Float,
-) : Modifier.Node(), DrawModifierNode, CompositionLocalConsumerModifierNode {
-    private var scaleAnim: Animatable<Float, AnimationVector1D>? = null
-    private var animateJob: Job? = null
-    private var currentScale: Float = 1f
-
-    override fun onAttach() {
-        coroutineScope.launch {
-            var pressCount = 0
-            interactionSource.interactions.collect { interaction ->
-                when (interaction) {
-                    is PressInteraction.Press -> pressCount++
-                    is PressInteraction.Release, is PressInteraction.Cancel -> {
-                        pressCount = (pressCount - 1).coerceAtLeast(0)
-                    }
-                }
-                val effectiveSpeed = if (currentValueOf(LocalReducedMotion)) {
-                    MotionSpeedPreset.OFF
-                } else {
-                    currentValueOf(LocalMotionSpeedPreset)
-                }
-                if (!CadenceMotion.isMotionEnabled(effectiveSpeed)) {
-                    animateJob?.cancel()
-                    if (currentScale != 1f) {
-                        currentScale = 1f
-                        scaleAnim?.let { anim -> coroutineScope.launch { anim.snapTo(1f) } }
-                        invalidateDraw()
-                    }
-                    return@collect
-                }
-                val isPressing = pressCount > 0
-                val target = if (isPressing) pressedScale else 1f
-                if (target != currentScale || scaleAnim != null) {
-                    val anim = scaleAnim ?: Animatable(1f).also { scaleAnim = it }
-                    val spec = if (isPressing) {
-                        CadenceMotion.interactivePressDown(effectiveSpeed)
-                    } else {
-                        CadenceMotion.interactiveRelease(effectiveSpeed)
-                    }
-                    animateJob?.cancel()
-                    animateJob = coroutineScope.launch {
-                        anim.animateTo(target, spec) {
-                            currentScale = value
-                            invalidateDraw()
-                        }
-                    }
-                }
-            }
-        }
-    }
-
-    override fun ContentDrawScope.draw() {
-        val s = currentScale
-        if (s == 1f) {
-            drawContent()
-        } else {
-            scale(s, s) {
-                this@draw.drawContent()
-            }
-        }
-    }
-}
+private val BalancedCourseTitleStyle = TextStyle(
+    lineBreak = LineBreak.Heading,
+    fontFeatureSettings = "tnum",
+)
 
 /**
  * 课表网格与「外观与主题」实时预览共用的统一课程卡片组件（120Hz 零离屏精修版）：
  * - 非本周课程使用低饱和灰底 + `1.dp` 虚线圆角描边 + 可调透明度（直接合入文本色，零 `graphicsLayer` 离屏合成层）；
  * - 虚线 `PathEffect` / `Stroke` 在 `drawWithCache` 内按尺寸缓存，零逐帧 JNI 对象分配；
- * - 按压缩放使用零空闲分配的 [CardPressScaleIndication]，翻周零协程风暴、零 `BoxWithConstraints` 子组合。
+ * - 按压缩放统一由外层 `motionPressScale` 提供，翻周零协程风暴、零 `BoxWithConstraints` 子组合。
  */
 @Composable
 fun CourseGridCard(
@@ -184,10 +111,10 @@ fun CourseGridCard(
     spanNodes: Int = 0,
     resolvedStyle: app.cadence.android.ui.theme.CourseCardVisualStyle? = null,
     onClick: (() -> Unit)? = null,
+    onLongClick: (() -> Unit)? = null,
 ) {
     val colors = LocalLinenColors.current
-    val effectiveSpeed = rememberEffectiveMotionSpeed()
-    val motionOff = !CadenceMotion.isMotionEnabled(effectiveSpeed)
+    val motionRegistry = LocalMotionAnchorRegistry.current
     val clampedNonCurrent = nonCurrentWeekAlpha.coerceIn(0.25f, 0.80f)
     val style = resolvedStyle ?: remember(colorHex, isCurrentWeek, colors.isDark, cardAlpha, clampedNonCurrent, colors.well) {
         if (isCurrentWeek) {
@@ -204,7 +131,7 @@ fun CourseGridCard(
             )
         }
     }
-    val shape = sharedShape ?: remember(cardCornerRadius) { RoundedCornerShape(cardCornerRadius) }
+    val shape = sharedShape ?: remember(cardCornerRadius) { ContinuousRoundedCornerShape(cardCornerRadius) }
     val compactRoom = remember(room) { CourseCardFormatter.formatRoomCompact(room) }
     val formattedTeacher = remember(teacher) { CourseCardFormatter.formatTeachers(teacher) }
     val cleanNote = remember(note) { CourseNoteFormatter.cleanNote(note) }
@@ -271,26 +198,32 @@ fun CourseGridCard(
     Box(
         modifier = modifier
             .then(
-                if (onClick != null) {
-                    Modifier.clickable(
-                        interactionSource = null,
-                        indication = if (motionOff) null else DefaultCourseCardPressIndication,
-                        role = Role.Button,
-                        onClick = onClick,
-                    )
-                } else {
-                    Modifier
-                },
-            )
-            .background(style.container, shape)
-            .then(
-                if (isCurrentWeek && style.border.alpha > 0.001f) {
-                    Modifier.border(0.75.dp, style.border, shape)
-                } else {
-                    Modifier
+                when {
+                    onClick != null && onLongClick != null -> {
+                        // 纯弹簧按压缩放反馈已由外层 motionPressScale 提供；显式关闭 indication，
+                        // 杜绝 Material ripple / pressed state layer 被录进源快照或落位尾帧闪灰。
+                        Modifier.combinedClickable(
+                            interactionSource = null,
+                            indication = null,
+                            role = Role.Button,
+                            onLongClick = onLongClick,
+                            onClick = onClick,
+                        )
+                    }
+                    onClick != null -> {
+                        Modifier.clickable(
+                            interactionSource = null,
+                            indication = null,
+                            role = Role.Button,
+                            onClick = onClick,
+                        )
+                    }
+                    else -> Modifier
                 },
             )
             .drawWithCache {
+                val cardOutline = shape.createOutline(size, layoutDirection, this)
+                val borderStroke = Stroke(width = 0.75.dp.toPx())
                 if (isCurrentWeek) {
                     // 内收圆头胶囊强调色条：宽 2.5dp、距左 2dp、距上下各内收 7dp（为 7 列窄卡回收宝贵水平宽度）
                     val barWidth = (if (compactPadding) 2.dp else 2.5.dp).toPx()
@@ -304,6 +237,18 @@ fun CourseGridCard(
                     val barRadius = CornerRadius(barWidth / 2f, barWidth / 2f)
                     val accentColor = style.accentBar.copy(alpha = if (colors.isDark) 0.88f else 0.86f)
                     onDrawBehind {
+                        // 抓拍源快照时跳过卡片自身底板与描边，由外层容器统一负责底色插值与圆角裁切，
+                        // 避免半透明色二次叠加深浅跳变与「卡片套卡片」双框；仅保留内容与左侧强调竖条。
+                        if (motionRegistry?.isRecordingSourceContent != true) {
+                            drawOutline(outline = cardOutline, color = style.container)
+                            if (style.border.alpha > 0.001f) {
+                                drawOutline(
+                                    outline = cardOutline,
+                                    color = style.border,
+                                    style = borderStroke,
+                                )
+                            }
+                        }
                         drawRoundRect(
                             color = accentColor,
                             topLeft = barTopLeft,
@@ -316,12 +261,21 @@ fun CourseGridCard(
                     val strokePx = 0.85.dp.toPx()
                     val half = strokePx / 2f
                     val cornerPx = (cardCornerRadius.toPx() - half).coerceAtLeast(0f)
-                    val topLeft = Offset(half, half)
-                    val rectSize = Size(
-                        (size.width - strokePx).coerceAtLeast(0f),
-                        (size.height - strokePx).coerceAtLeast(0f),
+                    val insetWidth = (size.width - strokePx).coerceAtLeast(0f)
+                    val insetHeight = (size.height - strokePx).coerceAtLeast(0f)
+                    val dashedBorderPath = Path()
+                    buildContinuousRoundedRectPath(
+                        outPath = dashedBorderPath,
+                        width = insetWidth,
+                        height = insetHeight,
+                        topLeftRadius = cornerPx,
+                        topRightRadius = cornerPx,
+                        bottomRightRadius = cornerPx,
+                        bottomLeftRadius = cornerPx,
+                        left = half,
+                        top = half,
+                        minSmoothRadiusPx = CONTINUOUS_CORNER_MIN_RADIUS_DP.dp.toPx(),
                     )
-                    val cornerRadius = CornerRadius(cornerPx, cornerPx)
                     val dashStroke = Stroke(
                         width = strokePx,
                         pathEffect = PathEffect.dashPathEffect(
@@ -331,13 +285,14 @@ fun CourseGridCard(
                     )
                     val borderColor = style.border
                     onDrawBehind {
-                        drawRoundRect(
-                            color = borderColor,
-                            topLeft = topLeft,
-                            size = rectSize,
-                            cornerRadius = cornerRadius,
-                            style = dashStroke,
-                        )
+                        if (motionRegistry?.isRecordingSourceContent != true) {
+                            drawOutline(outline = cardOutline, color = style.container)
+                            drawPath(
+                                path = dashedBorderPath,
+                                color = borderColor,
+                                style = dashStroke,
+                            )
+                        }
                     }
                 }
             }
@@ -376,7 +331,7 @@ fun CourseGridCard(
                 text = title,
                 color = titleColor,
                 style = BalancedCourseTitleStyle,
-                fontFamily = LinenUiFont,
+                fontFamily = DisplayFontFamily,
                 fontSize = titleSizeSp.sp,
                 lineHeight = titleLineHSp.sp,
                 letterSpacing = if (compactPadding) (-0.35).sp else (-0.15).sp,
@@ -410,7 +365,7 @@ fun CourseGridCard(
                 Text(
                     text = compactRoom,
                     color = subtitleColor,
-                    fontFamily = LinenUiFont,
+                    fontFamily = DisplayFontFamily,
                     fontSize = resolvedRoomSizeSp.sp,
                     lineHeight = resolvedRoomLineHSp.sp,
                     letterSpacing = (-0.25).sp,

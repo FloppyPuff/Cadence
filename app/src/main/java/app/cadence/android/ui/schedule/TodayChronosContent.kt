@@ -4,6 +4,7 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.snap
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -11,6 +12,7 @@ import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -51,17 +53,16 @@ import androidx.compose.ui.unit.sp
 import app.cadence.android.domain.model.CourseConflictGroup
 import app.cadence.android.domain.util.WeekRangeFormatter
 import app.cadence.android.ui.components.CadenceLineIcons
-import app.cadence.android.ui.components.LinenFullDivider
 import app.cadence.android.ui.components.linenBentoCardSurface
 import app.cadence.android.ui.components.linenObsidianSheenSurface
 import app.cadence.android.ui.components.linenPearlAnchorSurface
 import app.cadence.android.ui.components.linenPressScale
 import app.cadence.android.ui.haptics.LocalLinenHaptics
-import app.cadence.android.ui.motion.MotionSpeedPreset
 import app.cadence.android.ui.motion.motionAnchor
 import app.cadence.android.ui.motion.motionPressScale
 import app.cadence.android.ui.motion.rememberEffectiveMotionSpeed
 import app.cadence.android.ui.theme.CadenceMotion
+import app.cadence.android.ui.theme.ContinuousRoundedCornerShape
 import app.cadence.android.ui.theme.LinenCobaltRadius
 import app.cadence.android.ui.theme.LinenCobaltStroke
 import app.cadence.android.ui.theme.LinenCobaltTypography
@@ -71,7 +72,7 @@ import java.time.LocalDate
 import java.time.LocalTime
 import kotlin.math.roundToInt
 
-private val TodaySmallShape = RoundedCornerShape(12.dp)
+private val TodaySmallShape = ContinuousRoundedCornerShape(12.dp)
 
 /**
  * 方案 B「时空折叠」主体：
@@ -91,6 +92,7 @@ internal fun TodayChronosBody(
     tomorrowDate: LocalDate,
     tomorrowCourses: List<TodayCourseUi>,
     onOpenCourseDetail: (CourseConflictGroup, String) -> Unit,
+    onRequestCourseMenu: (CourseConflictGroup, String, String) -> Unit,
     onJumpToDate: (LocalDate) -> Unit,
 ) {
     val colors = LocalLinenColors.current
@@ -117,6 +119,20 @@ internal fun TodayChronosBody(
             )
         }
     }
+    val requestMenu: (TodayCourseUi) -> Unit = remember(onRequestCourseMenu, sourceTag) {
+        { course ->
+            onRequestCourseMenu(
+                CourseConflictGroup(
+                    primary = course.item,
+                    allItems = listOf(course.item),
+                    spanStartNode = course.startNode,
+                    spanEndNode = course.endNode,
+                ),
+                sourceTag,
+                course.anchorKey(sourceTag),
+            )
+        }
+    }
 
     if (allDone) {
         TodayChronosAllDone(
@@ -128,6 +144,7 @@ internal fun TodayChronosBody(
             tomorrowDate = tomorrowDate,
             tomorrowCourses = tomorrowCourses,
             onOpenCourseDetail = onOpenCourseDetail,
+            onRequestMenu = requestMenu,
             onJumpToDate = onJumpToDate,
         )
         return
@@ -145,6 +162,7 @@ internal fun TodayChronosBody(
             viewportClipProvider = viewportClipProvider,
             reducedMotion = reducedMotion,
             onOpenDetail = openDetail,
+            onRequestMenu = requestMenu,
         )
         Spacer(Modifier.height(14.dp))
     }
@@ -158,6 +176,7 @@ internal fun TodayChronosBody(
             sourceTag = sourceTag,
             viewportClipProvider = viewportClipProvider,
             onClick = { openDetail(heroCourse) },
+            onLongClick = { requestMenu(heroCourse) },
         )
     }
 
@@ -174,6 +193,7 @@ internal fun TodayChronosBody(
             sourceTag = sourceTag,
             viewportClipProvider = viewportClipProvider,
             onOpenDetail = openDetail,
+            onRequestMenu = requestMenu,
         )
     }
 }
@@ -186,17 +206,21 @@ private fun TodayChronosPastCollapsed(
     viewportClipProvider: () -> Rect?,
     reducedMotion: Boolean,
     onOpenDetail: (TodayCourseUi) -> Unit,
+    onRequestMenu: (TodayCourseUi) -> Unit,
 ) {
     val colors = LocalLinenColors.current
     val haptics = LocalLinenHaptics.current
     val effectiveSpeed = rememberEffectiveMotionSpeed()
-    val resolvedSpeed = if (reducedMotion) MotionSpeedPreset.OFF else effectiveSpeed
-    val motionOff = !CadenceMotion.isMotionEnabled(resolvedSpeed)
+    val motionOff = reducedMotion
     var expanded by remember(pageDate) { mutableStateOf(false) }
     val interaction = remember { MutableInteractionSource() }
     val chevronRotation by animateFloatAsState(
         targetValue = if (expanded) 180f else 0f,
-        animationSpec = CadenceMotion.angleSpec(CadenceMotion.Spatial.Surface, resolvedSpeed),
+        animationSpec = if (reducedMotion) {
+            snap()
+        } else {
+            CadenceMotion.angleSpec(CadenceMotion.Spatial.Surface, effectiveSpeed)
+        },
         label = "chronosPastChevron",
     )
     val last = doneCourses.last()
@@ -262,10 +286,10 @@ private fun TodayChronosPastCollapsed(
                 EnterTransition.None
             } else {
                 expandVertically(
-                    CadenceMotion.spatialSpecIntSize(CadenceMotion.Spatial.Surface, resolvedSpeed),
+                    CadenceMotion.spatialSpecIntSize(CadenceMotion.Spatial.Surface, effectiveSpeed),
                 ) + fadeIn(
                     CadenceMotion.Effects.enterSpec(
-                        preset = resolvedSpeed,
+                        preset = effectiveSpeed,
                         spatial = CadenceMotion.Spatial.Surface,
                         ratio = 0.40f,
                         delayMillis = 50,
@@ -276,10 +300,10 @@ private fun TodayChronosPastCollapsed(
                 ExitTransition.None
             } else {
                 shrinkVertically(
-                    CadenceMotion.spatialSpecIntSize(CadenceMotion.Spatial.ContainerExit, resolvedSpeed),
+                    CadenceMotion.spatialSpecIntSize(CadenceMotion.Spatial.ContainerExit, effectiveSpeed),
                 ) + fadeOut(
                     CadenceMotion.Effects.exitSpec(
-                        preset = resolvedSpeed,
+                        preset = effectiveSpeed,
                         spatial = CadenceMotion.Spatial.ContainerExit,
                         ratio = 0.35f,
                     ),
@@ -287,29 +311,32 @@ private fun TodayChronosPastCollapsed(
             },
         ) {
             Column(modifier = Modifier.fillMaxWidth()) {
-                LinenFullDivider(modifier = Modifier.padding(horizontal = 14.dp))
+                Spacer(Modifier.height(12.dp))
                 doneCourses.forEach { course ->
                     val rowInteraction = remember(course.courseId, course.startNode) {
                         MutableInteractionSource()
                     }
+                    val anchorKey = course.anchorKey(sourceTag)
+                    val isMenuFocused = LocalActiveContextMenuAnchorKey.current == anchorKey
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
                             .motionAnchor(
-                                key = course.anchorKey(sourceTag),
+                                key = anchorKey,
                                 cornerRadiusDp = LinenCobaltRadius.card.value,
                                 surfaceColor = colors.card,
                                 accentColor = Color.Transparent,
                                 viewportClipProvider = viewportClipProvider,
                                 respectBottomOccludingBar = true,
                             )
-                            .motionPressScale()
-                            .linenPressScale(rowInteraction, pressedScale = 0.99f)
-                            .clickable(
+                            .motionPressScale(suppressPressed = isMenuFocused)
+                            .combinedClickable(
                                 interactionSource = rowInteraction,
                                 indication = null,
                                 role = Role.Button,
-                            ) { onOpenDetail(course) }
+                                onClick = { onOpenDetail(course) },
+                                onLongClick = { onRequestMenu(course) },
+                            )
                             .padding(horizontal = 14.dp, vertical = 8.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
@@ -353,9 +380,12 @@ private fun TodayChronosHero(
     sourceTag: String,
     viewportClipProvider: () -> Rect?,
     onClick: () -> Unit,
+    onLongClick: () -> Unit,
 ) {
     val colors = LocalLinenColors.current
     val interaction = remember { MutableInteractionSource() }
+    val anchorKey = course.anchorKey(sourceTag)
+    val isMenuFocused = LocalActiveContextMenuAnchorKey.current == anchorKey
     // 浅色曜石黑顶光核心锚点；深色 1:1 镜像温润珍珠白核心锚点（进行中均由薰衣草紫雾进度条点亮）
     val bg = if (!colors.isDark) colors.obsidian else colors.invertedBg
     val fg = if (!colors.isDark) Color.White else colors.invertedInk
@@ -370,15 +400,14 @@ private fun TodayChronosHero(
         modifier = Modifier
             .fillMaxWidth()
             .motionAnchor(
-                key = course.anchorKey(sourceTag),
+                key = anchorKey,
                 cornerRadiusDp = 26f,
                 surfaceColor = bg,
                 accentColor = Color.Transparent,
                 viewportClipProvider = viewportClipProvider,
                 respectBottomOccludingBar = true,
             )
-            .motionPressScale()
-            .linenPressScale(interaction, pressedScale = 0.985f)
+            .motionPressScale(suppressPressed = isMenuFocused)
             .then(
                 if (!colors.isDark) {
                     Modifier.linenObsidianSheenSurface(
@@ -393,11 +422,12 @@ private fun TodayChronosHero(
                     )
                 },
             )
-            .clickable(
+            .combinedClickable(
                 interactionSource = interaction,
                 indication = null,
                 role = Role.Button,
                 onClick = onClick,
+                onLongClick = onLongClick,
             )
             .padding(20.dp),
     ) {
@@ -549,7 +579,7 @@ private fun TodayChronosHero(
                     modifier = Modifier.weight(1f),
                 )
                 Text(
-                    text = if (course.isLab) "实验课 · 记得带电脑" else "理论课",
+                    text = if (course.isLab) "实验课" else "理论课",
                     color = fg.copy(alpha = 0.7f),
                     style = LinenCobaltTypography.caption.copy(fontSize = 11.sp),
                     maxLines = 1,
@@ -565,6 +595,7 @@ private fun TodayChronosRail(
     sourceTag: String,
     viewportClipProvider: () -> Rect?,
     onOpenDetail: (TodayCourseUi) -> Unit,
+    onRequestMenu: (TodayCourseUi) -> Unit,
 ) {
     val colors = LocalLinenColors.current
     Box(
@@ -601,6 +632,7 @@ private fun TodayChronosRail(
                         sourceTag = sourceTag,
                         viewportClipProvider = viewportClipProvider,
                         onOpenDetail = onOpenDetail,
+                        onLongClick = { onRequestMenu(course) },
                         modifier = Modifier.weight(1f),
                     )
                 }
@@ -615,31 +647,35 @@ private fun TodayChronosRailCard(
     sourceTag: String,
     viewportClipProvider: () -> Rect?,
     onOpenDetail: (TodayCourseUi) -> Unit,
+    onLongClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val colors = LocalLinenColors.current
     val interaction = remember { MutableInteractionSource() }
+    val anchorKey = course.anchorKey(sourceTag)
+    val isMenuFocused = LocalActiveContextMenuAnchorKey.current == anchorKey
     Column(
         modifier = modifier
             .motionAnchor(
-                key = course.anchorKey(sourceTag),
+                key = anchorKey,
                 cornerRadiusDp = 20f,
                 surfaceColor = colors.card,
                 accentColor = Color.Transparent,
                 viewportClipProvider = viewportClipProvider,
                 respectBottomOccludingBar = true,
             )
-            .motionPressScale()
-            .linenPressScale(interaction, pressedScale = 0.985f)
+            .motionPressScale(suppressPressed = isMenuFocused)
             .linenBentoCardSurface(
                 shape = TodayCourseShape,
                 elevation = 12.dp,
             )
-            .clickable(
+            .combinedClickable(
                 interactionSource = interaction,
                 indication = null,
                 role = Role.Button,
-            ) { onOpenDetail(course) }
+                onClick = { onOpenDetail(course) },
+                onLongClick = onLongClick,
+            )
             .padding(14.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -693,16 +729,22 @@ private fun TodayChronosAllDone(
     tomorrowDate: LocalDate,
     tomorrowCourses: List<TodayCourseUi>,
     onOpenCourseDetail: (CourseConflictGroup, String) -> Unit,
+    onRequestMenu: (TodayCourseUi) -> Unit,
     onJumpToDate: (LocalDate) -> Unit,
 ) {
     val colors = LocalLinenColors.current
     val haptics = LocalLinenHaptics.current
     val effectiveSpeed = rememberEffectiveMotionSpeed()
-    val motionOff = !CadenceMotion.isMotionEnabled(effectiveSpeed)
+    val reducedMotion = rememberReducedMotion()
+    val motionOff = reducedMotion
     var reviewExpanded by remember(pageDate) { mutableStateOf(false) }
     val chevronRotation by animateFloatAsState(
         targetValue = if (reviewExpanded) 180f else 0f,
-        animationSpec = CadenceMotion.angleSpec(CadenceMotion.Spatial.Surface, effectiveSpeed),
+        animationSpec = if (reducedMotion) {
+            snap()
+        } else {
+            CadenceMotion.angleSpec(CadenceMotion.Spatial.Surface, effectiveSpeed)
+        },
         label = "chronosReviewChevron",
     )
     val reviewInteraction = remember { MutableInteractionSource() }
@@ -730,22 +772,6 @@ private fun TodayChronosAllDone(
             )
             .padding(20.dp),
     ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(
-                text = "✦",
-                color = colors.cobalt,
-                fontSize = 12.sp,
-                lineHeight = 14.sp,
-            )
-            Spacer(Modifier.width(6.dp))
-            Text(
-                text = "今日课表已完结",
-                color = colors.cobalt,
-                style = LinenCobaltTypography.caption.copy(fontSize = 12.sp),
-                maxLines = 1,
-            )
-        }
-        Spacer(Modifier.height(8.dp))
         Text(
             text = "今日 ${courses.size} 个时段已全部完成",
             color = colors.ink,
@@ -753,7 +779,7 @@ private fun TodayChronosAllDone(
         )
         Spacer(Modifier.height(6.dp))
         Text(
-            text = "累计 $totalPeriods 课时 · 晚间时光自由支配，好好休息吧",
+            text = "累计 $totalPeriods 课时",
             color = colors.secondary,
             style = LinenCobaltTypography.rowSub,
         )
@@ -776,7 +802,7 @@ private fun TodayChronosAllDone(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Text(
-                text = if (reviewExpanded) "收起今日课程回顾" else "展开今日 ${courses.size} 节回顾",
+                text = if (reviewExpanded) "收起课程回顾" else "展开课程回顾",
                 color = colors.ink,
                 style = LinenCobaltTypography.rowSub,
                 modifier = Modifier.weight(1f),
@@ -821,29 +847,32 @@ private fun TodayChronosAllDone(
             },
         ) {
             Column(modifier = Modifier.padding(top = 12.dp)) {
-                LinenFullDivider()
+                Spacer(Modifier.height(12.dp))
                 courses.forEach { course ->
                     val rowInteraction = remember(course.courseId, course.startNode) {
                         MutableInteractionSource()
                     }
+                    val anchorKey = course.anchorKey(sourceTag)
+                    val isMenuFocused = LocalActiveContextMenuAnchorKey.current == anchorKey
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
                             .motionAnchor(
-                                key = course.anchorKey(sourceTag),
+                                key = anchorKey,
                                 cornerRadiusDp = LinenCobaltRadius.card.value,
                                 surfaceColor = colors.card,
                                 accentColor = Color.Transparent,
                                 viewportClipProvider = viewportClipProvider,
                                 respectBottomOccludingBar = true,
                             )
-                            .motionPressScale()
-                            .linenPressScale(rowInteraction, pressedScale = 0.99f)
-                            .clickable(
+                            .motionPressScale(suppressPressed = isMenuFocused)
+                            .combinedClickable(
                                 interactionSource = rowInteraction,
                                 indication = null,
                                 role = Role.Button,
-                            ) { openDetail(course) }
+                                onClick = { openDetail(course) },
+                                onLongClick = { onRequestMenu(course) },
+                            )
                             .padding(vertical = 8.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {

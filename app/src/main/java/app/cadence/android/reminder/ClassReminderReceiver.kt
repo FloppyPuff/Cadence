@@ -7,14 +7,37 @@ import app.cadence.android.widget.WidgetRefreshHelper
 import app.cadence.android.widget.WidgetUpdateScheduler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+
+private const val LIVE_DISMISS_RESTORE_DELAY_MS = 450L
 
 /**
  * 接收单次课前提醒闹钟 -> 走单槽位流体云状态机推送实况通知 -> 链式注册下一节课闹钟并刷新小组件。
+ * 同时接收通知 deleteIntent：课程进行中用户手动划掉流体云时，静默补发恢复实况胶囊。
  */
 class ClassReminderReceiver : BroadcastReceiver() {
 
     override fun onReceive(context: Context, intent: Intent) {
+        if (intent.action == ReminderScheduler.ACTION_LIVE_UPDATE_DISMISSED) {
+            val pendingResult = goAsync()
+            CoroutineScope(Dispatchers.IO).launch {
+                try {
+                    // 等待系统完成移除动画后再静默补发，避免刚移除就被系统吞掉
+                    delay(LIVE_DISMISS_RESTORE_DELAY_MS)
+                    runCatching {
+                        ReminderScheduler.syncInProgressLiveUpdateIfNeeded(
+                            context = context,
+                            forceRestore = true,
+                        )
+                    }
+                } finally {
+                    pendingResult.finish()
+                }
+            }
+            return
+        }
+
         val scheduleId = intent.getLongExtra(ReminderScheduler.EXTRA_SCHEDULE_ID, -1L)
         val courseId = intent.getLongExtra(ReminderScheduler.EXTRA_COURSE_ID, -1L)
         val nodeId = intent.getLongExtra(ReminderScheduler.EXTRA_NODE_ID, -1L)
@@ -38,7 +61,7 @@ class ClassReminderReceiver : BroadcastReceiver() {
             try {
                 when {
                     isLivePulse -> {
-                        // 5 分钟离散脉冲：只更新仍在状态栏的通知；已被手动划掉则停链
+                        // 5 分钟离散脉冲：通知仍在则刷新进度；已被划掉则静默补发恢复
                         runCatching {
                             ReminderScheduler.syncInProgressLiveUpdateIfNeeded(
                                 context = context,

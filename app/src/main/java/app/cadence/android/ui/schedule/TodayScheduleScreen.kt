@@ -80,8 +80,8 @@ import java.time.temporal.TemporalAdjusters
 import kotlin.math.abs
 import kotlin.math.absoluteValue
 
-private const val DAY_PAGER_CENTER = 365
-private const val DAY_PAGER_COUNT = 731
+internal const val DAY_PAGER_CENTER = 365
+internal const val DAY_PAGER_COUNT = 731
 
 /**
  * 按引用相等（`===`）比较的单日课表结果缓存，避免直接使用 `MutableMap` 作为 Compose `remember` 键时
@@ -115,8 +115,8 @@ private class DayResultCache(
 
 /**
  * 「今日」页容器：按 [layoutStyle] 在「时空折叠（B）」与「晨昏 Bento（C）」之间切换。
- * - 保留跟手翻日 HorizontalPager、共享容器展开锚点、右下角双态悬浮钮与底部渐隐遮罩；
- * - 页头与 7 日周历条随每日内容一起滚动，由两套版式各自呈现；
+ * - 顶部日期块与 7 日周历条固定吸附在内容之上，不随 HorizontalPager 横向滚动或纵向滚动；
+ * - 仅日期块下方的当日日程区域参与跟手翻日、纵向滚动、共享容器展开锚点与底部遮罩；
  * - 仅在前台 RESUMED 态每 30 秒刷新时钟，后台零唤醒。
  */
 @Composable
@@ -127,8 +127,11 @@ fun TodayScheduleScreen(
     swaps: List<ScheduleSwapEntity>,
     getDayCourses: GetDayCoursesUseCase,
     layoutStyle: TodayLayoutStyle,
+    requestedDate: LocalDate? = null,
+    onRequestedDateConsumed: () -> Unit = {},
     onAddCourse: (prefillDayOfWeek: Int?, prefillStartNode: Int?, anchorKey: String?) -> Unit,
     onOpenCourseDetail: (CourseConflictGroup, sourceTag: String) -> Unit,
+    onRequestCourseMenu: (CourseConflictGroup, sourceTag: String, anchorKey: String) -> Unit,
 ) {
     val colors = LocalLinenColors.current
     val haptics = LocalLinenHaptics.current
@@ -168,6 +171,8 @@ fun TodayScheduleScreen(
         }
     }
     var lastProgrammaticPage by remember { mutableIntStateOf(-1) }
+    // 固定在顶部的日期块所展示的页码：手势翻日待落位后再原地刷新，程序化跳转则立即跟随目标
+    var headerPage by remember { mutableIntStateOf(DAY_PAGER_CENTER) }
 
     // 手势翻日落位轻触感（避免与点击周历条的程序跳转重复震动）
     LaunchedEffect(dayPagerState) {
@@ -175,6 +180,7 @@ fun TodayScheduleScreen(
             .distinctUntilChanged()
             .drop(1)
             .collect { settled ->
+                headerPage = settled
                 if (settled == lastProgrammaticPage) {
                     lastProgrammaticPage = -1
                 } else {
@@ -198,6 +204,7 @@ fun TodayScheduleScreen(
             val targetPage = (DAY_PAGER_CENTER + offsetDays).coerceIn(0, DAY_PAGER_COUNT - 1)
             if (!(dayPagerState.currentPage == targetPage && dayPagerState.targetPage == targetPage)) {
                 lastProgrammaticPage = targetPage
+                headerPage = targetPage
                 jumpJobHolder[0]?.cancel()
                 jumpJobHolder[0] = scope.launch {
                     val delta = targetPage - dayPagerState.currentPage
@@ -221,6 +228,19 @@ fun TodayScheduleScreen(
                 }
             }
         }
+    }
+
+    // 来自小组件 / 通知的深链：底层立即定位到目标日期（详情全屏覆盖期间无需播放跳日动画），
+    // 返回后停留在该日期的今日页，并确保卡片锚点在最终位置完成注册以支持无缝容器收起。
+    LaunchedEffect(requestedDate) {
+        val target = requestedDate ?: return@LaunchedEffect
+        val offsetDays = ChronoUnit.DAYS.between(today, target).toInt()
+        val targetPage = (DAY_PAGER_CENTER + offsetDays).coerceIn(0, DAY_PAGER_COUNT - 1)
+        jumpJobHolder[0]?.cancel()
+        lastProgrammaticPage = targetPage
+        headerPage = targetPage
+        dayPagerState.scrollToPage(targetPage)
+        onRequestedDateConsumed()
     }
 
     // 仅在前台 RESUMED 态每 30 秒刷新当前时钟与跨午夜日期，后台零唤醒
@@ -263,6 +283,61 @@ fun TodayScheduleScreen(
 
     val slotMap = remember(timeSlots) { timeSlots.associateBy { it.nodeIndex } }
 
+    // 固定日期块数据源：跟随当前落位日（程序化跳转即时跟随目标），与下方 HorizontalPager 解耦
+    val headerDate = remember(today, headerPage) {
+        today.plusDays((headerPage - DAY_PAGER_CENTER).toLong())
+    }
+    val headerDayResult = remember(dayResultCache, headerDate) {
+        dayResultCache.get(headerDate)
+    }
+    val headerWeekStartMonday = remember(headerDate) {
+        headerDate.with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY))
+    }
+    val headerWeekDates = remember(headerWeekStartMonday) {
+        (0L..6L).map { headerWeekStartMonday.plusDays(it) }
+    }
+    val headerWeekHasCourseDates = remember(dayResultCache, headerWeekDates) {
+        if (dayResultCache.schedule == null) {
+            emptySet()
+        } else {
+            headerWeekDates.filter { date ->
+                val result = dayResultCache.get(date)
+                result != null && !result.isDayOff && result.courses.isNotEmpty()
+            }.toSet()
+        }
+    }
+    val totalWeeks = dayResultCache.schedule?.totalWeeks ?: 0
+    val headerWeekNumber = headerDayResult?.weekNumber ?: 0
+    val headerWeekText = when {
+        headerDayResult == null -> null
+        headerDayResult.weekNumber <= 0 -> "未开学"
+        totalWeeks > 0 && headerDayResult.weekNumber > totalWeeks -> "已结课"
+        else -> "第 ${headerDayResult.weekNumber} 周"
+    }
+    val canAdd = dayResultCache.schedule != null
+    val headerTopbarAddKey = remember(headerDate) { SharedMotionKeys.todayTopbarAdd(headerDate) }
+    // 日期动画块按 Pager 页码实时取对应日期与周次元信息（供左右跟手切换时两页日期同时渲染）
+    val headerDateDisplayProvider: (Int) -> TodayHeaderDateDisplay = remember(dayResultCache, today) {
+        { page ->
+            val safePage = page.coerceIn(0, DAY_PAGER_COUNT - 1)
+            val date = today.plusDays((safePage - DAY_PAGER_CENTER).toLong())
+            val result = dayResultCache.get(date)
+            val totalWeeksForDate = dayResultCache.schedule?.totalWeeks ?: 0
+            val weekNumberForDate = result?.weekNumber ?: 0
+            TodayHeaderDateDisplay(
+                date = date,
+                weekNumber = weekNumberForDate,
+                weekText = when {
+                    result == null -> null
+                    result.weekNumber <= 0 -> "未开学"
+                    totalWeeksForDate > 0 && result.weekNumber > totalWeeksForDate -> "已结课"
+                    else -> "第 ${result.weekNumber} 周"
+                },
+                totalWeeks = totalWeeksForDate,
+            )
+        }
+    }
+
     Box(
         modifier = Modifier
             .fillMaxSize()
@@ -279,44 +354,85 @@ fun TodayScheduleScreen(
             )
         }
 
-        HorizontalPager(
-            state = dayPagerState,
-            beyondViewportPageCount = innerPreloadPages,
-            key = { page -> page },
+        Column(
             modifier = Modifier
                 .fillMaxSize()
-                .statusBarsPadding()
-                .pointerInput(Unit) {
-                    awaitEachGesture {
-                        // 只取消程序化翻日动画，不消费事件：后续拖拽继续交给 Pager / 页面滚动
-                        awaitFirstDown(requireUnconsumed = false)
-                        jumpJobHolder[0]?.cancel()
-                    }
-                },
-        ) { page ->
-            val pageDate = remember(today, page) {
-                today.plusDays((page - DAY_PAGER_CENTER).toLong())
+                .statusBarsPadding(),
+        ) {
+            // 固定顶部日期块：不随下方日 Pager 横向滚动，也不随日程列表纵向滚动
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 20.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                Column(modifier = Modifier.widthIn(max = 560.dp).fillMaxWidth()) {
+                    TodayPageHeader(
+                        style = layoutStyle,
+                        pageDate = headerDate,
+                        weekText = headerWeekText,
+                        weekNumber = headerWeekNumber,
+                        totalWeeks = totalWeeks,
+                        canAdd = canAdd,
+                        addAnchorKey = headerTopbarAddKey,
+                        viewportClipProvider = null,
+                        onAdd = { onAddCourse(headerDate.dayOfWeek.value, null, headerTopbarAddKey) },
+                        pagerState = dayPagerState,
+                        dateDisplayProvider = headerDateDisplayProvider,
+                    )
+
+                    TodayWeekStrip(
+                        style = layoutStyle,
+                        weekDates = headerWeekDates,
+                        selectedDate = headerDate,
+                        today = today,
+                        hasCourseDates = headerWeekHasCourseDates,
+                        onSelect = stableJumpToDate,
+                        pagerState = dayPagerState,
+                    )
+                }
             }
-            val pageResult = remember(dayResultCache, pageDate) {
-                dayResultCache.get(pageDate)
+
+            HorizontalPager(
+                state = dayPagerState,
+                beyondViewportPageCount = innerPreloadPages,
+                key = { page -> page },
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(1f)
+                    .pointerInput(Unit) {
+                        awaitEachGesture {
+                            // 只取消程序化翻日动画，不消费事件：后续拖拽继续交给 Pager / 页面滚动
+                            awaitFirstDown(requireUnconsumed = false)
+                            jumpJobHolder[0]?.cancel()
+                            headerPage = dayPagerState.settledPage
+                        }
+                    },
+            ) { page ->
+                val pageDate = remember(today, page) {
+                    today.plusDays((page - DAY_PAGER_CENTER).toLong())
+                }
+                val pageResult = remember(dayResultCache, pageDate) {
+                    dayResultCache.get(pageDate)
+                }
+                val isTodayPage = pageDate == today
+                DaySchedulePageContent(
+                    pageDate = pageDate,
+                    isToday = isTodayPage,
+                    dayResult = pageResult,
+                    slotMap = slotMap,
+                    nowTime = if (isTodayPage) nowTime else LocalTime.MIN,
+                    layoutStyle = layoutStyle,
+                    dayResultCache = dayResultCache,
+                    dayPagerState = dayPagerState,
+                    page = page,
+                    onAddCourse = onAddCourse,
+                    onOpenCourseDetail = openDetailWithSettledDay,
+                    onRequestCourseMenu = onRequestCourseMenu,
+                    onJumpToDate = stableJumpToDate,
+                    modifier = Modifier.fillMaxSize(),
+                )
             }
-            val isTodayPage = pageDate == today
-            DaySchedulePageContent(
-                pageDate = pageDate,
-                isToday = isTodayPage,
-                dayResult = pageResult,
-                slotMap = slotMap,
-                nowTime = if (isTodayPage) nowTime else LocalTime.MIN,
-                today = today,
-                layoutStyle = layoutStyle,
-                dayResultCache = dayResultCache,
-                dayPagerState = dayPagerState,
-                page = page,
-                onAddCourse = onAddCourse,
-                onOpenCourseDetail = openDetailWithSettledDay,
-                onJumpToDate = stableJumpToDate,
-                modifier = Modifier.fillMaxSize(),
-            )
         }
 
         // 底部纯画布色渐隐遮罩严格绘制在「查看课表 / 回到今日」悬浮按钮之下
@@ -370,13 +486,13 @@ private fun DaySchedulePageContent(
     dayResult: DayScheduleResult?,
     slotMap: Map<Int, TimeSlotEntity>,
     nowTime: LocalTime,
-    today: LocalDate,
     layoutStyle: TodayLayoutStyle,
     dayResultCache: DayResultCache,
     dayPagerState: PagerState,
     page: Int,
     onAddCourse: (prefillDayOfWeek: Int?, prefillStartNode: Int?, anchorKey: String?) -> Unit,
     onOpenCourseDetail: (CourseConflictGroup, sourceTag: String) -> Unit,
+    onRequestCourseMenu: (CourseConflictGroup, sourceTag: String, anchorKey: String) -> Unit,
     onJumpToDate: (LocalDate) -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -403,32 +519,8 @@ private fun DaySchedulePageContent(
         }
     }
 
-    val weekStartMonday = remember(pageDate) {
-        pageDate.with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY))
-    }
-    val weekDates = remember(weekStartMonday) { (0L..6L).map { weekStartMonday.plusDays(it) } }
-    val weekHasCourseDates = remember(dayResultCache, weekDates) {
-        if (dayResultCache.schedule == null) {
-            emptySet()
-        } else {
-            weekDates.filter { date ->
-                val result = dayResultCache.get(date)
-                result != null && !result.isDayOff && result.courses.isNotEmpty()
-            }.toSet()
-        }
-    }
-    val totalWeeks = dayResultCache.schedule?.totalWeeks ?: 0
-    val weekNumber = dayResult?.weekNumber ?: 0
-    val weekText = when {
-        dayResult == null -> null
-        dayResult.weekNumber <= 0 -> "未开学"
-        totalWeeks > 0 && dayResult.weekNumber > totalWeeks -> "已结课"
-        else -> "第 ${dayResult.weekNumber} 周"
-    }
-    val canAdd = dayResultCache.schedule != null
     val sourceTag = "today_$pageDate"
     // 日期级唯一 Key：日 Pager 预加载相邻页时，固定 Key 会被邻页同位置按钮覆盖
-    val topbarAddKey = remember(pageDate) { SharedMotionKeys.todayTopbarAdd(pageDate) }
     val emptyAddKey = remember(pageDate) { SharedMotionKeys.todayEmptyAdd(pageDate) }
 
     val todayCourses = remember(dayResult, slotMap) {
@@ -460,29 +552,8 @@ private fun DaySchedulePageContent(
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         Column(modifier = Modifier.widthIn(max = 560.dp).fillMaxWidth()) {
-            TodayPageHeader(
-                style = layoutStyle,
-                pageDate = pageDate,
-                weekText = weekText,
-                weekNumber = weekNumber,
-                totalWeeks = totalWeeks,
-                canAdd = canAdd,
-                addAnchorKey = topbarAddKey,
-                viewportClipProvider = listViewportProvider,
-                onAdd = { onAddCourse(pageDate.dayOfWeek.value, null, topbarAddKey) },
-            )
-
-            TodayWeekStrip(
-                style = layoutStyle,
-                weekDates = weekDates,
-                selectedDate = pageDate,
-                today = today,
-                hasCourseDates = weekHasCourseDates,
-                onSelect = onJumpToDate,
-            )
-
             if (dayResult == null) {
-                // 冷启动首帧未就绪：保留页头与周历条，内容区自然留白
+                // 冷启动首帧未就绪：日期块已固定在上方，内容区自然留白
             } else {
                 TodaySwapBanner(dayResult)
                 when {
@@ -492,7 +563,6 @@ private fun DaySchedulePageContent(
                     )
 
                     todayCourses.isEmpty() -> TodayEmptyCard(
-                        style = layoutStyle,
                         isToday = isToday,
                         addAnchorKey = emptyAddKey,
                         viewportClipProvider = listViewportProvider,
@@ -509,6 +579,7 @@ private fun DaySchedulePageContent(
                         tomorrowDate = tomorrowDate,
                         tomorrowCourses = tomorrowCourses,
                         onOpenCourseDetail = onOpenCourseDetail,
+                        onRequestCourseMenu = onRequestCourseMenu,
                         onJumpToDate = onJumpToDate,
                     )
 
@@ -519,6 +590,7 @@ private fun DaySchedulePageContent(
                         sourceTag = sourceTag,
                         viewportClipProvider = listViewportProvider,
                         onOpenCourseDetail = onOpenCourseDetail,
+                        onRequestCourseMenu = onRequestCourseMenu,
                     )
                 }
             }

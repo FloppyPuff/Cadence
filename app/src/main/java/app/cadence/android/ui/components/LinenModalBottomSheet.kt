@@ -3,6 +3,7 @@ package app.cadence.android.ui.components
 import androidx.activity.compose.PredictiveBackHandler
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animate
+import androidx.compose.animation.core.snap
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -21,7 +22,6 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
@@ -36,25 +36,31 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.layer.drawLayer
+import androidx.compose.ui.graphics.rememberGraphicsLayer
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
-import app.cadence.android.ui.motion.ContainerMotionTokens
 import app.cadence.android.ui.motion.PredictiveBackVelocityTracker
 import app.cadence.android.ui.motion.rememberEffectiveMotionSpeed
 import app.cadence.android.ui.theme.CadenceMotion
+import app.cadence.android.ui.theme.ContinuousRoundedCornerShape
 import app.cadence.android.ui.theme.LinenCobaltSpacing
 import app.cadence.android.ui.theme.LinenCobaltStroke
 import app.cadence.android.ui.theme.LocalLinenColors
+import app.cadence.android.ui.theme.rememberReducedMotion
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
 
-private val LinenSheetShape = RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp)
+private val LinenSheetShape = ContinuousRoundedCornerShape(topStart = 20.dp, topEnd = 20.dp)
 
 /**
  * 共享 BottomSheet 的底层景深状态：
@@ -87,7 +93,8 @@ fun Modifier.linenSheetDepth(state: LinenSheetDepthState): Modifier = graphicsLa
 /**
  * Linen Cobalt 应用内共享 BottomSheet：
  * - 保留最后一份内容快照，完成下滑 + 遮罩淡出后才卸载，彻底消除松手闪灭；
- * - 长尾入场 / 干净退场，四档动画速度联动；
+ * - 退场期间实际交互子树立即卸载、改绘非交互硬件快照，首帧即可放行底层点击且不改变任何布局几何；
+ * - 长尾入场 / 干净退场，三档动画速度联动；
  * - 顶把手下拉、遮罩点击、保存成功、系统返回与预测性返回统一走同一条关闭通道；
  * - 预测性返回实时下沉 / 微缩，确认时从当前偏移无缝续接退场；
  * - 通过 [LinenSheetDepthState] 驱动背后页面在绘制层轻微景深后退。
@@ -106,8 +113,7 @@ fun LinenModalBottomSheet(
 ) {
     val colors = LocalLinenColors.current
     val speed = rememberEffectiveMotionSpeed()
-    val profile = ContainerMotionTokens.profileFor(speed)
-    val motionOff = !profile.isContainerTransformEnabled
+    val motionOff = rememberReducedMotion()
     val scope = rememberCoroutineScope()
     val progress = depthState.progress
     var mounted by remember { mutableStateOf(visible) }
@@ -123,6 +129,8 @@ fun LinenModalBottomSheet(
     val dragResetJob = remember { arrayOfNulls<Job>(1) }
     val predictiveResetJob = remember { arrayOfNulls<Job>(1) }
     var sheetHeightPx by remember { mutableIntStateOf(0) }
+    var sheetSnapshotSize by remember { mutableStateOf(IntSize.Zero) }
+    val sheetSnapshotLayer = rememberGraphicsLayer()
     val density = LocalDensity.current
     val predictiveDriftPx = with(density) { 24.dp.toPx() }
 
@@ -206,7 +214,7 @@ fun LinenModalBottomSheet(
                 animate(
                     initialValue = start,
                     targetValue = 0f,
-                    animationSpec = interactiveSpring,
+                    animationSpec = if (motionOff) snap() else interactiveSpring,
                 ) { value, _ ->
                     predictiveFraction.floatValue = value
                     depthState.dragFraction = value * 0.25f
@@ -241,87 +249,121 @@ fun LinenModalBottomSheet(
                         ).coerceIn(0f, 1f)
                 }
                 .background(Color.Black)
-                .clickable(
-                    interactionSource = remember { MutableInteractionSource() },
-                    indication = null,
-                    onClick = onDismissRequest,
+                .then(
+                    if (visible) {
+                        Modifier.clickable(
+                            interactionSource = remember { MutableInteractionSource() },
+                            indication = null,
+                            onClick = onDismissRequest,
+                        )
+                    } else {
+                        Modifier
+                    },
                 ),
         )
 
         val resolvedSheetBg = if (containerColor != Color.Unspecified) containerColor else colors.paper
-        Column(
-            modifier = modifier
-                .align(Alignment.BottomCenter)
-                .fillMaxWidth()
-                .graphicsLayer {
-                    translationY = (1f - progress.value) * size.height +
-                        dragOffset.floatValue +
-                        predictiveFraction.floatValue * predictiveDriftPx
-                    val s = (1f - predictiveFraction.floatValue * 0.03f).coerceIn(0.96f, 1f)
-                    scaleX = s
-                    scaleY = s
-                }
-                .clip(LinenSheetShape)
-                .background(resolvedSheetBg, LinenSheetShape)
-                .clickable(
-                    interactionSource = remember { MutableInteractionSource() },
-                    indication = null,
-                    onClick = {},
-                )
-                .onSizeChanged { sheetHeightPx = it.height }
-                .imePadding()
-                .navigationBarsPadding(),
-        ) {
-            Box(
-                modifier = Modifier
+        if (visible) {
+            Column(
+                modifier = modifier
+                    .align(Alignment.BottomCenter)
                     .fillMaxWidth()
-                    .height(24.dp)
-                    .draggable(
-                        state = dragState,
-                        orientation = Orientation.Vertical,
-                        onDragStarted = {
-                            dragResetJob[0]?.cancel()
-                        },
-                        onDragStopped = { velocity ->
-                            val threshold = sheetHeightPx * 0.28f
-                            if (dragOffset.floatValue > threshold || velocity > 900f) {
-                                pendingExitVelocity.floatValue = (
-                                    -velocity / sheetHeightPx.toFloat().coerceAtLeast(1f)
-                                    ).coerceIn(-12f, 0f)
-                                onDismissRequest()
-                            } else {
-                                dragResetJob[0]?.cancel()
-                                dragResetJob[0] = scope.launch {
-                                    animate(
-                                        initialValue = dragOffset.floatValue,
-                                        targetValue = 0f,
-                                        animationSpec = interactivePixelSpring,
-                                    ) { value, _ ->
-                                        dragOffset.floatValue = value
-                                        depthState.dragFraction = (
-                                            value / sheetHeightPx.toFloat().coerceAtLeast(1f)
-                                            ).coerceIn(0f, 1f)
-                                    }
-                                }
-                            }
-                        },
-                    ),
-                contentAlignment = Alignment.Center,
+                    .graphicsLayer {
+                        translationY = (1f - progress.value) * size.height +
+                            dragOffset.floatValue +
+                            predictiveFraction.floatValue * predictiveDriftPx
+                        val s = (1f - predictiveFraction.floatValue * 0.03f).coerceIn(0.96f, 1f)
+                        scaleX = s
+                        scaleY = s
+                    }
+                    .onSizeChanged {
+                        sheetHeightPx = it.height
+                        sheetSnapshotSize = it
+                    }
+                    .drawWithContent {
+                        sheetSnapshotLayer.record {
+                            this@drawWithContent.drawContent()
+                        }
+                        drawLayer(sheetSnapshotLayer)
+                    }
+                    .clip(LinenSheetShape)
+                    .background(resolvedSheetBg, LinenSheetShape)
+                    .clickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null,
+                        onClick = {},
+                    )
+                    .imePadding()
+                    .navigationBarsPadding(),
             ) {
                 Box(
                     modifier = Modifier
-                        .size(width = 36.dp, height = 4.dp)
-                        .background(colors.tertiary.copy(alpha = 0.46f), CircleShape),
-                )
+                        .fillMaxWidth()
+                        .height(24.dp)
+                        .draggable(
+                            state = dragState,
+                            orientation = Orientation.Vertical,
+                            onDragStarted = {
+                                dragResetJob[0]?.cancel()
+                            },
+                            onDragStopped = { velocity ->
+                                val threshold = sheetHeightPx * 0.28f
+                                if (dragOffset.floatValue > threshold || velocity > 900f) {
+                                    pendingExitVelocity.floatValue = (
+                                        -velocity / sheetHeightPx.toFloat().coerceAtLeast(1f)
+                                        ).coerceIn(-12f, 0f)
+                                    onDismissRequest()
+                                } else {
+                                    dragResetJob[0]?.cancel()
+                                    dragResetJob[0] = scope.launch {
+                                        animate(
+                                            initialValue = dragOffset.floatValue,
+                                            targetValue = 0f,
+                                            animationSpec = interactivePixelSpring,
+                                        ) { value, _ ->
+                                            dragOffset.floatValue = value
+                                            depthState.dragFraction = (
+                                                value / sheetHeightPx.toFloat().coerceAtLeast(1f)
+                                                ).coerceIn(0f, 1f)
+                                        }
+                                    }
+                                }
+                            },
+                        ),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(width = 36.dp, height = 4.dp)
+                            .background(colors.tertiary.copy(alpha = 0.46f), CircleShape),
+                    )
+                }
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = LinenCobaltSpacing.margin)
+                        .padding(bottom = 20.dp),
+                ) {
+                    shownContent.invoke(this)
+                }
             }
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = LinenCobaltSpacing.margin)
-                    .padding(bottom = 20.dp),
-            ) {
-                shownContent.invoke(this)
-            }
+        } else if (sheetSnapshotSize.width > 0 && sheetSnapshotSize.height > 0) {
+            val sheetWidthDp = with(density) { sheetSnapshotSize.width.toDp() }
+            val sheetHeightDp = with(density) { sheetSnapshotSize.height.toDp() }
+            Box(
+                modifier = modifier
+                    .align(Alignment.BottomCenter)
+                    .size(sheetWidthDp, sheetHeightDp)
+                    .graphicsLayer {
+                        translationY = (1f - progress.value) * size.height +
+                            dragOffset.floatValue +
+                            predictiveFraction.floatValue * predictiveDriftPx
+                        val s = (1f - predictiveFraction.floatValue * 0.03f).coerceIn(0.96f, 1f)
+                        scaleX = s
+                        scaleY = s
+                    }
+                    .drawBehind { drawLayer(sheetSnapshotLayer) },
+            )
         }
     }
 }

@@ -50,7 +50,7 @@ class WeekGridWidget : GlanceAppWidget() {
     override suspend fun provideGlance(context: Context, id: GlanceId) {
         val prefs = getAppWidgetState(context, PreferencesGlanceStateDefinition, id)
         val config = WidgetInstanceConfig.fromPreferences(prefs)
-        val palette = WidgetThemeResolver.resolve(context, config)
+        val palette = WidgetThemeResolver.resolvePair(context, config)
         val source = WidgetDataLoader.loadForConfig(context, config)
         val mapper = WidgetDataLoader.entryPoint(context).widgetDataMapper()
         val projection = source.schedule?.let { schedule ->
@@ -80,7 +80,7 @@ class WeekGridWidgetReceiver : GlanceAppWidgetReceiver() {
 @Composable
 private fun WeekGridContent(
     context: Context,
-    palette: ResolvedWidgetPalette,
+    palette: WidgetPalettePair,
     config: WidgetInstanceConfig,
     projection: WidgetWeekProjection?,
 ) {
@@ -100,7 +100,7 @@ private fun WeekGridContent(
                 ) {
                     Text(
                         text = "点击创建课表",
-                        style = TextStyle(color = ColorProvider(palette.textSecondary), fontSize = 13.sp),
+                        style = TextStyle(color = palette.textSecondary, fontSize = 13.sp),
                     )
                 }
                 return@Column
@@ -132,7 +132,7 @@ private fun WeekGridContent(
                     Text(
                         text = "W${projection.weekNumber}",
                         style = TextStyle(
-                            color = ColorProvider(palette.accent),
+                            color = palette.accent,
                             fontSize = 8.sp,
                             fontWeight = FontWeight.Bold,
                         ),
@@ -151,9 +151,11 @@ private fun WeekGridContent(
                             modifier = GlanceModifier
                                 .cornerRadius(6.dp)
                                 .background(
-                                    ColorProvider(
-                                        if (col.isToday) palette.accent else palette.background.copy(alpha = 0f),
-                                    ),
+                                    if (col.isToday) {
+                                        palette.accent
+                                    } else {
+                                        palette.color { it.background.copy(alpha = 0f) }
+                                    },
                                 )
                                 .padding(horizontal = 5.dp, vertical = 1.dp),
                             horizontalAlignment = Alignment.CenterHorizontally,
@@ -161,7 +163,7 @@ private fun WeekGridContent(
                             Text(
                                 text = WeekRangeFormatter.dayOfWeekShortLabel(col.dayOfWeek),
                                 style = TextStyle(
-                                    color = ColorProvider(if (col.isToday) palette.onAccent else palette.textSecondary),
+                                    color = if (col.isToday) palette.onAccent else palette.textSecondary,
                                     fontSize = 9.sp,
                                     fontWeight = if (col.isToday) FontWeight.Bold else FontWeight.Medium,
                                 ),
@@ -170,13 +172,13 @@ private fun WeekGridContent(
                             Text(
                                 text = col.date.dayOfMonth.toString(),
                                 style = TextStyle(
-                                    color = ColorProvider(
+                                    color = palette.color { p ->
                                         if (col.isToday) {
-                                            palette.onAccent.copy(alpha = 0.92f)
+                                            p.onAccent.copy(alpha = 0.92f)
                                         } else {
-                                            palette.textSecondary.copy(alpha = 0.78f)
-                                        },
-                                    ),
+                                            p.textSecondary.copy(alpha = 0.78f)
+                                        }
+                                    },
                                     fontSize = 7.5.sp,
                                     fontWeight = if (col.isToday) FontWeight.Bold else FontWeight.Normal,
                                 ),
@@ -192,7 +194,7 @@ private fun WeekGridContent(
                 modifier = GlanceModifier
                     .fillMaxWidth()
                     .height(0.75.dp)
-                    .background(ColorProvider(palette.divider)),
+                    .background(palette.divider),
             ) {}
             Spacer(GlanceModifier.height(3.dp))
 
@@ -216,7 +218,7 @@ private fun WeekGridContent(
                                     Text(
                                         text = node.toString(),
                                         style = TextStyle(
-                                            color = ColorProvider(palette.textSecondary),
+                                            color = palette.textSecondary,
                                             fontSize = 8.sp,
                                             fontWeight = FontWeight.Medium,
                                         ),
@@ -243,9 +245,11 @@ private fun WeekGridContent(
                             .fillMaxHeight()
                             .cornerRadius(6.dp)
                             .background(
-                                ColorProvider(
-                                    if (column.isToday) palette.todayColumnBg else palette.background.copy(alpha = 0f),
-                                ),
+                                if (column.isToday) {
+                                    palette.todayColumnBg
+                                } else {
+                                    palette.color { it.background.copy(alpha = 0f) }
+                                },
                             )
                             .padding(horizontal = 1.dp),
                     )
@@ -267,7 +271,7 @@ private fun WeekGridDayColumn(
     column: WeekDayColumn,
     renderMaxPeriod: Int,
     slotHeight: Dp,
-    palette: ResolvedWidgetPalette,
+    palette: WidgetPalettePair,
     fontDelta: Int,
     modifier: GlanceModifier,
 ) {
@@ -329,7 +333,7 @@ private fun WeekGridDayColumn(
                                     modifier = GlanceModifier
                                         .fillMaxSize()
                                         .cornerRadius(6.dp)
-                                        .background(ColorProvider(blockColors.cardBackground))
+                                        .background(blockColors.cardBackground)
                                         .clickable(clickAction)
                                         .padding(horizontal = 2.5.dp, vertical = 1.5.dp),
                                 ) {
@@ -337,7 +341,7 @@ private fun WeekGridDayColumn(
                                         Text(
                                             text = primary.course.name,
                                             style = TextStyle(
-                                                color = ColorProvider(blockColors.titleColor),
+                                                color = blockColors.titleColor,
                                                 fontSize = (10 + fontDelta).coerceIn(8, 12).sp,
                                                 fontWeight = FontWeight.Bold,
                                             ),
@@ -347,7 +351,7 @@ private fun WeekGridDayColumn(
                                             Text(
                                                 text = "@${primary.node.room}",
                                                 style = TextStyle(
-                                                    color = ColorProvider(blockColors.subtitleColor),
+                                                    color = blockColors.subtitleColor,
                                                     fontSize = (8 + fontDelta).coerceIn(7, 10).sp,
                                                 ),
                                                 maxLines = 1,
@@ -364,13 +368,13 @@ private fun WeekGridDayColumn(
                                             Box(
                                                 modifier = GlanceModifier
                                                     .cornerRadius(99.dp)
-                                                    .background(ColorProvider(palette.accent))
+                                                    .background(palette.accent)
                                                     .padding(horizontal = 3.dp, vertical = 0.dp),
                                             ) {
                                                 Text(
                                                     text = "+${group.conflictCount}",
                                                     style = TextStyle(
-                                                        color = ColorProvider(palette.onAccent),
+                                                        color = palette.onAccent,
                                                         fontSize = 7.sp,
                                                         fontWeight = FontWeight.Bold,
                                                     ),
@@ -389,13 +393,13 @@ private fun WeekGridDayColumn(
                                             Box(
                                                 modifier = GlanceModifier
                                                     .cornerRadius(4.dp)
-                                                    .background(ColorProvider(palette.divider))
+                                                    .background(palette.divider)
                                                     .padding(horizontal = 2.5.dp, vertical = 0.dp),
                                             ) {
                                                 Text(
                                                     text = "非",
                                                     style = TextStyle(
-                                                        color = ColorProvider(palette.textSecondary),
+                                                        color = palette.textSecondary,
                                                         fontSize = 6.5.sp,
                                                         fontWeight = FontWeight.Bold,
                                                     ),

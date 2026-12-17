@@ -35,14 +35,10 @@ import androidx.compose.material.icons.rounded.DateRange
 import androidx.compose.material.icons.rounded.Remove
 import androidx.compose.material.icons.rounded.Visibility
 import androidx.compose.material.icons.rounded.Weekend
-import androidx.compose.material3.DatePicker
-import androidx.compose.material3.DatePickerDialog
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
-import androidx.compose.material3.rememberDatePickerState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
@@ -57,6 +53,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -69,9 +66,9 @@ import app.cadence.android.ui.components.CadenceLineIcons
 import app.cadence.android.ui.components.LinenBackButton
 import app.cadence.android.ui.components.LinenCardActionButton
 import app.cadence.android.ui.components.LinenCardActionTone
+import app.cadence.android.ui.components.LinenDatePickerDialog
 import app.cadence.android.ui.components.LinenFormCaption
 import app.cadence.android.ui.components.LinenGroupedCard
-import app.cadence.android.ui.components.LinenInsetDivider
 import app.cadence.android.ui.components.LinenModalBottomSheet
 import app.cadence.android.ui.components.LinenModalDialog
 import app.cadence.android.ui.components.LinenPill
@@ -80,8 +77,10 @@ import app.cadence.android.ui.components.LinenPrimaryButton
 import app.cadence.android.ui.components.LinenPrimaryButtonStyle
 import app.cadence.android.ui.components.LinenRuledSectionHead
 import app.cadence.android.ui.components.LinenSecondaryButton
+import app.cadence.android.ui.components.LinenSecondaryTopBar
 import app.cadence.android.ui.components.LinenSegmentedPillRow
 import app.cadence.android.ui.components.LinenStatusBadge
+import app.cadence.android.ui.components.LinenStatusBadgeTone
 import app.cadence.android.ui.components.LinenSwitchRow
 import app.cadence.android.ui.components.LinenTopBarTonalButton
 import app.cadence.android.ui.components.linenEdgeArrivalHaptics
@@ -96,12 +95,9 @@ import app.cadence.android.ui.theme.LinenCobaltStroke
 import app.cadence.android.ui.theme.LinenCobaltTypography
 import app.cadence.android.ui.theme.LocalLinenColors
 import java.time.DayOfWeek
-import java.time.Instant
 import java.time.LocalDate
-import java.time.ZoneOffset
 import java.time.temporal.TemporalAdjusters
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun QuickScheduleSwitchSheet(
     visible: Boolean,
@@ -125,15 +121,10 @@ fun QuickScheduleSwitchSheet(
             color = colors.ink,
             style = LinenCobaltTypography.sectionHead,
         )
-        Spacer(Modifier.height(4.dp))
-        Text(
-            text = "共 ${schedules.size} 个本地课表，点按即可切换",
-            color = colors.secondary,
-            style = LinenCobaltTypography.rowSub,
-        )
         Spacer(Modifier.height(14.dp))
 
         LinenGroupedCard {
+            Spacer(Modifier.height(LinenCobaltSpacing.cardListVerticalPadding))
             schedules.forEachIndexed { idx, schedule ->
                 val isActive = schedule.id == activeScheduleId
                 val interaction = remember { MutableInteractionSource() }
@@ -149,7 +140,10 @@ fun QuickScheduleSwitchSheet(
                             onSelectSchedule(schedule.id)
                             onDismiss()
                         }
-                        .padding(horizontal = 16.dp, vertical = 13.dp),
+                        .padding(
+                            horizontal = 16.dp,
+                            vertical = LinenCobaltSpacing.multiLineRowVerticalPadding,
+                        ),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Box(
@@ -174,7 +168,7 @@ fun QuickScheduleSwitchSheet(
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                         )
-                        Spacer(Modifier.height(2.dp))
+                        Spacer(Modifier.height(3.dp))
                         Text(
                             text = "开学 ${schedule.startDate} · ${schedule.totalWeeks} 周 · ${schedule.maxNodesPerDay} 节",
                             color = colors.secondary,
@@ -184,13 +178,14 @@ fun QuickScheduleSwitchSheet(
                         )
                     }
                     if (isActive) {
-                        LinenPill(text = "当前", tone = LinenPillTone.SUCCESS)
+                        LinenStatusBadge(
+                            text = "当前",
+                            tone = LinenStatusBadgeTone.ACTIVE,
+                        )
                     }
                 }
-                if (idx < schedules.lastIndex) {
-                    LinenInsetDivider()
-                }
             }
+            Spacer(Modifier.height(LinenCobaltSpacing.cardListVerticalPadding))
         }
 
         Spacer(Modifier.height(16.dp))
@@ -234,7 +229,10 @@ fun ScheduleManagerScreen(
     var pendingDelete by remember { mutableStateOf<ScheduleTableEntity?>(null) }
     val sheetDepth = rememberLinenSheetDepthState()
 
-    val topHairline = colors.hairline
+    val topDividerThresholdPx = with(LocalDensity.current) { 6.dp.toPx() }
+    val showTopDivider by remember(scrollState, topDividerThresholdPx) {
+        derivedStateOf { scrollState.value > topDividerThresholdPx }
+    }
 
     Box(
         modifier = Modifier
@@ -247,43 +245,23 @@ fun ScheduleManagerScreen(
                 .linenSheetDepth(sheetDepth),
         ) {
         Column(modifier = Modifier.fillMaxSize()) {
-            // 顶部纯色栏
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .zIndex(4f)
-                    .drawBehind {
-                        drawRect(colors.paper)
-                        val lineH = LinenCobaltStroke.hairline.toPx()
-                        drawRect(
-                            color = topHairline,
-                            topLeft = Offset(0f, size.height - lineH),
-                            size = Size(size.width, lineH),
-                        )
-                    }
-                    .statusBarsPadding()
-                    .padding(horizontal = LinenCobaltSpacing.margin, vertical = 10.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                LinenBackButton(onClick = onBack)
-                Spacer(Modifier.width(12.dp))
-                Text(
-                    text = "课表管理",
-                    color = colors.ink,
-                    style = LinenCobaltTypography.sectionHead,
-                    modifier = Modifier.weight(1f),
-                )
-                LinenTopBarTonalButton(
-                    text = "新建",
-                    leadingIcon = CadenceLineIcons.Plus,
-                    onClick = {
-                        onDismissToast()
-                        editingSchedule = null
-                        editorSession++
-                        sheetVisible = true
-                    },
-                )
-            }
+            LinenSecondaryTopBar(
+                title = "课表管理",
+                onBack = onBack,
+                showDivider = showTopDivider,
+                actions = {
+                    LinenTopBarTonalButton(
+                        text = "新建",
+                        leadingIcon = CadenceLineIcons.Plus,
+                        onClick = {
+                            onDismissToast()
+                            editingSchedule = null
+                            editorSession++
+                            sheetVisible = true
+                        },
+                    )
+                },
+            )
 
             Column(
                 modifier = Modifier
@@ -322,7 +300,10 @@ fun ScheduleManagerScreen(
                                     )
                                     if (isActive) {
                                         Spacer(Modifier.width(8.dp))
-                                        LinenStatusBadge(text = "当前使用", isSuccess = true)
+                                        LinenStatusBadge(
+                                            text = "当前使用",
+                                            tone = LinenStatusBadgeTone.ACTIVE,
+                                        )
                                     }
                                 }
                                 Spacer(Modifier.height(6.dp))
@@ -337,14 +318,7 @@ fun ScheduleManagerScreen(
                                     color = colors.tertiary,
                                     style = LinenCobaltTypography.rowSub,
                                 )
-                                Spacer(Modifier.height(12.dp))
-                                Box(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .height(LinenCobaltStroke.hairline)
-                                        .background(colors.cardDivider),
-                                )
-                                Spacer(Modifier.height(11.dp))
+                                Spacer(Modifier.height(LinenCobaltSpacing.cardActionGap))
                                 Row(
                                     modifier = Modifier.fillMaxWidth(),
                                     horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -388,12 +362,6 @@ fun ScheduleManagerScreen(
                             }
                         }
                     }
-                    Text(
-                        text = "支持创建多套课表，方便不同学期快速切换。",
-                        color = colors.tertiary,
-                        style = LinenCobaltTypography.caption,
-                        modifier = Modifier.padding(horizontal = 4.dp),
-                    )
                 }
                 Spacer(Modifier.navigationBarsPadding().height(32.dp))
             }
@@ -442,19 +410,10 @@ fun ScheduleManagerScreen(
                     },
                 )
             },
-        ) {
-            if (toDelete != null) {
-                Text(
-                    text = "删除课表将级联移除其包含的所有课程、上课时段与调休记录，且不可撤销。",
-                    color = colors.secondary,
-                    style = LinenCobaltTypography.body,
-                )
-            }
-        }
+        ) { }
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun ScheduleEditorBottomSheet(
     visible: Boolean,
@@ -516,10 +475,10 @@ private fun ScheduleEditorBottomSheet(
             verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
             // 基本信息卡片（无框纯白卡片承托无框浅灰输入框，与新建课程页完全统一）
-            LinenGroupedCard {
+            LinenGroupedCard(clipContent = false) {
                 Column(
                     modifier = Modifier.padding(LinenCobaltSpacing.cardPadding),
-                    verticalArrangement = Arrangement.spacedBy(14.dp),
+                    verticalArrangement = Arrangement.spacedBy(LinenCobaltSpacing.cardBlockGap),
                 ) {
                     // 课表名称
                     Column {
@@ -532,13 +491,6 @@ private fun ScheduleEditorBottomSheet(
                                 .padding(horizontal = 12.dp),
                             contentAlignment = Alignment.CenterStart,
                         ) {
-                            if (name.isEmpty()) {
-                                Text(
-                                    text = "例如：2026秋季学期",
-                                    color = colors.tertiary,
-                                    style = LinenCobaltTypography.body,
-                                )
-                            }
                             BasicTextField(
                                 value = name,
                                 onValueChange = { name = it },
@@ -645,6 +597,7 @@ private fun ScheduleEditorBottomSheet(
                 Column {
                     LinenFormCaption(text = "绑定作息时间模板")
                     LinenGroupedCard {
+                        Spacer(Modifier.height(LinenCobaltSpacing.cardListVerticalPadding))
                         templates.forEachIndexed { idx, tpl ->
                             val selected = tpl.template.id == selectedTemplateId
                             val firstStart = tpl.sortedSlots.firstOrNull()?.startTime ?: "--:--"
@@ -685,10 +638,8 @@ private fun ScheduleEditorBottomSheet(
                                     )
                                 }
                             }
-                            if (idx < templates.lastIndex) {
-                                LinenInsetDivider()
-                            }
                         }
+                        Spacer(Modifier.height(LinenCobaltSpacing.cardListVerticalPadding))
                     }
                 }
             }
@@ -704,19 +655,20 @@ private fun ScheduleEditorBottomSheet(
             }
 
             LinenGroupedCard {
+                Spacer(Modifier.height(LinenCobaltSpacing.cardListVerticalPadding))
                 LinenSwitchRow(
                     icon = CadenceLineIcons.Weekend,
                     label = "显示周末",
                     checked = showWeekend,
                     onCheckedChange = { showWeekend = it },
                 )
-                LinenInsetDivider()
                 LinenSwitchRow(
                     icon = CadenceLineIcons.Eye,
                     label = "显示非本周课程",
                     checked = showNonCurrent,
                     onCheckedChange = { showNonCurrent = it },
                 )
+                Spacer(Modifier.height(LinenCobaltSpacing.cardListVerticalPadding))
             }
         }
 
@@ -758,34 +710,16 @@ private fun ScheduleEditorBottomSheet(
         )
     }
 
-    if (showDatePicker) {
-        val initialMillis = startDate.atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli()
-        val pickerState = rememberDatePickerState(initialSelectedDateMillis = initialMillis)
-        DatePickerDialog(
-            onDismissRequest = { showDatePicker = false },
-            confirmButton = {
-                TextButton(
-                    onClick = {
-                        pickerState.selectedDateMillis?.let { millis ->
-                            startDate = Instant.ofEpochMilli(millis)
-                                .atZone(ZoneOffset.UTC)
-                                .toLocalDate()
-                        }
-                        showDatePicker = false
-                    },
-                ) {
-                    Text("确定", color = colors.cobalt)
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = { showDatePicker = false }) {
-                    Text("取消", color = colors.secondary)
-                }
-            },
-        ) {
-            DatePicker(state = pickerState)
-        }
-    }
+    LinenDatePickerDialog(
+        visible = showDatePicker,
+        title = "选择开学第一周周一",
+        initialDate = startDate,
+        onDismiss = { showDatePicker = false },
+        onConfirm = { picked ->
+            startDate = picked
+            showDatePicker = false
+        },
+    )
 }
 
 @Composable

@@ -14,22 +14,30 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.pager.PagerState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.drawscope.clipPath
+import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.Role
@@ -52,17 +60,30 @@ import app.cadence.android.ui.components.linenPressScale
 import app.cadence.android.ui.haptics.LocalLinenHaptics
 import app.cadence.android.ui.motion.motionAnchor
 import app.cadence.android.ui.motion.motionPressScale
+import app.cadence.android.ui.theme.CONTINUOUS_CORNER_MIN_RADIUS_DP
+import app.cadence.android.ui.theme.ContinuousRoundedCornerShape
 import app.cadence.android.ui.theme.DisplayFontFamily
 import app.cadence.android.ui.theme.LinenCobaltRadius
 import app.cadence.android.ui.theme.LinenCobaltStroke
 import app.cadence.android.ui.theme.LinenCobaltTypography
 import app.cadence.android.ui.theme.LinenUiFont
 import app.cadence.android.ui.theme.LocalLinenColors
+import app.cadence.android.ui.theme.buildContinuousRoundedRectPath
 import java.time.LocalDate
+import kotlin.math.floor
 
-internal val TodayHeroShape = RoundedCornerShape(26.dp)
-internal val TodayBentoShape = RoundedCornerShape(24.dp)
-internal val TodayCourseShape = RoundedCornerShape(20.dp)
+internal val TodayHeroShape = ContinuousRoundedCornerShape(26.dp)
+internal val TodayBentoShape = ContinuousRoundedCornerShape(24.dp)
+internal val TodayCourseShape = ContinuousRoundedCornerShape(20.dp)
+private val TodayDateCellRadius = 14.dp
+private val TodayWeekStripSpacing = 2.dp
+
+internal data class TodayHeaderDateDisplay(
+    val date: LocalDate,
+    val weekNumber: Int,
+    val weekText: String?,
+    val totalWeeks: Int,
+)
 
 /** 方案 B/C 共用的紧凑页头：日期标题 + 周次胶囊/英文周次眉标 + 右上角添加按钮。 */
 @Composable
@@ -74,14 +95,17 @@ internal fun TodayPageHeader(
     totalWeeks: Int,
     canAdd: Boolean,
     addAnchorKey: String,
-    viewportClipProvider: () -> Rect?,
+    viewportClipProvider: (() -> Rect?)?,
     onAdd: () -> Unit,
+    pagerState: PagerState? = null,
+    dateDisplayProvider: ((Int) -> TodayHeaderDateDisplay)? = null,
 ) {
-    val colors = LocalLinenColors.current
-    val dateLabel = remember(pageDate) {
-        "${pageDate.monthValue}月${pageDate.dayOfMonth}日 " +
-            WeekRangeFormatter.dayOfWeekFullLabel(pageDate.dayOfWeek.value)
-    }
+    val staticDisplay = TodayHeaderDateDisplay(
+        date = pageDate,
+        weekNumber = weekNumber,
+        weekText = weekText,
+        totalWeeks = totalWeeks,
+    )
     when (style) {
         TodayLayoutStyle.CHRONOS -> Row(
             modifier = Modifier
@@ -89,40 +113,19 @@ internal fun TodayPageHeader(
                 .padding(top = 10.dp, bottom = 10.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Row(
-                modifier = Modifier.weight(1f),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text(
-                    text = dateLabel,
-                    color = colors.ink,
-                    style = LinenCobaltTypography.sectionHead.copy(
-                        fontSize = 18.sp,
-                        lineHeight = 24.sp,
-                    ),
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f, fill = false),
+            if (pagerState != null && dateDisplayProvider != null) {
+                TodayAnimatedDateArea(
+                    style = style,
+                    pagerState = pagerState,
+                    displayProvider = dateDisplayProvider,
+                    modifier = Modifier.weight(1f),
                 )
-                if (weekText != null) {
-                    Spacer(Modifier.width(8.dp))
-                    Row(
-                        modifier = Modifier
-                            .clip(CircleShape)
-                            .background(colors.cobaltSoft)
-                            .padding(horizontal = 8.dp, vertical = 3.dp),
-                    ) {
-                        Text(
-                            text = weekText,
-                            color = colors.cobalt,
-                            style = LinenCobaltTypography.countPill.copy(
-                                fontSize = 10.5.sp,
-                                lineHeight = 14.sp,
-                            ),
-                            maxLines = 1,
-                        )
-                    }
-                }
+            } else {
+                TodayDateBlock(
+                    style = style,
+                    display = staticDisplay,
+                    modifier = Modifier.weight(1f),
+                )
             }
             Spacer(Modifier.width(10.dp))
             if (canAdd) {
@@ -140,34 +143,18 @@ internal fun TodayPageHeader(
                 .padding(top = 10.dp, bottom = 2.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            val englishDay = pageDate.dayOfWeek.name.take(3)
-            val eyebrow = when {
-                weekNumber in 1..totalWeeks -> "WEEK $weekNumber · $englishDay"
-                weekText != null -> "$weekText · $englishDay"
-                else -> englishDay
-            }
-            // 左侧两行标题整体成组，右侧圆形添加钮与其垂直居中，避免只对齐日期行造成偏上
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = eyebrow,
-                    color = colors.secondary,
-                    style = LinenCobaltTypography.countPill.copy(
-                        fontSize = 11.sp,
-                        lineHeight = 15.sp,
-                        letterSpacing = 0.8.sp,
-                    ),
-                    maxLines = 1,
+            if (pagerState != null && dateDisplayProvider != null) {
+                TodayAnimatedDateArea(
+                    style = style,
+                    pagerState = pagerState,
+                    displayProvider = dateDisplayProvider,
+                    modifier = Modifier.weight(1f),
                 )
-                Spacer(Modifier.height(2.dp))
-                Text(
-                    text = dateLabel,
-                    color = colors.ink,
-                    style = LinenCobaltTypography.sectionHead.copy(
-                        fontSize = 20.sp,
-                        lineHeight = 26.sp,
-                    ),
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
+            } else {
+                TodayDateBlock(
+                    style = style,
+                    display = staticDisplay,
+                    modifier = Modifier.weight(1f),
                 )
             }
             Spacer(Modifier.width(10.dp))
@@ -183,6 +170,139 @@ internal fun TodayPageHeader(
 }
 
 /**
+ * 页头日期块内容：按当前日 Pager 的连续滚动位置横向跟手平移。
+ * 平移量直接读取 pagerState 的当前页与页内偏移，与下方内容页保持同一动画节奏；
+ * `basePage` 仅在跨过整页边界时变化，逐帧只更新 graphicsLayer 平移，不触发页头重组。
+ */
+@Composable
+private fun TodayAnimatedDateArea(
+    style: TodayLayoutStyle,
+    pagerState: PagerState,
+    displayProvider: (Int) -> TodayHeaderDateDisplay,
+    modifier: Modifier = Modifier,
+) {
+    val basePage by remember(pagerState) {
+        derivedStateOf {
+            floor(pagerState.currentPage + pagerState.currentPageOffsetFraction).toInt()
+        }
+    }
+    val baseDisplay = displayProvider(basePage)
+    val nextDisplay = displayProvider(basePage + 1)
+    Box(modifier = modifier.clipToBounds()) {
+        TodayDateBlock(
+            style = style,
+            display = baseDisplay,
+            modifier = Modifier
+                .fillMaxWidth()
+                .graphicsLayer {
+                    val fraction = pagerPageFraction(pagerState, basePage)
+                    translationX = -fraction * size.width
+                },
+        )
+        TodayDateBlock(
+            style = style,
+            display = nextDisplay,
+            modifier = Modifier
+                .fillMaxWidth()
+                .graphicsLayer {
+                    val fraction = pagerPageFraction(pagerState, basePage)
+                    translationX = (1f - fraction) * size.width
+                },
+        )
+    }
+}
+
+private fun pagerPageFraction(pagerState: PagerState, basePage: Int): Float {
+    val continuous = pagerState.currentPage + pagerState.currentPageOffsetFraction
+    return (continuous - basePage).coerceIn(0f, 1f)
+}
+
+@Composable
+private fun TodayDateBlock(
+    style: TodayLayoutStyle,
+    display: TodayHeaderDateDisplay,
+    modifier: Modifier = Modifier,
+) {
+    val colors = LocalLinenColors.current
+    val dateLabel = remember(display.date) {
+        "${display.date.monthValue}月${display.date.dayOfMonth}日 " +
+            WeekRangeFormatter.dayOfWeekFullLabel(display.date.dayOfWeek.value)
+    }
+    when (style) {
+        TodayLayoutStyle.CHRONOS -> Row(
+            modifier = modifier,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Row(
+                modifier = Modifier.weight(1f),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = dateLabel,
+                    color = colors.ink,
+                    style = LinenCobaltTypography.sectionHead.copy(
+                        fontSize = 18.sp,
+                        lineHeight = 24.sp,
+                    ),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f, fill = false),
+                )
+                if (display.weekText != null) {
+                    Spacer(Modifier.width(8.dp))
+                    Row(
+                        modifier = Modifier
+                            .clip(CircleShape)
+                            .background(colors.cobaltSoft)
+                            .padding(horizontal = 8.dp, vertical = 3.dp),
+                    ) {
+                        Text(
+                            text = display.weekText,
+                            color = colors.cobalt,
+                            style = LinenCobaltTypography.countPill.copy(
+                                fontSize = 10.5.sp,
+                                lineHeight = 14.sp,
+                            ),
+                            maxLines = 1,
+                        )
+                    }
+                }
+            }
+        }
+
+        TodayLayoutStyle.BENTO -> Column(modifier = modifier) {
+            val englishDay = display.date.dayOfWeek.name.take(3)
+            val eyebrow = when {
+                display.weekNumber in 1..display.totalWeeks -> "WEEK ${display.weekNumber} · $englishDay"
+                display.weekText != null -> "${display.weekText} · $englishDay"
+                else -> englishDay
+            }
+            Text(
+                text = eyebrow,
+                color = colors.secondary,
+                style = LinenCobaltTypography.countPill.copy(
+                    fontSize = 11.sp,
+                    lineHeight = 15.sp,
+                    letterSpacing = 0.8.sp,
+                ),
+                maxLines = 1,
+            )
+            Spacer(Modifier.height(2.dp))
+            Text(
+                text = dateLabel,
+                color = colors.ink,
+                style = LinenCobaltTypography.sectionHead.copy(
+                    fontSize = 20.sp,
+                    lineHeight = 26.sp,
+                ),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+    }
+}
+
+/**
  * 今日页头「+ 添加课程」：
  * `motionAnchor` 必须挂在 Jelly 按压形变之外，保证容器从 38dp 正圆按钮的真实静止槽位起飞；
  * 监听滚动视口，按钮滚出可视区时由引擎自动降级为原位微缩淡出。
@@ -190,7 +310,7 @@ internal fun TodayPageHeader(
 @Composable
 private fun TodayHeaderAddButton(
     anchorKey: String,
-    viewportClipProvider: () -> Rect?,
+    viewportClipProvider: (() -> Rect?)?,
     onClick: () -> Unit,
 ) {
     Box(
@@ -202,8 +322,7 @@ private fun TodayHeaderAddButton(
                 surfaceColor = linenPebbleAnchorColor(LinenPebbleTone.SECONDARY),
                 viewportClipProvider = viewportClipProvider,
                 respectBottomOccludingBar = true,
-            )
-            .motionPressScale(),
+            ),
     ) {
         LinenTopBarIconButton(
             icon = CadenceLineIcons.Plus,
@@ -224,9 +343,66 @@ internal fun TodayWeekStrip(
     today: LocalDate,
     hasCourseDates: Set<LocalDate>,
     onSelect: (LocalDate) -> Unit,
+    pagerState: PagerState? = null,
 ) {
     val colors = LocalLinenColors.current
     val haptics = LocalLinenHaptics.current
+    val selectedIndex = weekDates.indexOf(selectedDate).coerceAtLeast(0)
+    val weekStartEpochDay = weekDates.firstOrNull()?.toEpochDay() ?: 0L
+    val todayEpochDay = today.toEpochDay()
+    // 选中日期光柱与日 Pager 共用同一连续滚动进度：逐帧仅在绘制阶段读取 pagerState 与缓存路径，零重组、零逐帧分配
+    val highlightModifier = Modifier.drawWithCache {
+        val spacingPx = TodayWeekStripSpacing.toPx()
+        val cellWidth = ((size.width - spacingPx * 6f).coerceAtLeast(1f)) / 7f
+        val cellHeight = size.height
+        val cellCornerPx = TodayDateCellRadius.toPx()
+        val cellPath = Path()
+        buildContinuousRoundedRectPath(
+            outPath = cellPath,
+            width = cellWidth,
+            height = cellHeight,
+            topLeftRadius = cellCornerPx,
+            topRightRadius = cellCornerPx,
+            bottomRightRadius = cellCornerPx,
+            bottomLeftRadius = cellCornerPx,
+            minSmoothRadiusPx = CONTINUOUS_CORNER_MIN_RADIUS_DP.dp.toPx(),
+        )
+        val capHeight = 3.dp.toPx()
+        val capInset = 4.dp.toPx()
+        val capWidth = (cellWidth - capInset * 2f).coerceAtLeast(0f)
+        val weekStartToTodayPx = (todayEpochDay - weekStartEpochDay).toFloat()
+        val hasPager = pagerState != null && weekDates.isNotEmpty()
+        onDrawBehind {
+            val column = if (hasPager) {
+                val virtualPage = pagerState.currentPage + pagerState.currentPageOffsetFraction
+                val daysFromToday = virtualPage - DAY_PAGER_CENTER
+                val candidate = daysFromToday + weekStartToTodayPx
+                if (candidate >= -1f && candidate <= 7f) candidate else Float.NaN
+            } else {
+                selectedIndex.toFloat()
+            }
+            if (!column.isNaN()) {
+                val left = column * (cellWidth + spacingPx)
+                if (left + cellWidth > 0f && left < size.width) {
+                    translate(left = left, top = 0f) {
+                        clipPath(cellPath) {
+                            drawRect(
+                                brush = colors.lavenderMistBrush,
+                                topLeft = Offset.Zero,
+                                size = Size(cellWidth, cellHeight),
+                            )
+                        }
+                        drawRoundRect(
+                            color = colors.lavenderPeak,
+                            topLeft = Offset(capInset, 0f),
+                            size = Size(capWidth, capHeight),
+                            cornerRadius = CornerRadius(capHeight / 2f, capHeight / 2f),
+                        )
+                    }
+                }
+            }
+        }
+    }
     when (style) {
         TodayLayoutStyle.CHRONOS -> LinenGroupedCard(
             modifier = Modifier.padding(bottom = 16.dp),
@@ -234,15 +410,15 @@ internal fun TodayWeekStrip(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(6.dp),
-                horizontalArrangement = Arrangement.spacedBy(2.dp),
+                    .padding(6.dp)
+                    .then(highlightModifier),
+                horizontalArrangement = Arrangement.spacedBy(TodayWeekStripSpacing),
             ) {
                 weekDates.forEach { date ->
                     val selected = date == selectedDate
                     val isTodayCell = date == today
                     val hasCourse = date in hasCourseDates
                     val interaction = remember(date) { MutableInteractionSource() }
-                    val cellShape = RoundedCornerShape(14.dp)
                     val weekdayColor = when {
                         selected -> colors.lavenderPeak
                         isTodayCell -> colors.lavenderPeak
@@ -258,7 +434,6 @@ internal fun TodayWeekStrip(
                         modifier = Modifier
                             .weight(1f)
                             .linenPressScale(interaction, pressedScale = 0.97f)
-                            .clip(cellShape)
                             .clickable(
                                 interactionSource = interaction,
                                 indication = null,
@@ -267,21 +442,6 @@ internal fun TodayWeekStrip(
                                 if (!selected) {
                                     haptics.tick()
                                     onSelect(date)
-                                }
-                            }
-                            .drawBehind {
-                                if (selected) {
-                                    // 标志性「顶部亮紫 cap + 向下消融紫雾」光柱
-                                    drawRect(brush = colors.lavenderMistBrush)
-                                    val capH = 3.dp.toPx()
-                                    val capInset = 4.dp.toPx()
-                                    val capW = (size.width - capInset * 2f).coerceAtLeast(0f)
-                                    drawRoundRect(
-                                        color = colors.lavenderPeak,
-                                        topLeft = Offset(capInset, 0f),
-                                        size = Size(capW, capH),
-                                        cornerRadius = CornerRadius(capH / 2f, capH / 2f),
-                                    )
                                 }
                             }
                             .padding(vertical = 8.dp),
@@ -322,15 +482,15 @@ internal fun TodayWeekStrip(
         TodayLayoutStyle.BENTO -> Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(top = 8.dp, bottom = 14.dp),
-            horizontalArrangement = Arrangement.spacedBy(2.dp),
+                .padding(top = 8.dp, bottom = 14.dp)
+                .then(highlightModifier),
+            horizontalArrangement = Arrangement.spacedBy(TodayWeekStripSpacing),
         ) {
             weekDates.forEach { date ->
                 val selected = date == selectedDate
                 val isTodayCell = date == today
                 val hasCourse = date in hasCourseDates
                 val interaction = remember(date) { MutableInteractionSource() }
-                val cellShape = RoundedCornerShape(14.dp)
                 val contentColor = when {
                     selected -> colors.ink
                     isTodayCell -> colors.lavenderPeak
@@ -346,7 +506,6 @@ internal fun TodayWeekStrip(
                     modifier = Modifier
                         .weight(1f)
                         .linenPressScale(interaction, pressedScale = 0.97f)
-                        .clip(cellShape)
                         .clickable(
                             interactionSource = interaction,
                             indication = null,
@@ -355,21 +514,6 @@ internal fun TodayWeekStrip(
                             if (!selected) {
                                 haptics.tick()
                                 onSelect(date)
-                            }
-                        }
-                        .drawBehind {
-                            if (selected) {
-                                // 标志性「顶部 3dp 亮紫 cap + 向下消融紫雾」光柱
-                                drawRect(brush = colors.lavenderMistBrush)
-                                val capH = 3.dp.toPx()
-                                val capInset = 4.dp.toPx()
-                                val capW = (size.width - capInset * 2f).coerceAtLeast(0f)
-                                drawRoundRect(
-                                    color = colors.lavenderPeak,
-                                    topLeft = Offset(capInset, 0f),
-                                    size = Size(capW, capH),
-                                    cornerRadius = CornerRadius(capH / 2f, capH / 2f),
-                                )
                             }
                         }
                         .padding(vertical = 7.dp),
@@ -454,35 +598,24 @@ internal fun TodayDayOffCard(
 ) {
     TodayMessageCard(
         icon = CadenceLineIcons.Weekend,
-        title = if (isToday) "今日放假休息" else "当天放假休息",
-        subtitle = reason ?: "按调休安排，今天没有课程",
+        title = if (isToday) "今日放假" else "当天放假",
+        subtitle = reason?.takeIf { it.isNotBlank() },
         onAdd = null,
     )
 }
 
 @Composable
 internal fun TodayEmptyCard(
-    style: TodayLayoutStyle,
     isToday: Boolean,
     addAnchorKey: String,
     viewportClipProvider: () -> Rect?,
     onAdd: () -> Unit,
 ) {
-    val colors = LocalLinenColors.current
-    val title = when {
-        style == TodayLayoutStyle.CHRONOS && isToday -> "今天没有安排课程"
-        style == TodayLayoutStyle.BENTO && isToday -> "今日光谱全空"
-        else -> "当天暂无课程"
-    }
-    val subtitle = when {
-        style == TodayLayoutStyle.CHRONOS && isToday -> "享受自由支配的一天吧"
-        style == TodayLayoutStyle.BENTO && isToday -> "没有任何课程安排"
-        else -> "切换日期看看其他安排"
-    }
+    val title = if (isToday) "今日无课" else "当天无课"
     TodayMessageCard(
         icon = CadenceLineIcons.CalendarCheck,
         title = title,
-        subtitle = subtitle,
+        subtitle = null,
         addAnchorKey = addAnchorKey,
         viewportClipProvider = viewportClipProvider,
         onAdd = onAdd,
@@ -493,7 +626,7 @@ internal fun TodayEmptyCard(
 private fun TodayMessageCard(
     icon: ImageVector,
     title: String,
-    subtitle: String,
+    subtitle: String?,
     onAdd: (() -> Unit)?,
     addAnchorKey: String? = null,
     viewportClipProvider: (() -> Rect?)? = null,
@@ -522,13 +655,15 @@ private fun TodayMessageCard(
             style = LinenCobaltTypography.cardTitle,
             textAlign = TextAlign.Center,
         )
-        Spacer(Modifier.height(4.dp))
-        Text(
-            text = subtitle,
-            color = colors.secondary,
-            style = LinenCobaltTypography.rowSub,
-            textAlign = TextAlign.Center,
-        )
+        if (!subtitle.isNullOrBlank()) {
+            Spacer(Modifier.height(4.dp))
+            Text(
+                text = subtitle,
+                color = colors.secondary,
+                style = LinenCobaltTypography.rowSub,
+                textAlign = TextAlign.Center,
+            )
+        }
         if (onAdd != null) {
             Spacer(Modifier.height(16.dp))
             val buttonAnchor = if (addAnchorKey != null) {

@@ -5,7 +5,7 @@ package app.cadence.android.ui.motion
  * - 记录系统 `BackEventCompat.progress`（0..1）随时间戳的瞬时变化速率（progress/s）；
  * - 忽略 `< 4ms` 的高频抖动/零时间差事件，杜绝 `dt == 0` 产生 `NaN` / `Infinity`；
  * - 松手距最后有效采样超过 `80ms`（手指已停稳）时自动归 `0f`；
- * - 仅对正向推进（`velocityPerSecond > 0`）施加 `0.6f` 缩放并钳制在 `[0f, 4.5f]`，
+ * - 仅对正向推进（`velocityPerSecond > 0`）施加 `0.35f` 柔和缩放并钳制在 `[0f, 2.2f]`，
  *   再按目标 `Animatable` 的运动方向乘以 [directionSign]（例如 `1f -> 0f` 传 `-1f`）。
  */
 class PredictiveBackVelocityTracker(
@@ -77,8 +77,8 @@ class PredictiveBackVelocityTracker(
         const val MIN_SAMPLE_DT_NANOS = 4_000_000L
         const val STALE_RELEASE_WINDOW_NANOS = 80_000_000L
         const val MAX_RAW_VELOCITY_PER_SEC = 8f
-        const val RELEASE_VELOCITY_SCALE = 0.6f
-        const val MAX_RELEASE_VELOCITY = 4.5f
+        const val RELEASE_VELOCITY_SCALE = 0.35f
+        const val MAX_RELEASE_VELOCITY = 2.2f
         private const val NANOS_PER_SECOND = 1_000_000_000f
     }
 }

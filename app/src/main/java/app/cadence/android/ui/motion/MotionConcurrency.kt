@@ -268,6 +268,64 @@ val LocalMotionEntryOwner = staticCompositionLocalOf<() -> Int?> { { null } }
 /** 按 Tab 立即清场：仅当顶层 entry 归属该 Tab 时生效 */
 val LocalMotionDismissOwnedBy = staticCompositionLocalOf<(Int) -> Unit> { {} }
 
+/**
+ * 多 Session 并行容器变换的纯策略工具：
+ * - 列表顺序即 Z-order（末尾最高）；仅允许末尾 1 个活跃展开/静止 Session，
+ *   低 Z-order 允许旧 Session 继续播完收起尾段；
+ * - 收起 Session 并发上限默认 3 个，超出时淘汰最旧的收起 Session，防止极端连点堆积离屏硬件层；
+ * - 隐藏 Key 聚合 / 景深取最大值 / 触控拦截判断均收口为纯函数，便于 JVM 单测。
+ */
+object ContainerSessionPolicy {
+    const val MAX_CLOSING_SESSIONS = 3
+
+    /** 返回需要淘汰的最旧收起 Session 列表（按传入列表顺序从旧到新） */
+    fun <T> closingSessionsToEvict(
+        sessions: List<T>,
+        isClosing: (T) -> Boolean,
+        maxClosing: Int = MAX_CLOSING_SESSIONS,
+    ): List<T> {
+        if (maxClosing < 0) return sessions.filter(isClosing)
+        val closing = sessions.filter(isClosing)
+        val overflow = closing.size - maxClosing
+        if (overflow <= 0) return emptyList()
+        return closing.take(overflow)
+    }
+
+    /** 聚合所有在飞 Session 的隐藏源槽 Key */
+    fun <T> hiddenAnchorKeys(
+        sessions: Iterable<T>,
+        hiddenKey: (T) -> String?,
+    ): Set<String> {
+        val result = LinkedHashSet<String>()
+        for (session in sessions) {
+            hiddenKey(session)?.let(result::add)
+        }
+        return result
+    }
+
+    /** 背景景深进度取全部活跃 Session（含收起尾段）最大值 */
+    fun <T> maxDepthProgress(
+        sessions: Iterable<T>,
+        depthProgress: (T) -> Float,
+    ): Float {
+        var max = 0f
+        for (session in sessions) {
+            val depth = depthProgress(session)
+            if (depth > max) max = depth
+        }
+        return max
+    }
+
+    /**
+     * 底层触摸拦截：仅当最高 Z-order 的顶部 Session 存在且处于展开/静止（!isClosing）时拦截；
+     * 旧 Session 一旦进入 isClosing 立即放行，让新条目零等待抢占起飞。
+     */
+    fun shouldBlockUnderlyingTouches(
+        hasSession: Boolean,
+        topSessionClosing: Boolean,
+    ): Boolean = hasSession && !topSessionClosing
+}
+
 /** 全局活跃运动源注册表（按 Tab 分槽） */
 val LocalMotionActiveSources = staticCompositionLocalOf { MotionActiveSources() }
 

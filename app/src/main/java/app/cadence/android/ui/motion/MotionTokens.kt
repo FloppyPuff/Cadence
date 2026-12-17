@@ -12,7 +12,6 @@ import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
 import app.cadence.android.ui.theme.CadenceMotion
-import app.cadence.android.ui.theme.LocalReducedMotion
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.ln
@@ -23,16 +22,16 @@ import kotlin.math.sin
 
 /**
  * 全局动效速度档位（按快 → 慢单调排列）：
- * - [SNAPPY] 迅捷（0.76x 周期）：紧致利落的快响应物理弹簧；
+ * - [SNAPPY] 迅捷（0.78x 周期）：紧致利落的快响应物理弹簧；
  * - [SMOOTH] 丝滑（默认，1.00x 周期）：ColorOS 流体基准手感；
- * - [ELEGANT] 优雅（1.24x 周期）：更舒缓、低初速的从容收尾；
- * - [OFF] 关闭：跳过容器形变、位移与高斯模糊，仅保留轻量淡入淡出。
+ * - [ELEGANT] 优雅（1.18x 周期）：更舒缓、从容但不拖沓的收尾。
+ *
+ * 系统级「移除动画」不占用用户档位，统一由 `LocalReducedMotion` 单独承载并降级为轻量淡入淡出。
  */
 enum class MotionSpeedPreset(val label: String) {
     SNAPPY("迅捷"),
     SMOOTH("丝滑"),
     ELEGANT("优雅"),
-    OFF("关闭"),
 }
 
 /**
@@ -62,13 +61,12 @@ data class MotionSpeedProfile(
 val LocalMotionSpeedPreset = staticCompositionLocalOf { MotionSpeedPreset.SMOOTH }
 
 /**
- * 读取当前生效的动效速度档位：始终尊重系统级“移除动画”无障碍开关（开启时强制按 [MotionSpeedPreset.OFF] 处理）。
+ * 读取用户当前选择的动效速度档位。
+ * 系统级「移除动画 / 减弱动态效果」请通过 `rememberReducedMotion()` 单独判断并降级。
  */
 @Composable
 @ReadOnlyComposable
-fun rememberEffectiveMotionSpeed(): MotionSpeedPreset {
-    return if (LocalReducedMotion.current) MotionSpeedPreset.OFF else LocalMotionSpeedPreset.current
-}
+fun rememberEffectiveMotionSpeed(): MotionSpeedPreset = LocalMotionSpeedPreset.current
 
 /**
  * ColorOS 级「原位共享容器变形 + 景深退场 + 2D 预测性返回」物理曲线与视觉参数中心。
@@ -76,11 +74,11 @@ fun rememberEffectiveMotionSpeed(): MotionSpeedPreset {
  */
 object ContainerMotionTokens {
 
-    /** 关闭档 / 系统移除动画降级轻量淡入淡出时长（ms） */
+    /** 系统移除动画降级轻量淡入淡出时长（ms） */
     const val REDUCED_MOTION_FADE_MS = 120
 
-    /** 收起弹簧尾帧阈值：0.003 让 p<0.005 的无效拖尾尽快结束 */
-    const val CLOSE_VISIBILITY_THRESHOLD = 0.002f
+    /** 收起弹簧尾帧阈值：收细至 0.003 完整保留最后 5% 落回源槽位的柔和减速尾段 */
+    const val CLOSE_VISIBILITY_THRESHOLD = 0.003f
 
     private val ElegantProfile = MotionSpeedProfile(
         preset = MotionSpeedPreset.ELEGANT,
@@ -90,7 +88,7 @@ object ContainerMotionTokens {
             MotionSpeedPreset.ELEGANT,
             visibilityThreshold = CLOSE_VISIBILITY_THRESHOLD,
         ),
-        openInitialVelocity = 1.30f,
+        openInitialVelocity = 1.37f,
         predictiveCancelSpring = CadenceMotion.spatialSpring(CadenceMotion.Spatial.ContainerEnter, MotionSpeedPreset.ELEGANT),
         predictiveCommitSpring = CadenceMotion.spatialSpring(
             CadenceMotion.Spatial.ContainerExit,
@@ -115,7 +113,7 @@ object ContainerMotionTokens {
             MotionSpeedPreset.SMOOTH,
             visibilityThreshold = CLOSE_VISIBILITY_THRESHOLD,
         ),
-        openInitialVelocity = 1.85f,
+        openInitialVelocity = 1.95f,
         predictiveCancelSpring = CadenceMotion.spatialSpring(CadenceMotion.Spatial.ContainerEnter, MotionSpeedPreset.SMOOTH),
         predictiveCommitSpring = CadenceMotion.spatialSpring(
             CadenceMotion.Spatial.ContainerExit,
@@ -140,7 +138,7 @@ object ContainerMotionTokens {
             MotionSpeedPreset.SNAPPY,
             visibilityThreshold = CLOSE_VISIBILITY_THRESHOLD,
         ),
-        openInitialVelocity = 2.20f,
+        openInitialVelocity = 2.30f,
         predictiveCancelSpring = CadenceMotion.spatialSpring(CadenceMotion.Spatial.ContainerEnter, MotionSpeedPreset.SNAPPY),
         predictiveCommitSpring = CadenceMotion.spatialSpring(
             CadenceMotion.Spatial.ContainerExit,
@@ -157,8 +155,9 @@ object ContainerMotionTokens {
         isDepthBlurEnabled = true,
     )
 
-    private val OffProfile = MotionSpeedProfile(
-        preset = MotionSpeedPreset.OFF,
+    /** 系统「移除动画」降级配置：跳过容器形变、位移与高斯模糊，仅保留轻量淡入淡出。 */
+    private val ReducedMotionProfile = MotionSpeedProfile(
+        preset = MotionSpeedPreset.SMOOTH,
         boundsSpring = CadenceMotion.Snap,
         closeSpring = CadenceMotion.Snap,
         openInitialVelocity = 0f,
@@ -178,8 +177,11 @@ object ContainerMotionTokens {
         MotionSpeedPreset.ELEGANT -> ElegantProfile
         MotionSpeedPreset.SMOOTH -> SmoothProfile
         MotionSpeedPreset.SNAPPY -> SnappyProfile
-        MotionSpeedPreset.OFF -> OffProfile
     }
+
+    /** 按当前档位与系统「移除动画」开关解析物理配置。 */
+    fun profileFor(preset: MotionSpeedPreset, reducedMotion: Boolean): MotionSpeedProfile =
+        if (reducedMotion) ReducedMotionProfile else profileFor(preset)
 
     /** 默认容器边界弹簧（指向新默认「丝滑」档） */
     val BoundsSpring: SpringSpec<Float> get() = SmoothProfile.boundsSpring
@@ -190,25 +192,25 @@ object ContainerMotionTokens {
     /** 默认预测性返回提交吸回弹簧 */
     val PredictiveCommitSpring: SpringSpec<Float> get() = SmoothProfile.predictiveCommitSpring
 
-    /** 底层母页与悬浮底栏最大退场缩放 */
-    const val DEPTH_MIN_SCALE = 0.93f
+    /** 底层母页与悬浮底栏最大退场缩放（ColorOS 轻微景深） */
+    const val DEPTH_MIN_SCALE = 0.945f
 
     /** Android 12+ 底层母页最大实时高斯模糊半径（dp） */
-    const val DEPTH_MAX_BLUR_DP = 26f
+    const val DEPTH_MAX_BLUR_DP = 18f
 
     /** 浅色 / 深色模式底层轻度压暗遮罩上限 */
-    const val DEPTH_SCRIM_ALPHA_LIGHT = 0.13f
+    const val DEPTH_SCRIM_ALPHA_LIGHT = 0.10f
     const val DEPTH_SCRIM_ALPHA_DARK = 0.32f
 
     /** 容器飞行中段饱满悬浮大圆角（dp） */
-    const val MID_FLIGHT_CORNER_DP = 34f
+    const val MID_FLIGHT_CORNER_DP = 28f
 
     /** 收起末段容器实体底板保持 100% 完全不透明的下限阈值（progress >= 0.06f 严格全不透明） */
     const val SURFACE_OPAQUE_FLOOR = 0.06f
 
-    /** 展开方向外框/圆角提前贴边的起点与完全贴边进度（C1 Hermite，只压缩末段；近临界阻尼下弱化至 0.82 -> 0.96） */
-    const val EDGE_SETTLE_ANCHOR_PROGRESS = 0.82f
-    const val EDGE_SETTLE_PROGRESS = 0.96f
+    /** 展开方向外框/圆角提前贴边的起点与完全贴边进度（C1 Hermite，轻压缩末段：0.88 -> 0.985） */
+    const val EDGE_SETTLE_ANCHOR_PROGRESS = 0.88f
+    const val EDGE_SETTLE_PROGRESS = 0.985f
 
     /** 收起末段虚线非本周卡实体底板的淡出区间（0.14f -> 0f） */
     const val DASHED_SURFACE_FADE_START = 0.14f
@@ -268,11 +270,230 @@ object ContainerMotionTokens {
         }
     }
 
+    /** 返程收敛阈值：低于该进度时容器外框/内容与源卡片逐像素对齐，随后同一帧原子交接 */
+    const val SOURCE_CONVERGENCE_PROGRESS = 0.008f
+
+    /**
+     * 场景 A（今日横卡片 / 设置通栏行）双内容 Crossfade：
+     * 全部绑定同一空间进度 p，无独立计时器，中途折返严格可逆。
+     * - 源内容：`1 - p / 0.26`
+     * - 目标内容：`(p - 0.16) / 0.36`
+     */
+    const val SCENE_A_SOURCE_FADE_END = 0.26f
+    const val SCENE_A_TARGET_FADE_START = 0.16f
+    const val SCENE_A_TARGET_FADE_END = 0.52f
+
+    /**
+     * 场景 B（课表窄竖格 / 顶部 + 按钮）：
+     * - 源内容低进度快速淡出：`1 - p / 0.22`
+     * - 目标内容：`(p - 0.18) / (0.55 - 0.18)`
+     * - 目标内容最小缩放：`lerp(0.84, 1.0, p)`，禁止再按容器宽度比例微缩
+     * - 容器底板混色：`lerp(sourceBg, targetSurface, (p / 0.45).coerceIn(0,1))`
+     */
+    const val SCENE_B_SOURCE_FADE_END = 0.22f
+    const val SCENE_B_TARGET_FADE_START = 0.18f
+    const val SCENE_B_TARGET_FADE_END = 0.55f
+    const val SCENE_B_MIN_TARGET_SCALE = 0.84f
+    const val SCENE_B_BACKGROUND_BLEND_END = 0.45f
+
+    /** 兼容旧常量名（由场景 A 新曲线替代） */
+    const val FADE_THROUGH_SOURCE_OPEN_END = SCENE_A_SOURCE_FADE_END
+    const val FADE_THROUGH_TARGET_OPEN_START = SCENE_A_TARGET_FADE_START
+    const val FADE_THROUGH_TARGET_OPEN_END = SCENE_A_TARGET_FADE_END
+
+    /** 源卡片快照几何接近度门控（仅非锚点兜底路径保留） */
+    const val SOURCE_GEOMETRY_FULL_EXCESS = 0.10f
+    const val SOURCE_GEOMETRY_FADE_EXCESS = 1.20f
+
+    /** 全宽卡片去程底边柔和羽化：容器高度达到目标高度 88% 时完全消退，72% 以下保持全强 */
+    const val BOTTOM_EDGE_FEATHER_FULL_RATIO = 0.72f
+    const val BOTTOM_EDGE_FEATHER_END_RATIO = 0.88f
+
+    /** 场景 A 源内容 / 目标内容透明度（展开与收起共用同一 p 纯函数） */
+    fun computeFadeThroughSourceAlpha(
+        progress: Float,
+        @Suppress("UNUSED_PARAMETER") isClosing: Boolean,
+    ): Float {
+        val p = progress.coerceIn(0f, 1f)
+        return (1f - p / SCENE_A_SOURCE_FADE_END).coerceIn(0f, 1f)
+    }
+
+    fun computeFadeThroughTargetAlpha(
+        progress: Float,
+        @Suppress("UNUSED_PARAMETER") isClosing: Boolean,
+    ): Float {
+        val p = progress.coerceIn(0f, 1f)
+        val span = (SCENE_A_TARGET_FADE_END - SCENE_A_TARGET_FADE_START).coerceAtLeast(0.0001f)
+        return ((p - SCENE_A_TARGET_FADE_START) / span).coerceIn(0f, 1f)
+    }
+
+    /** 场景 B 源快照透明度：低进度段 0..0.22 快速淡出 / 重现 */
+    fun computeSceneBSourceAlpha(progress: Float): Float {
+        val p = progress.coerceIn(0f, 1f)
+        return (1f - p / SCENE_B_SOURCE_FADE_END).coerceIn(0f, 1f)
+    }
+
+    /** 场景 B 目标详情内容透明度：0.18..0.55 错峰淡入 / 淡出 */
+    fun computeSceneBTargetAlpha(progress: Float): Float {
+        val p = progress.coerceIn(0f, 1f)
+        val span = (SCENE_B_TARGET_FADE_END - SCENE_B_TARGET_FADE_START).coerceAtLeast(0.0001f)
+        return ((p - SCENE_B_TARGET_FADE_START) / span).coerceIn(0f, 1f)
+    }
+
+    /** 场景 B 目标内容缩放：lerp(0.84, 1.0, p)，避免窄竖格内微缩蚂蚁字 */
+    fun computeSceneBTargetScale(progress: Float): Float {
+        val p = progress.coerceIn(0f, 1f)
+        return lerp(SCENE_B_MIN_TARGET_SCALE, 1f, p)
+    }
+
+    /** 场景 B 底板颜色融合进度：p / 0.45，夹紧 0..1 */
+    fun computeSceneBBackgroundBlend(progress: Float): Float {
+        val p = progress.coerceIn(0f, 1f)
+        return (p / SCENE_B_BACKGROUND_BLEND_END).coerceIn(0f, 1f)
+    }
+
+    /**
+     * 源快照几何接近度门控（轻量级极端比例保护）：
+     * 容器相对源卡片放大余量 <=10% 完全显示、>=120% 完全隐藏，中间平滑过渡；
+     * 与 0.28..0.03 的返程淡入曲线配合，确保源卡片在缩回原位前已清晰浮现且无异常嵌套。
+     */
+    fun computeSourceGeometryRevealGate(
+        containerWidthPx: Float,
+        containerHeightPx: Float,
+        sourceWidthPx: Float,
+        sourceHeightPx: Float,
+        fullExcess: Float = SOURCE_GEOMETRY_FULL_EXCESS,
+        fadeExcess: Float = SOURCE_GEOMETRY_FADE_EXCESS,
+    ): Float {
+        if (sourceWidthPx <= 1f || sourceHeightPx <= 1f) return 1f
+        val widthExcess = containerWidthPx / sourceWidthPx - 1f
+        val heightExcess = containerHeightPx / sourceHeightPx - 1f
+        val excess = maxOf(widthExcess, heightExcess, 0f)
+        if (excess <= fullExcess) return 1f
+        if (excess >= fadeExcess) return 0f
+        return 1f - easeInOutSmooth(inverseLerp(fullExcess, fadeExcess, excess))
+    }
+
+    /**
+     * 全宽卡片去程底部羽化遮罩强度：
+     * 容器高度 >= 目标高度 88% 时为 0（完全消退），<=72% 时为 1，中间平滑过渡，
+     * 让被容器圆角底边裁到的详情内容柔和溶入底色，避免横腰硬切文字。
+     */
+    fun computeBottomEdgeFeatherAlpha(
+        containerHeightPx: Float,
+        targetHeightPx: Float,
+    ): Float {
+        if (targetHeightPx <= 1f) return 0f
+        val ratio = containerHeightPx / targetHeightPx
+        if (ratio >= BOTTOM_EDGE_FEATHER_END_RATIO) return 0f
+        if (ratio <= BOTTOM_EDGE_FEATHER_FULL_RATIO) return 1f
+        return 1f - easeInOutSmooth(
+            inverseLerp(
+                BOTTOM_EDGE_FEATHER_FULL_RATIO,
+                BOTTOM_EDGE_FEATHER_END_RATIO,
+                ratio,
+            ),
+        )
+    }
+
+    /**
+     * 收起方向视觉进度重映射：
+     * 将原始飞行进度 [SOURCE_CONVERGENCE_PROGRESS=0.008, 1f] 连续映射到 [0f, 1f]，
+     * 保证底色插值、阴影/高光、内容淡变、景深 Blur 与 Scrim 在收敛交接点精确归零，
+     * 消除 finishDismiss 最后一帧的微灰/微糊阶跃。
+     */
+    fun computeClosingVisualProgress(rawProgress: Float): Float {
+        val p = rawProgress.coerceIn(0f, 1f)
+        val eps = SOURCE_CONVERGENCE_PROGRESS
+        val span = 1f - eps
+        if (span <= 0.0001f) return p
+        return ((p - eps) / span).coerceIn(0f, 1f)
+    }
+
+    /**
+     * 统一景深主曲线：与容器 Bounds 共用同一 flightProgress，但改用感知非线性曲线：
+     * - 展开：`raw -> ((raw - 0.08) / 0.84).clamp(0,1).pow(1.45)`，启动死区防止背景抢跑发糊；
+     * - 收起：`raw -> ((raw - 0.10) / 0.90).clamp(0,1).pow(1.50)`，与落位同步恢复清晰；
+     * - 方向翻转 / 预测返回通过 anchorProgress / anchorDepth 归一化保持连续，不产生跳变或反跳。
+     */
+    fun computeUnifiedDepthProgress(
+        progress: Float,
+        isClosing: Boolean,
+        anchorProgress: Float,
+        anchorDepth: Float,
+    ): Float {
+        val p = progress.coerceIn(0f, 1f)
+        val aP = anchorProgress.coerceIn(0f, 1f)
+        val aD = anchorDepth.coerceIn(0f, 1f)
+        return if (!isClosing) {
+            val fStart = computeDepthOpenCurve(aP)
+            val fNow = computeDepthOpenCurve(p)
+            when {
+                aP <= 0.001f && aD <= 0.001f -> fNow
+                aP <= 0.001f -> (aD + (1f - aD) * fNow).coerceIn(0f, 1f)
+                1f - fStart <= 0.001f -> {
+                    if (aP >= 0.999f) {
+                        1f
+                    } else {
+                        val endP = minOf(1f, aP + 0.30f)
+                        val u = ((p - aP) / (endP - aP)).coerceIn(0f, 1f)
+                        (aD + (1f - aD) * easeInOutSmooth(u)).coerceIn(0f, 1f)
+                    }
+                }
+                else -> (aD + (1f - aD) * ((fNow - fStart) / (1f - fStart))).coerceIn(0f, 1f)
+            }
+        } else {
+            val fStart = computeDepthCloseCurve(aP)
+            val fNow = computeDepthCloseCurve(p)
+            when {
+                aP <= 0.001f -> 0f
+                fStart <= 0.001f ->
+                    (aD * easeInOutSmooth((p / aP).coerceIn(0f, 1f))).coerceIn(0f, 1f)
+                else -> (aD * (fNow / fStart)).coerceIn(0f, 1f)
+            }
+        }
+    }
+
+    /**
+     * 分角圆角插值：四角各自从源槽位实际圆角（含设置分组项 16dp / 0dp 四角）随进度 p 平滑插值至屏幕物理大圆角；
+     * 不再强行在中途跳到 28dp 饱满大圆角，且始终受当前容器短边一半约束，避免设置行收起时被压成突兀胶囊。
+     */
+    fun computeContainerCornerRadiiDp(
+        sourceRadii: CornerRadiiDp,
+        screenCornerDp: Float,
+        progress: Float,
+        @Suppress("UNUSED_PARAMETER") sourceRect: Rect,
+        @Suppress("UNUSED_PARAMETER") targetRect: Rect,
+        currentRect: Rect,
+        density: Float = 1f,
+    ): CornerRadiiDp {
+        val p = progress.coerceIn(0f, 1f)
+        if (p <= 0f) return sourceRadii
+        if (p >= 1f) return CornerRadiiDp.all(screenCornerDp)
+
+        val invDensity = 1f / density.coerceAtLeast(0.01f)
+        val curMinor = (minOf(currentRect.width, currentRect.height) * invDensity).coerceAtLeast(0f)
+        val maxCorner = curMinor / 2f
+        val eased = easeInOutSmooth(p)
+
+        fun resolveCorner(sourceDp: Float): Float {
+            val base = sourceDp.coerceAtLeast(0f)
+            return lerp(base, screenCornerDp, eased).coerceIn(0f, maxCorner)
+        }
+
+        return CornerRadiiDp(
+            topStartDp = resolveCorner(sourceRadii.topStartDp),
+            topEndDp = resolveCorner(sourceRadii.topEndDp),
+            bottomEndDp = resolveCorner(sourceRadii.bottomEndDp),
+            bottomStartDp = resolveCorner(sourceRadii.bottomStartDp),
+        )
+    }
+
     /** 收起末段提前释放底层触摸穿透的进度阈值（支持高频连点抢占新卡片） */
     const val EARLY_DISMISS_TOUCH_THRESHOLD = 0.35f
 
     /** 预测性返回最大缩窗比例与 2D 位移系数 */
-    const val PREDICTIVE_MIN_SCALE = 0.82f
+    const val PREDICTIVE_MIN_SCALE = 0.88f
     const val PREDICTIVE_MAX_X_FRACTION = 0.085f
     const val PREDICTIVE_MAX_Y_FRACTION = 0.08f
 
@@ -313,9 +534,9 @@ object ContainerMotionTokens {
 
     /**
      * 展开方向外框 / 圆角的提前贴边映射：
-     * - `0f -> 0.82f` 严格恒等，完整保留前中段从容舒展的节奏；
-     * - `0.82f -> 0.96f` 用 C1 连续 Hermite（起点斜率 1、终点斜率 0）压缩末段拖尾；
-     * - `>= 0.96f` 恒为 `1f`，外框与底部圆角已完全贴合全屏。
+     * - `0f -> 0.88f` 严格恒等，完整保留前中段从容舒展的节奏；
+     * - `0.88f -> 0.985f` 用 C1 连续 Hermite（起点斜率 1、终点斜率 0）轻压缩末段拖尾；
+     * - `>= 0.985f` 恒为 `1f`，外框与底部圆角已完全贴合全屏。
      * 仅用于展开方向；收起 / 预测性返回由控制器按当前实际绘制进度无缝衔接，绝不允许闪缩。
      */
     fun computeContainerBoundsProgress(progress: Float): Float {
@@ -332,8 +553,8 @@ object ContainerMotionTokens {
 
     /**
      * 实体底板颜色在「源控件真实底色」与「目标全屏页面底色」之间的混合进度（按色差等级分流）：
-     * - 低色差同色系源（`!isHighContrast`）：展开 `smoothstep(0.00 -> 0.30)`、收起 `smoothstep(0.22 -> 0.58)`，
-     *   让浅色课表卡柔和底色与源文字/色条同步回归；
+     * - 低色差同色系源（`!isHighContrast`）：展开 `smoothstep(0.00 -> 0.30)`、收起 `smoothstep(0.16 -> 0.68)`，
+     *   让彩色课程块在落入网格前提前恢复原本淡彩底色，避免白卡落地跳色；
      * - 高反差反色源（`isHighContrast`）：展开 `smoothstep(0.08 -> 0.26)`、收起 `smoothstep(0.24 -> 0.36)`，
      *   压缩并延后切色窗，紧贴源胶囊切黑完成段，避免中灰大胶囊期提前暴露深色主体。
      */
@@ -348,8 +569,8 @@ object ContainerMotionTokens {
             val end = if (isHighContrast) 0.26f else 0.30f
             easeInOutSmooth(inverseLerp(start, end, p))
         } else {
-            val start = if (isHighContrast) 0.24f else 0.22f
-            val end = if (isHighContrast) 0.36f else 0.58f
+            val start = if (isHighContrast) 0.24f else 0.16f
+            val end = if (isHighContrast) 0.36f else 0.68f
             easeInOutSmooth(inverseLerp(start, end, p))
         }
     }
@@ -423,12 +644,6 @@ object ContainerMotionTokens {
             val start = if (isHighContrast) 0.315f else 0.34f
             easeInOutSmooth(inverseLerp(start, 0.90f, p))
         }
-    }
-
-    /** 等宽微缩比例（`FillWidth + TopStart` 核心缩放因子，确保窄卡片展开时顶栏始终完整无截断） */
-    fun computeEqualWidthScale(containerWidthPx: Float, rootWidthPx: Float): Float {
-        if (rootWidthPx <= 1f) return 1f
-        return (containerWidthPx / rootWidthPx).coerceIn(0.01f, 1f)
     }
 
     /**
@@ -543,11 +758,11 @@ object ContainerMotionTokens {
 
     // ===== 宽高双轴非对称进度 =====
 
-    /** 展开方向宽度领先量（t=0.35 时宽度进度 ≈ 0.432） */
-    const val OPEN_WIDTH_LEAD = 0.09f
+    /** 展开方向宽度领先量（t=0.35 时宽度进度 ≈ 0.396） */
+    const val OPEN_WIDTH_LEAD = 0.05f
 
-    /** 收起方向高度领先量（t=0.5 时高度进度 ≈ 0.61） */
-    const val CLOSE_HEIGHT_LEAD = 0.11f
+    /** 收起方向高度领先量（t=0.5 时高度进度 ≈ 0.56） */
+    const val CLOSE_HEIGHT_LEAD = 0.06f
 
     /**
      * 轴进度领先映射：`t + lead * 4t(1-t)`，两端严格 0/1、全区间单调，
@@ -570,21 +785,27 @@ object ContainerMotionTokens {
         )
     }
 
-    // ===== 背景景深早糊 / 早清（方向感知 + 反转锚点） =====
+    // ===== 背景景深感知曲线（启动/落地死区 + 幂次爬升/释放，与容器视觉面积同步） =====
 
-    const val DEPTH_OPEN_BLUR_END = 0.48f
-    const val DEPTH_CLOSE_CLEAR_START = 0.055f
-    const val DEPTH_CLOSE_FULL_START = 0.94f
+    const val DEPTH_OPEN_DEAD_ZONE = 0.08f
+    const val DEPTH_OPEN_SPAN = 0.84f
+    const val DEPTH_OPEN_POWER = 1.45f
+    const val DEPTH_CLOSE_DEAD_ZONE = 0.10f
+    const val DEPTH_CLOSE_SPAN = 0.90f
+    const val DEPTH_CLOSE_POWER = 1.50f
 
+    /** 展开：0..0.08 保持 0（按钮起飞前背景不抢跑发糊），随后向 1 幂次柔和爬升。 */
     fun computeDepthOpenCurve(progress: Float): Float {
-        val t = (progress.coerceIn(0f, 1f) / DEPTH_OPEN_BLUR_END).coerceIn(0f, 1f)
-        return 1f - (1f - t).pow(2f)
+        val raw = ((progress.coerceIn(0f, 1f) - DEPTH_OPEN_DEAD_ZONE) / DEPTH_OPEN_SPAN)
+            .coerceIn(0f, 1f)
+        return raw.pow(DEPTH_OPEN_POWER)
     }
 
+    /** 收起：0.10 以下彻底清零，0.10..1.0 按 1.50 次幂与容器落位同步恢复清晰。 */
     fun computeDepthCloseCurve(progress: Float): Float {
-        val t = ((progress.coerceIn(0f, 1f) - DEPTH_CLOSE_CLEAR_START) /
-            (DEPTH_CLOSE_FULL_START - DEPTH_CLOSE_CLEAR_START)).coerceIn(0f, 1f)
-        return t.pow(0.95f)
+        val raw = ((progress.coerceIn(0f, 1f) - DEPTH_CLOSE_DEAD_ZONE) / DEPTH_CLOSE_SPAN)
+            .coerceIn(0f, 1f)
+        return raw.pow(DEPTH_CLOSE_POWER)
     }
 
     /**
@@ -631,19 +852,15 @@ object ContainerMotionTokens {
         }
     }
 
-    // ===== 详情页底部操作栏独立进退 =====
+    // ===== 详情页底部操作栏展开错峰显现 =====
 
     const val FOOTER_ENTER_START = 0.32f
     const val FOOTER_ENTER_END = 0.72f
-    const val FOOTER_CLOSE_START = 0.48f
-    const val FOOTER_CLOSE_END = 0.92f
-    const val FOOTER_BACK_FADE_END = 0.60f
-    const val FOOTER_BACK_MIN_ALPHA = 0.25f
 
     /**
-     * 底栏入场：`0.32 -> 0.72` 平滑淡入；
-     * 侧滑跟手：`pBack 0 -> 0.60` 渐隐至 0.25f 保留实体感；
-     * 松手提交 / 普通收起：`0.92 -> 0.48` 随主内容柔和退净。
+     * 底栏仅在展开入场阶段 `0.32 -> 0.72` 做微幅错峰淡入；
+     * 静止态及普通收起 / 预测性拖拽 / 提交收起态统一保持 1f，由宿主 targetContentAlpha
+     * 对整页内容统一淡出，杜绝底栏提前变灰并被 targetSnapshotLayer 定格。
      */
     fun computeFooterProgress(
         progress: Float,
@@ -651,24 +868,16 @@ object ContainerMotionTokens {
         isPredictiveCommitClosing: Boolean = false,
         isClosing: Boolean = false,
     ): Float {
+        if (isClosing || isPredictiveCommitClosing || predictiveProgress > 0.001f) return 1f
         val p = progress.coerceIn(0f, 1f)
-        val close = easeInOutSmooth(inverseLerp(FOOTER_CLOSE_START, FOOTER_CLOSE_END, p))
-        if (isPredictiveCommitClosing) {
-            return (FOOTER_BACK_MIN_ALPHA * close).coerceIn(0f, 1f)
-        }
-        val open = easeInOutSmooth(inverseLerp(FOOTER_ENTER_START, FOOTER_ENTER_END, p))
-        val base = if (isClosing) close else open
-        val back = predictiveProgress.coerceIn(0f, 1f)
-        val backFade = easeInOutSmooth((back / FOOTER_BACK_FADE_END).coerceIn(0f, 1f))
-        val backFactor = 1f - (1f - FOOTER_BACK_MIN_ALPHA) * backFade
-        return (base * backFactor).coerceIn(0f, 1f)
+        return easeInOutSmooth(inverseLerp(FOOTER_ENTER_START, FOOTER_ENTER_END, p))
     }
 
     // ===== 飞行中段轮廓线与浅色微投影 =====
 
     const val FLIGHT_RIM_PEAK_ALPHA = 0.10f
     const val LIGHT_FLIGHT_RIM_PEAK_ALPHA = 0.06f
-    const val LIGHT_FLIGHT_SHADOW_PEAK_ALPHA = 0.08f
+    const val LIGHT_FLIGHT_SHADOW_PEAK_ALPHA = 0.025f
 
     /**
      * 深色飞行描边透明度：`p ∈ [0.10, 0.90]` 中段峰值 0.10，两端平滑归零；
@@ -692,18 +901,18 @@ object ContainerMotionTokens {
     fun computeLightFlightRimAlpha(progress: Float, predictiveProgress: Float): Float =
         LIGHT_FLIGHT_RIM_PEAK_ALPHA * computeFlightRimStrength(progress, predictiveProgress)
 
-    /** 浅色模式柔和环境投影总透明度（峰值 `0.08f`） */
+    /** 浅色模式极轻环境投影总透明度（峰值 `0.025f`，层级主要由背景景深微缩与模糊承担） */
     fun computeLightFlightShadowAlpha(progress: Float, predictiveProgress: Float): Float =
         LIGHT_FLIGHT_SHADOW_PEAK_ALPHA * computeFlightRimStrength(progress, predictiveProgress)
 
     /**
      * 预测性返回提交初速换算：
-     * 手势正向推进时 `predictiveVelocity > 0`，需取反并乘以 `0.6f` 收敛至 `[-4.5f, 0f]`，
-     * 既延续跟手滑行节奏，又避免 `ELEGANT` 档快甩松手时砸回源槽过猛；回拉或停稳时归 `0f`。
+     * 手势正向推进时 `predictiveVelocity > 0`，需取反并乘以 `0.35f` 收敛至 `[-2.2f, 0f]`，
+     * 保留轻微惯性顺滑感并与点击返回键的节奏接近；回拉或停稳时归 `0f`。
      */
     fun computePredictiveReleaseVelocity(predictiveVelocityPerSec: Float): Float {
         if (predictiveVelocityPerSec <= 0f) return 0f
-        return (-predictiveVelocityPerSec * 0.6f).coerceIn(-4.5f, 0f)
+        return (-predictiveVelocityPerSec * 0.35f).coerceIn(-2.2f, 0f)
     }
 
     /**
@@ -784,11 +993,11 @@ object ContainerMotionTokens {
     }
 
     /**
-     * 饱满飞行圆角曲线（含物理屏幕圆角无缝衔接）：
-     * - 若处于预测性返回实时拖拽（`predictiveProgress > 0f`），从真实屏幕圆角平滑抬升至 `34.dp` 浮窗大圆角；
-     * - 若由预测性返回松手提交回位（`commitStartCornerDp != null`），从松手瞬间的浮窗圆角顺滑收敛至源卡片圆角；
-     * - 常规展开 / 收回：从 `sourceCornerDp` 起飞，中段通过平滑弓形曲线维持饱满大圆角（`34.dp`），
-     *   接近全屏时自然收敛至真实物理屏幕圆角 `screenCornerDp`（杜绝归 `0.dp` 导致的起手侧滑跳变）。
+     * 飞行圆角曲线（含物理屏幕圆角与容器短边约束）：
+     * - 预测性返回拖拽：从屏幕圆角平滑抬升至受当前容器高度约束的克制浮窗圆角；
+     * - 预测性提交：从松手瞬间圆角顺滑收敛至源槽位实际圆角；
+     * - 常规展开 / 收起：从源槽位实际圆角直接平滑插值至屏幕物理大圆角，
+     *   不做 `28dp` 强跳变；若容器高度较小时，圆角始终不超过当前高度一半（消除设置行扁胶囊感）。
      */
     fun computeFlightCornerRadiusDp(
         progress: Float,
@@ -796,33 +1005,39 @@ object ContainerMotionTokens {
         screenCornerDp: Float,
         predictiveProgress: Float = 0f,
         commitStartCornerDp: Float? = null,
+        containerHeightPx: Float = 0f,
+        density: Float = 1f,
     ): Float {
         val p = progress.coerceIn(0f, 1f)
         val backP = predictiveProgress.coerceIn(0f, 1f)
-        val midPeak = maxOf(MID_FLIGHT_CORNER_DP, sourceCornerDp, screenCornerDp)
-
-        if (backP > 0.0001f) {
-            val easedBack = easeOutPower(backP, 1.5f)
-            return lerp(screenCornerDp, midPeak, easedBack)
-        }
-
-        if (commitStartCornerDp != null) {
-            // progress 从 1f（松手浮窗态）落向 0f（源卡片态）
-            val eased = easeOutPower(1f - p, 1.25f)
-            return lerp(commitStartCornerDp, sourceCornerDp, eased)
-        }
-
-        // 常规起飞/落回：三段平滑弓形（0 -> 0.5 饱满抬升至 34dp，0.5 -> 1.0 平滑衔接屏幕物理圆角）
-        return if (p <= 0.5f) {
-            val t = easeOutPower(p / 0.5f, 1.4f)
-            lerp(sourceCornerDp, midPeak, t)
+        val maxByHeight = if (containerHeightPx > 1f && density > 0f) {
+            (containerHeightPx / density) * 0.5f
         } else {
-            val t = easeInOutSmooth((p - 0.5f) / 0.5f)
-            lerp(midPeak, screenCornerDp, t)
+            Float.MAX_VALUE
         }
+        val baseCorner = when {
+            backP > 0.0001f -> {
+                val floatingCorner = minOf(
+                    MID_FLIGHT_CORNER_DP,
+                    maxByHeight,
+                ).coerceAtLeast(minOf(screenCornerDp, maxByHeight))
+                val easedBack = easeOutPower(backP, 1.5f)
+                lerp(screenCornerDp, floatingCorner, easedBack)
+            }
+            commitStartCornerDp != null -> {
+                // progress 从 1f（松手浮窗态）落向 0f（源卡片态）
+                val eased = easeOutPower(1f - p, 1.25f)
+                lerp(commitStartCornerDp, sourceCornerDp, eased)
+            }
+            else -> {
+                val eased = easeInOutSmooth(p)
+                lerp(sourceCornerDp, screenCornerDp, eased)
+            }
+        }
+        return baseCorner.coerceIn(0f, maxByHeight)
     }
 
-    /** 底层画布缩退比例：`1.0f -> 0.95f` */
+    /** 底层画布缩退比例：`1.0f -> 0.945f`（effectiveProgress 已由感知景深曲线重映射） */
     fun computeDepthScale(effectiveProgress: Float): Float {
         val p = effectiveProgress.coerceIn(0f, 1f)
         return lerp(1f, DEPTH_MIN_SCALE, p)
@@ -867,7 +1082,7 @@ object ContainerMotionTokens {
 
     /**
      * 2D 预测性返回悬浮缩窗坐标计算（ColorOS 手感）：
-     * - 随 `progress` 缩放至 `0.82f`；
+     * - 随 `progress` 缩放至 `0.88f`；
      * - 沿侧滑反方向微移（左侧滑向右微移、右侧滑向左微移）；
      * - 结合手指纵向位移 `touchYDeltaPx` 施加软阻尼跟手偏移。
      */
@@ -917,9 +1132,9 @@ object ContainerMotionTokens {
 
     /**
      * 几何（对数）比例映射（含高缩放比轴收敛补偿）：
-     * - `scaleFactor <= 2.34` 时指数约 `0.96`；
-     * - 课表卡高度（`~5x–7x`）与设置单行 / `+ 添加课程` 胶囊高度（`16x–20x`）平滑提升至最高 `+0.32`，
-     *   在收起低进度段更快压实高度，消除设置单行与课表卡的下方空底尾巴；
+     * - `scaleFactor <= 2.34` 时指数约 `0.97`；
+     * - 课表卡高度（`~5x–7x`）与设置单行 / `+ 添加课程` 胶囊高度（`16x–20x`）平滑提升至最高 `+0.28`，
+     *   在收起低进度段压实高度，消除设置单行与课表卡的下方空底尾巴；
      * - 端点 `p=0/1` 严格精确，全区间单调连续。
      */
     fun computeGeometricAxisProgress(srcSize: Float, dstSize: Float, p: Float): Float {
@@ -932,8 +1147,8 @@ object ContainerMotionTokens {
         val ratio = (dstSize / srcSize).coerceAtLeast(0.01f)
         val scaleFactor = maxOf(srcSize, dstSize) / minOf(srcSize, dstSize)
         val ratioBoost = ((ln(scaleFactor.coerceAtLeast(1f)) - 0.85f) / 2.2f)
-            .coerceIn(0f, 1f) * 0.32f
-        val pShape = clampedP.pow(0.96f + ratioBoost)
+            .coerceIn(0f, 1f) * 0.28f
+        val pShape = clampedP.pow(0.97f + ratioBoost)
         val currentSize = srcSize * ratio.pow(pShape)
         return ((currentSize - srcSize) / (dstSize - srcSize)).coerceIn(0f, 1f)
     }
@@ -953,48 +1168,24 @@ object ContainerMotionTokens {
         )
     }
 
-    /**
-     * 尺寸比例自适应容器圆角插值：
-     * - 圆形 / 全胶囊源（`sourceCornerDp >= min(srcW, srcH) * 0.42f`）：以当前短边一半 `halfMinorDp`
-     *   为源端基准，按 `p.pow(1.65f)` 向 `screenCornerDp` 平滑过渡，消除中段变圆角正方形；
-     * - 矩形卡片 / 列表项：由当前短边生长进度 `minorP`（65%）与 `p.pow(0.92f)`（35%）混合驱动，
-     *   并施加上限 `min(curW, curH) * max(srcRatio + 0.04f, 0.24f)`（满屏端自然放开至 `screenCornerDp`），
-     *   根治窄竖课表卡中段香肠畸变与落地圆角硬切。
-     */
+    /** 标量圆角插值：源槽位实际圆角 → 屏幕圆角平滑插值，且不超过当前容器短边一半 */
     fun computeContainerCornerRadiusDp(
         sourceCornerDp: Float,
         screenCornerDp: Float,
         progress: Float,
-        sourceRect: Rect,
-        targetRect: Rect,
+        @Suppress("UNUSED_PARAMETER") sourceRect: Rect,
+        @Suppress("UNUSED_PARAMETER") targetRect: Rect,
         currentRect: Rect,
         density: Float = 1f,
     ): Float {
         val clampedP = progress.coerceIn(0f, 1f)
+        if (clampedP <= 0f) return sourceCornerDp.coerceAtLeast(0f)
+        if (clampedP >= 1f) return screenCornerDp.coerceAtLeast(0f)
         val invDensity = 1f / density.coerceAtLeast(0.01f)
-        val srcMinor = minOf(sourceRect.width, sourceRect.height) * invDensity
-        val dstMinor = minOf(targetRect.width, targetRect.height) * invDensity
         val curMinor = (minOf(currentRect.width, currentRect.height) * invDensity).coerceAtLeast(0f)
-        val safeSrcMinor = srcMinor.coerceAtLeast(1f)
-
-        val isPillOrCircleSource = sourceCornerDp >= safeSrcMinor * 0.42f
-        if (isPillOrCircleSource) {
-            val halfMinorDp = curMinor / 2f
-            val t = clampedP.pow(1.65f)
-            return (halfMinorDp + (screenCornerDp - halfMinorDp) * t)
-                .coerceIn(0f, halfMinorDp)
-        }
-
-        val minorSpan = (dstMinor.coerceAtLeast(1f) - safeSrcMinor).coerceAtLeast(1f)
-        val minorP = ((curMinor - safeSrcMinor) / minorSpan).coerceIn(0f, 1f)
-        val cornerProgress = (0.65f * minorP + 0.35f * clampedP.pow(0.92f)).coerceIn(0f, 1f)
-        val rawCorner = lerp(sourceCornerDp, screenCornerDp, cornerProgress) +
-            sin(minorP * PI.toFloat()) * 2.5f
-        val srcRatio = (sourceCornerDp / safeSrcMinor).coerceIn(0.08f, 0.32f)
-        val proportionalCap = curMinor * maxOf(srcRatio + 0.04f, 0.24f)
-        val fullScreenRelease = lerp(0f, screenCornerDp, easeInOutSmooth(inverseLerp(0.75f, 1f, clampedP)))
-        val effectiveCap = maxOf(proportionalCap, fullScreenRelease)
-        return rawCorner.coerceAtMost(effectiveCap).coerceAtLeast(0f)
+        val halfMinorDp = curMinor / 2f
+        return lerp(sourceCornerDp.coerceAtLeast(0f), screenCornerDp, easeInOutSmooth(clampedP))
+            .coerceIn(0f, halfMinorDp)
     }
 
     private fun lerp(start: Float, end: Float, fraction: Float): Float =
@@ -1013,6 +1204,23 @@ object ContainerMotionTokens {
     private fun easeInOutSmooth(t: Float): Float {
         val c = t.coerceIn(0f, 1f)
         return c * c * (3f - 2f * c)
+    }
+}
+
+/**
+ * 四角独立圆角半径（dp）：支持分组卡片首/末行等非对称源形状（仅上圆角或仅下圆角）。
+ * 过渡期间四角分别从源卡片真实圆角插值到目标全屏屏幕圆角，严禁折叠成单一 cornerRadius。
+ */
+@Immutable
+data class CornerRadiiDp(
+    val topStartDp: Float,
+    val topEndDp: Float,
+    val bottomEndDp: Float,
+    val bottomStartDp: Float,
+) {
+    companion object {
+        fun all(radiusDp: Float): CornerRadiiDp =
+            CornerRadiiDp(radiusDp, radiusDp, radiusDp, radiusDp)
     }
 }
 

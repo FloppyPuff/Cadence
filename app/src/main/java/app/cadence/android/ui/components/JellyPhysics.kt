@@ -44,6 +44,21 @@ object JellyPhysics {
     }
 
     /**
+     * `rubberBand` 对原始手部位移的精确导数：
+     * `t = tanh(raw / dampingFactor)`，`d(visual)/d(raw) = (maxOffset / dampingFactor) * (1 - t²)`。
+     * 用于把抬指瞬间的原始手指速度映射为真实视觉初速度。
+     */
+    fun rubberBandDerivative(
+        rawPx: Float,
+        maxOffsetPx: Float,
+        dampingFactorPx: Float,
+    ): Float {
+        if (maxOffsetPx <= 0f || dampingFactorPx <= 0f) return 0f
+        val t = tanh((rawPx / dampingFactorPx).toDouble()).toFloat()
+        return (maxOffsetPx / dampingFactorPx) * (1f - t * t)
+    }
+
+    /**
      * 基于实时阻尼位移向量 `(dx, dy)` 计算 360° 任意角度果冻拉伸矩阵参数。
      */
     fun computeDirectionalStretch(

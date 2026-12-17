@@ -1,10 +1,13 @@
 package app.cadence.android.ui.schedule
 
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -44,9 +47,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.cadence.android.domain.model.CourseConflictGroup
 import app.cadence.android.ui.components.CadenceLineIcons
-import app.cadence.android.ui.components.LinenFullDivider
 import app.cadence.android.ui.components.linenBentoCardSurface
-import app.cadence.android.ui.components.linenPressScale
 import app.cadence.android.ui.haptics.LocalLinenHaptics
 import app.cadence.android.ui.motion.motionAnchor
 import app.cadence.android.ui.motion.motionPressScale
@@ -81,6 +82,7 @@ internal fun TodayAmbientGlow(
 ) {
     val colors = LocalLinenColors.current
     val effectiveSpeed = rememberEffectiveMotionSpeed()
+    val reducedMotion = rememberReducedMotion()
     val minutes = nowTime.hour * 60 + nowTime.minute
     val targetColor = when {
         minutes < 11 * 60 -> colors.warning.copy(alpha = if (colors.isDark) 0.10f else 0.16f)
@@ -89,7 +91,11 @@ internal fun TodayAmbientGlow(
     }
     val glowColor by animateColorAsState(
         targetValue = targetColor,
-        animationSpec = CadenceMotion.Effects.colorTween(effectiveSpeed, baseMs = 700),
+        animationSpec = if (reducedMotion) {
+            snap()
+        } else {
+            CadenceMotion.Effects.colorTween(effectiveSpeed, baseMs = 700)
+        },
         label = "todayAmbientGlow",
     )
     Box(
@@ -120,6 +126,7 @@ internal fun TodayBentoBody(
     sourceTag: String,
     viewportClipProvider: () -> Rect?,
     onOpenCourseDetail: (CourseConflictGroup, String) -> Unit,
+    onRequestCourseMenu: (CourseConflictGroup, String, String) -> Unit,
 ) {
     val colors = LocalLinenColors.current
     val haptics = LocalLinenHaptics.current
@@ -170,6 +177,20 @@ internal fun TodayBentoBody(
                     spanEndNode = course.endNode,
                 ),
                 sourceTag,
+            )
+        }
+    }
+    val requestMenu: (TodayCourseUi) -> Unit = remember(onRequestCourseMenu, sourceTag) {
+        { course ->
+            onRequestCourseMenu(
+                CourseConflictGroup(
+                    primary = course.item,
+                    allItems = listOf(course.item),
+                    spanStartNode = course.startNode,
+                    spanEndNode = course.endNode,
+                ),
+                sourceTag,
+                course.anchorKey(sourceTag),
             )
         }
     }
@@ -272,13 +293,8 @@ internal fun TodayBentoBody(
                 )
             }
         }
-        Spacer(Modifier.height(12.dp))
-        LinenFullDivider()
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(top = 10.dp),
-        ) {
+        Spacer(Modifier.height(16.dp))
+        Row(modifier = Modifier.fillMaxWidth()) {
             BentoMetric(value = uiCourses.size.toString(), label = "今日堂数", modifier = Modifier.weight(1f))
             BentoMetric(value = totalPeriods.toString(), label = "总课时", modifier = Modifier.weight(1f))
             BentoMetric(value = labCount.toString(), label = "实验课程", modifier = Modifier.weight(1f))
@@ -298,6 +314,7 @@ internal fun TodayBentoBody(
                 sourceTag = sourceTag,
                 viewportClipProvider = viewportClipProvider,
                 onClick = { openDetail(course) },
+                onLongClick = { requestMenu(course) },
             )
         }
     }
@@ -367,11 +384,20 @@ private fun TodayBentoCourseCard(
     sourceTag: String,
     viewportClipProvider: () -> Rect?,
     onClick: () -> Unit,
+    onLongClick: () -> Unit,
 ) {
     val colors = LocalLinenColors.current
     val interaction = remember { MutableInteractionSource() }
+    val anchorKey = course.anchorKey(sourceTag)
     val isDone = phase == TodayCoursePhase.DONE
     val isOngoing = phase == TodayCoursePhase.ONGOING
+    val isMenuFocused = LocalActiveContextMenuAnchorKey.current == anchorKey
+    val reducedMotion = rememberReducedMotion()
+    val cardAlpha by animateFloatAsState(
+        targetValue = if (isDone && !isMenuFocused) 0.55f else 1f,
+        animationSpec = if (reducedMotion) snap() else tween(durationMillis = 160),
+        label = "bentoCourseCardAlpha",
+    )
     val isLab = course.isLab
     val cardBg = if (isLab) labCardTint else colors.card
     // 已完成卡片整体以 0.55f 合成在 paper 上，锚点底色同步按真实视觉合成色对齐，避免落位亮暗跳变
@@ -386,16 +412,15 @@ private fun TodayBentoCourseCard(
         modifier = Modifier
             .fillMaxWidth()
             .motionAnchor(
-                key = course.anchorKey(sourceTag),
+                key = anchorKey,
                 cornerRadiusDp = 20f,
                 surfaceColor = anchorSurfaceColor,
                 accentColor = Color.Transparent,
                 viewportClipProvider = viewportClipProvider,
                 respectBottomOccludingBar = true,
             )
-            .motionPressScale()
-            .linenPressScale(interaction, pressedScale = 0.985f)
-            .graphicsLayer { alpha = if (isDone) 0.55f else 1f }
+            .motionPressScale(suppressPressed = isMenuFocused)
+            .graphicsLayer { alpha = cardAlpha }
             .linenBentoCardSurface(
                 shape = TodayCourseShape,
                 backgroundColor = cardBg,
@@ -403,11 +428,12 @@ private fun TodayBentoCourseCard(
                 darkBorderWidth = borderWidth,
                 darkBorderColor = borderColor,
             )
-            .clickable(
+            .combinedClickable(
                 interactionSource = interaction,
                 indication = null,
                 role = Role.Button,
                 onClick = onClick,
+                onLongClick = onLongClick,
             )
             .drawBehind {
                 val x = 6.dp.toPx()

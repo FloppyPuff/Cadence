@@ -20,6 +20,7 @@ import dagger.hilt.InstallIn
 import dagger.hilt.android.EntryPointAccessors
 import dagger.hilt.components.SingletonComponent
 import kotlinx.coroutines.flow.first
+import java.time.LocalDate
 
 @EntryPoint
 @InstallIn(SingletonComponent::class)
@@ -85,10 +86,11 @@ object WidgetDeepLinks {
         scheduleId: Long,
         courseId: Long,
         nodeId: Long,
+        date: LocalDate? = null,
     ): Action {
         val intent = Intent(context, MainActivity::class.java).apply {
             action = Intent.ACTION_VIEW
-            data = Uri.parse("$SCHEME://course/$courseId/node/$nodeId?scheduleId=$scheduleId")
+            data = buildCourseUri(scheduleId, courseId, nodeId, date)
             flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
         }
         return actionStartActivity(intent)
@@ -99,10 +101,26 @@ object WidgetDeepLinks {
         scheduleId: Long,
         courseId: Long,
         nodeId: Long,
+        date: LocalDate? = null,
     ): Intent = Intent(context, MainActivity::class.java).apply {
         action = Intent.ACTION_VIEW
-        data = Uri.parse("$SCHEME://course/$courseId/node/$nodeId?scheduleId=$scheduleId")
+        data = buildCourseUri(scheduleId, courseId, nodeId, date)
         flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
+    }
+
+    private fun buildCourseUri(
+        scheduleId: Long,
+        courseId: Long,
+        nodeId: Long,
+        date: LocalDate?,
+    ): Uri {
+        val builder = Uri.parse("$SCHEME://course/$courseId/node/$nodeId")
+            .buildUpon()
+            .appendQueryParameter("scheduleId", scheduleId.toString())
+        if (date != null) {
+            builder.appendQueryParameter("date", date.toString())
+        }
+        return builder.build()
     }
 }
 

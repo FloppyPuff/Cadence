@@ -37,6 +37,7 @@ import dagger.hilt.android.EntryPointAccessors
 import dagger.hilt.components.SingletonComponent
 import kotlinx.coroutines.flow.first
 import java.time.Duration
+import java.time.Instant
 import java.time.LocalDateTime
 import java.time.LocalTime
 import java.time.ZoneId
@@ -95,9 +96,13 @@ object ReminderScheduler {
 
     private const val REQUEST_CODE_NEXT_ALARM = 61001
     private const val REQUEST_CODE_LIVE_PULSE = 61002
+    private const val REQUEST_CODE_LIVE_DISMISS = 61003
     const val NOTIFICATION_ID_LIVE_UPDATE = 61900
     private const val NOTIFICATION_ID_TEST_LIVE_UPDATE = 61998
     private const val TAG = "CadenceReminder"
+
+    /** 用户手动划掉/移除流体云时由通知 deleteIntent 触发，用于在活跃课程期内静默恢复 */
+    const val ACTION_LIVE_UPDATE_DISMISSED = "app.cadence.android.action.LIVE_UPDATE_DISMISSED"
 
     /** 最近一次构建的实况通知：供前台哨兵 startForeground 复用同一个通知槽位 */
     @Volatile
@@ -276,6 +281,7 @@ object ReminderScheduler {
                     scheduleId = next.scheduleId,
                     courseId = next.courseId,
                     nodeId = next.nodeId,
+                    date = next.classStartDateTime.toLocalDate(),
                 ),
                 PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
             )
@@ -360,7 +366,7 @@ object ReminderScheduler {
 
     /**
      * 课中离散脉冲链（requestCode 61002）：
-     * - 仅当流体云仍在状态栏时才继续排程；用户已手动划掉则停止补发，绝不周期性复活打扰；
+     * - 若流体云仍在状态栏则仅刷新进度；若已被用户划掉/系统清理则静默补发恢复；
      * - 使用 [AlarmManager.setExactAndAllowWhileIdle]，**不使用 setAlarmClock**，避免状态栏闹钟图标闪烁。
      */
     suspend fun scheduleLivePulseNext(context: Context, requireVisible: Boolean = true) {
@@ -533,13 +539,10 @@ object ReminderScheduler {
                     manager.activeNotifications.any { it.id == NOTIFICATION_ID_LIVE_UPDATE }
                 }.getOrDefault(false)
 
-                // 5 分钟脉冲：仅更新仍在状态栏的通知；用户已手动划掉则静默放弃、停链并释放最小 FGS，恢复零常驻
+                // 5 分钟脉冲：通知仍在状态栏则刷新进度；若被划掉/清理则静默补发恢复（deleteIntent 未达时的兜底）
                 if (pulseOnly && !alreadyShowing) {
-                    lastLiveUpdateNotification = null
-                    clearGuardSnapshot(appContext)
-                    cancelLivePulse(appContext)
-                    LiveReminderTaskGuardService.stopIfIdle(appContext)
-                    return false
+                    Log.i(TAG, "live update missing on pulse, restoring silently")
+                    lastPostedPhaseKey = null
                 }
 
                 if (!forceFromAlarm && !forceRestore && !pulseOnly && !alreadyShowing) {
@@ -617,6 +620,13 @@ object ReminderScheduler {
             scheduleId = payload.scheduleId,
             courseId = payload.courseId,
             nodeId = payload.nodeId,
+            date = if (payload.classStartMillis > 0L) {
+                Instant.ofEpochMilli(payload.classStartMillis)
+                    .atZone(ZoneId.systemDefault())
+                    .toLocalDate()
+            } else {
+                null
+            },
         )
         val contentPending = PendingIntent.getActivity(
             context,
@@ -685,6 +695,7 @@ object ReminderScheduler {
             .setAutoCancel(false)
             .setTimeoutAfter(timeoutMs)
             .setContentIntent(contentPending)
+            .setDeleteIntent(buildLiveDismissRestorePending(context))
             .setSilent(silent)
         if (countdownTargetMs != null) {
             fallbackBuilder
@@ -704,6 +715,19 @@ object ReminderScheduler {
             NotificationManagerCompat.from(context).notify(notificationId, notification)
         }.isSuccess
         if (posted) onLiveUpdatePosted(context, effectiveEndMs, notification)
+    }
+
+    private fun buildLiveDismissRestorePending(context: Context): PendingIntent {
+        val appContext = context.applicationContext
+        val intent = Intent(appContext, ClassReminderReceiver::class.java).apply {
+            action = ACTION_LIVE_UPDATE_DISMISSED
+        }
+        return PendingIntent.getBroadcast(
+            appContext,
+            REQUEST_CODE_LIVE_DISMISS,
+            intent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
     }
 
     /** 投递成功后的统一收尾：缓存通知实体 + 写快照 + 启动前台哨兵 */
@@ -781,6 +805,7 @@ object ReminderScheduler {
             .setAutoCancel(false)
             .setTimeoutAfter(timeoutMs)
             .setContentIntent(contentPending)
+            .setDeleteIntent(buildLiveDismissRestorePending(context))
 
         // 平台 Builder 无 setSilent：按 NotificationCompat 的等价做法静音（无声/无振动/无横幅）。
         // 恢复与 5 分钟脉冲必须绝对静默，只有首次课前提醒允许正常提示。
@@ -1019,6 +1044,7 @@ object ReminderScheduler {
             scheduleId = scheduleId,
             courseId = upcoming?.courseId ?: -1L,
             nodeId = upcoming?.nodeId ?: -1L,
+            date = upcoming?.classStartDateTime?.toLocalDate(),
         )
         val pending = PendingIntent.getActivity(
             context,

@@ -1,6 +1,9 @@
 package app.cadence.android.ui.importexport
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.snap
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -8,6 +11,7 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -21,6 +25,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.Icons
@@ -31,6 +36,7 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateListOf
@@ -43,7 +49,9 @@ import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.zIndex
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -54,18 +62,21 @@ import app.cadence.android.data.parser.ParsedCourseItem
 import app.cadence.android.data.parser.PdfParseResult
 import app.cadence.android.data.parser.WeeksExpressionParser
 import app.cadence.android.domain.util.WeekRangeFormatter
+import app.cadence.android.ui.components.JellyInteractive
+import app.cadence.android.ui.components.JellyTouchSpec
 import app.cadence.android.ui.components.LinenBackButton
 import app.cadence.android.ui.components.LinenFormCaption
 import app.cadence.android.ui.components.LinenGroupedCard
-import app.cadence.android.ui.components.LinenInsetDivider
 import app.cadence.android.ui.components.LinenModalBottomSheet
 import app.cadence.android.ui.components.LinenPill
 import app.cadence.android.ui.components.LinenPillTone
 import app.cadence.android.ui.components.LinenPrimaryButton
 import app.cadence.android.ui.components.LinenRuledSectionHead
 import app.cadence.android.ui.components.LinenSecondaryButton
+import app.cadence.android.ui.components.LinenSecondaryTopBar
 import app.cadence.android.ui.components.LinenStaggeredItem
 import app.cadence.android.ui.components.LinenStatusBadge
+import app.cadence.android.ui.components.LinenStatusBadgeTone
 import app.cadence.android.ui.components.LinenSwitchRow
 import app.cadence.android.ui.components.linenPressScale
 import app.cadence.android.ui.haptics.LocalLinenHaptics
@@ -74,6 +85,7 @@ import app.cadence.android.ui.theme.LinenCobaltSpacing
 import app.cadence.android.ui.theme.LinenCobaltTypography
 import app.cadence.android.ui.theme.LinenUiFont
 import app.cadence.android.ui.theme.LocalLinenColors
+import app.cadence.android.ui.theme.rememberReducedMotion
 
 @Composable
 fun PdfImportReviewScreen(
@@ -88,7 +100,30 @@ fun PdfImportReviewScreen(
 
     val colors = LocalLinenColors.current
     val haptics = LocalLinenHaptics.current
+    val reducedMotion = rememberReducedMotion()
     val topHairline = colors.hairline.copy(alpha = 0.72f)
+    val listState = rememberLazyListState()
+    val topDividerThresholdPx = with(LocalDensity.current) { 6.dp.toPx() }
+    val showTopDivider by remember(listState, topDividerThresholdPx) {
+        derivedStateOf {
+            listState.firstVisibleItemIndex > 0 ||
+                listState.firstVisibleItemScrollOffset > topDividerThresholdPx
+        }
+    }
+    val showBottomDivider by remember(listState) {
+        derivedStateOf { listState.canScrollForward }
+    }
+    val bottomDividerAlpha by animateFloatAsState(
+        targetValue = if (showBottomDivider) 1f else 0f,
+        animationSpec = if (reducedMotion) {
+            snap()
+        } else if (showBottomDivider) {
+            tween(durationMillis = 160)
+        } else {
+            tween(durationMillis = 110)
+        },
+        label = "pdfBottomDividerAlpha",
+    )
 
     val editableItems = remember(parseResult) {
         mutableStateListOf<ParsedCourseItem>().apply { addAll(parseResult.items) }
@@ -129,49 +164,26 @@ fun PdfImportReviewScreen(
             .fillMaxSize()
             .background(colors.paper),
     ) {
-        // 顶栏
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .zIndex(4f)
-                .drawBehind {
-                    drawRect(colors.paper)
-                    val lineH = 0.5.dp.toPx()
-                    drawRect(
-                        color = topHairline,
-                        topLeft = Offset(0f, size.height - lineH),
-                        size = Size(size.width, lineH),
+        LinenSecondaryTopBar(
+            title = "核对解析结果",
+            onBack = onBack,
+            subtitle = "共 ${editableItems.size} 条时段 · 合并为 $uniqueCourseCount 门课",
+            showDivider = showTopDivider,
+            actions = {
+                if (warningCount > 0) {
+                    LinenPill(text = "$warningCount 项待核对", tone = LinenPillTone.DANGER)
+                } else if (editableItems.isNotEmpty()) {
+                    LinenStatusBadge(
+                        text = "全部高置信度",
+                        tone = LinenStatusBadgeTone.SUCCESS,
                     )
                 }
-                .statusBarsPadding()
-                .padding(horizontal = LinenCobaltSpacing.margin, vertical = 10.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            LinenBackButton(onClick = onBack)
-            Spacer(Modifier.width(12.dp))
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = "核对解析结果",
-                    color = colors.ink,
-                    style = LinenCobaltTypography.sectionHead,
-                    maxLines = 1,
-                )
-                Text(
-                    text = "共 ${editableItems.size} 条时段 · 合并为 $uniqueCourseCount 门课",
-                    color = colors.secondary,
-                    style = LinenCobaltTypography.rowSub,
-                    maxLines = 1,
-                )
-            }
-            if (warningCount > 0) {
-                LinenPill(text = "$warningCount 项待核对", tone = LinenPillTone.DANGER)
-            } else if (editableItems.isNotEmpty()) {
-                LinenStatusBadge(text = "全部高置信度", isSuccess = true)
-            }
-        }
+            },
+        )
 
         // 解析结果滚动列表
         LazyColumn(
+            state = listState,
             modifier = Modifier
                 .fillMaxWidth()
                 .weight(1f)
@@ -182,8 +194,14 @@ fun PdfImportReviewScreen(
                 Spacer(Modifier.height(14.dp))
                 Column(modifier = Modifier.widthIn(max = 560.dp).fillMaxWidth()) {
                     LinenGroupedCard {
-                        Column(modifier = Modifier.padding(LinenCobaltSpacing.cardPadding)) {
-                            LinenFormCaption(text = "若导入为新课表，使用此名称")
+                        Column(
+                            modifier = Modifier.padding(
+                                start = LinenCobaltSpacing.cardPadding,
+                                end = LinenCobaltSpacing.cardPadding,
+                                top = LinenCobaltSpacing.cardPadding,
+                            ),
+                        ) {
+                            LinenFormCaption(text = "新课表名称")
                             Box(
                                 modifier = Modifier
                                     .fillMaxWidth()
@@ -203,10 +221,10 @@ fun PdfImportReviewScreen(
                                 )
                             }
                         }
-                        LinenInsetDivider()
+                        Spacer(Modifier.height(LinenCobaltSpacing.cardBlockGap))
                         LinenSwitchRow(
                             icon = Icons.AutoMirrored.Rounded.MergeType,
-                            label = "同名课程自动归并为一课多时段",
+                            label = "同名课程自动归并",
                             checked = mergeSameName,
                             onCheckedChange = { mergeSameName = it },
                         )
@@ -222,7 +240,7 @@ fun PdfImportReviewScreen(
                         ) {
                             Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
                                 Text(
-                                    text = "检测到 ${parseResult.unscheduledNotes.size} 门无固定节次「其他课程」（不写入网格）：",
+                                    text = "无固定节次「其他课程」${parseResult.unscheduledNotes.size} 门：",
                                     color = colors.cobalt,
                                     style = LinenCobaltTypography.caption.copy(fontWeight = FontWeight.SemiBold),
                                 )
@@ -239,7 +257,7 @@ fun PdfImportReviewScreen(
 
                     Spacer(Modifier.height(16.dp))
                     LinenRuledSectionHead(
-                        title = "已解析课程时段（点击可微调或移除）",
+                        title = "已解析课程时段",
                         countText = "${editableItems.size} 条",
                     )
                 }
@@ -261,7 +279,7 @@ fun PdfImportReviewScreen(
                             )
                             Spacer(Modifier.height(4.dp))
                             Text(
-                                text = "该 PDF 可能是纯扫描图片而非可选中文本，建议直接从教务系统导出文字版 PDF。",
+                                text = "仅支持包含可选中文本的 PDF",
                                 color = colors.secondary,
                                 style = LinenCobaltTypography.rowSub,
                             )
@@ -303,7 +321,13 @@ fun PdfImportReviewScreen(
                 .fillMaxWidth()
                 .drawBehind {
                     drawRect(colors.card)
-                    drawRect(topHairline, Offset.Zero, Size(size.width, 0.75.dp.toPx()))
+                    if (bottomDividerAlpha > 0.005f) {
+                        drawRect(
+                            color = topHairline.copy(alpha = topHairline.alpha * bottomDividerAlpha),
+                            topLeft = Offset.Zero,
+                            size = Size(size.width, 0.75.dp.toPx()),
+                        )
+                    }
                 }
                 .navigationBarsPadding()
                 .padding(horizontal = LinenCobaltSpacing.margin, vertical = 12.dp),
@@ -338,7 +362,7 @@ fun PdfImportReviewScreen(
                 )
             }
             Text(
-                text = "当前课表：$activeScheduleName · 若最大节数超过现有设置将自动适配",
+                text = "当前课表：$activeScheduleName",
                 color = colors.tertiary,
                 style = LinenCobaltTypography.caption,
                 maxLines = 1,
@@ -380,7 +404,7 @@ private fun ParsedCourseReviewCard(
         "${item.startNode}-${item.endNode}节"
     }
 
-    LinenGroupedCard {
+    LinenGroupedCard(clipContent = false) {
         Column(modifier = Modifier.padding(14.dp)) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -398,7 +422,7 @@ private fun ParsedCourseReviewCard(
                 if (hasWarn) {
                     LinenPill(text = "待核对", tone = LinenPillTone.DANGER)
                 } else {
-                    LinenStatusBadge(text = "通过", isSuccess = true)
+                    LinenStatusBadge(text = "通过", tone = LinenStatusBadgeTone.SUCCESS)
                 }
             }
             Spacer(Modifier.height(6.dp))
@@ -420,7 +444,7 @@ private fun ParsedCourseReviewCard(
                 text = listOfNotNull(
                     item.room.takeIf { it.isNotBlank() }?.let { "地点：$it" },
                     item.teacher.takeIf { it.isNotBlank() }?.let { "教师：$it" },
-                ).joinToString("  ·  ").ifEmpty { "地点与教师未识别（可点击编辑补充）" },
+                ).joinToString("  ·  ").ifEmpty { "地点与教师未识别" },
                 color = colors.secondary,
                 style = LinenCobaltTypography.rowSub,
                 maxLines = 2,
@@ -435,7 +459,7 @@ private fun ParsedCourseReviewCard(
                         .padding(horizontal = 10.dp, vertical = 5.dp),
                 ) {
                     Text(
-                        text = "提示：${item.warnings.joinToString("、")}",
+                        text = item.warnings.joinToString("、"),
                         color = colors.danger,
                         style = LinenCobaltTypography.caption,
                     )
@@ -463,30 +487,29 @@ private fun ReviewRowAction(
     isDanger: Boolean = false,
 ) {
     val colors = LocalLinenColors.current
-    val interaction = remember { MutableInteractionSource() }
     val bg = if (isDanger) colors.dangerSoft else colors.well
     val fg = if (isDanger) colors.danger else colors.text
 
-    Row(
-        modifier = Modifier
-            .linenPressScale(interaction, pressedScale = 0.94f)
-            .background(bg, CircleShape)
-            .clickable(
-                interactionSource = interaction,
-                indication = null,
-                role = Role.Button,
-                onClick = onClick,
-            )
-            .padding(horizontal = 10.dp, vertical = 5.dp),
-        verticalAlignment = Alignment.CenterVertically,
+    JellyInteractive(
+        spec = JellyTouchSpec.CardAction,
+        shape = CircleShape,
+        luminousOverlayColor = Color.Transparent,
+        luminousRimColor = Color.Transparent,
+        onClick = onClick,
+        surfaceModifier = Modifier.background(bg, CircleShape),
+        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 5.dp),
+        hapticOnPress = false,
+        hapticOnClick = false,
     ) {
-        Icon(imageVector = icon, contentDescription = null, tint = fg, modifier = Modifier.size(14.dp))
-        Spacer(Modifier.width(4.dp))
-        Text(
-            text = label,
-            color = fg,
-            style = LinenCobaltTypography.caption.copy(fontWeight = FontWeight.SemiBold),
-        )
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Icon(imageVector = icon, contentDescription = null, tint = fg, modifier = Modifier.size(14.dp))
+            Spacer(Modifier.width(4.dp))
+            Text(
+                text = label,
+                color = fg,
+                style = LinenCobaltTypography.caption.copy(fontWeight = FontWeight.SemiBold),
+            )
+        }
     }
 }
 
@@ -527,7 +550,7 @@ private fun ParsedItemQuickEditSheet(
         Spacer(Modifier.height(14.dp))
 
         LinenFormCaption(text = "课程名称")
-        SheetFieldInput(value = name, onValueChange = { name = it }, placeholder = "课程名")
+        SheetFieldInput(value = name, onValueChange = { name = it })
 
         Spacer(Modifier.height(12.dp))
         LinenFormCaption(text = "上课星期")
@@ -537,13 +560,19 @@ private fun ParsedItemQuickEditSheet(
         ) {
             for (d in 1..7) {
                 val sel = dayOfWeek == d
+                val interaction = remember { MutableInteractionSource() }
                 Box(
                     modifier = Modifier
                         .weight(1f)
                         .height(34.dp)
+                        .linenPressScale(interaction, pressedScale = 0.92f)
                         .background(if (sel) colors.cobaltFill else colors.card, LinenCobaltRadius.FieldShape)
                         .border(0.75.dp, if (sel) colors.cobaltFill else colors.hairline, LinenCobaltRadius.FieldShape)
-                        .clickable(role = Role.RadioButton) {
+                        .clickable(
+                            interactionSource = interaction,
+                            indication = null,
+                            role = Role.RadioButton,
+                        ) {
                             haptics.tick()
                             dayOfWeek = d
                         },
@@ -573,7 +602,7 @@ private fun ParsedItemQuickEditSheet(
         }
 
         Spacer(Modifier.height(12.dp))
-        LinenFormCaption(text = "周次（支持 1-16周 / 1-9周(单) / 2,7-11周）")
+        LinenFormCaption(text = "周次")
         SheetFieldInput(value = weeksExpr, onValueChange = { weeksExpr = it }, placeholder = "1-16周")
         Spacer(Modifier.height(4.dp))
         Text(
@@ -586,11 +615,11 @@ private fun ParsedItemQuickEditSheet(
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             Column(modifier = Modifier.weight(1f)) {
                 LinenFormCaption(text = "教室")
-                SheetFieldInput(value = room, onValueChange = { room = it }, placeholder = "北3A203")
+                SheetFieldInput(value = room, onValueChange = { room = it })
             }
             Column(modifier = Modifier.weight(1f)) {
                 LinenFormCaption(text = "教师")
-                SheetFieldInput(value = teacher, onValueChange = { teacher = it }, placeholder = "张老师")
+                SheetFieldInput(value = teacher, onValueChange = { teacher = it })
             }
         }
 
@@ -630,7 +659,7 @@ private fun ParsedItemQuickEditSheet(
 private fun SheetFieldInput(
     value: String,
     onValueChange: (String) -> Unit,
-    placeholder: String,
+    placeholder: String? = null,
 ) {
     val colors = LocalLinenColors.current
     Box(
@@ -642,7 +671,7 @@ private fun SheetFieldInput(
             .padding(horizontal = 12.dp),
         contentAlignment = Alignment.CenterStart,
     ) {
-        if (value.isEmpty()) {
+        if (value.isEmpty() && !placeholder.isNullOrEmpty()) {
             Text(text = placeholder, color = colors.tertiary, style = LinenCobaltTypography.body)
         }
         BasicTextField(

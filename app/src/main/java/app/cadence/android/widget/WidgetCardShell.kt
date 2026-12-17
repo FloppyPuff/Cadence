@@ -21,18 +21,28 @@ import androidx.glance.unit.ColorProvider
  */
 @Composable
 fun WidgetCardShell(
-    palette: ResolvedWidgetPalette,
+    palette: WidgetPalettePair,
     contentPadding: Dp,
     rootClick: Action? = null,
+    trayTint: ColorProvider? = null,
     content: @Composable () -> Unit,
 ) {
     val baseModifier = GlanceModifier
         .fillMaxSize()
         .cornerRadius(20.dp)
-        .background(ColorProvider(palette.background))
+        .background(palette.background)
         .let { if (rootClick != null) it.clickable(rootClick) else it }
 
     Box(modifier = baseModifier) {
+        // 可选托盘压暗层：仅 2×2 等需要双层层次的组件显式传入，默认 null 保持其他组件原样
+        if (trayTint != null) {
+            Box(
+                modifier = GlanceModifier
+                    .fillMaxSize()
+                    .cornerRadius(20.dp)
+                    .background(trayTint),
+            ) {}
+        }
         Box(
             modifier = GlanceModifier
                 .fillMaxSize()

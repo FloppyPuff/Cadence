@@ -19,6 +19,7 @@ import app.cadence.android.widget.WidgetDeepLinks
 import dagger.hilt.android.AndroidEntryPoint
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import java.time.LocalDate
 
 @AndroidEntryPoint
 class MainActivity : ComponentActivity() {
@@ -127,15 +128,19 @@ class MainActivity : ComponentActivity() {
                 }
             }
             "course" -> {
-                // cadence://course/{courseId}/node/{nodeId}?scheduleId={scheduleId}
+                // cadence://course/{courseId}/node/{nodeId}?scheduleId={scheduleId}&date={yyyy-MM-dd}
                 val segs = uri.pathSegments
                 val courseId = segs.getOrNull(0)?.toLongOrNull()
                 val nodeId = segs.getOrNull(2)?.toLongOrNull()
                 val scheduleId = uri.getQueryParameter("scheduleId")?.toLongOrNull()
+                val date = uri.getQueryParameter("date")?.let { raw ->
+                    runCatching { LocalDate.parse(raw) }.getOrNull()
+                }
                 pendingDeepLink.value = DeepLinkRequest(
                     scheduleId = scheduleId?.takeIf { it > 0L },
                     courseId = courseId?.takeIf { it > 0L },
                     nodeId = nodeId?.takeIf { it > 0L },
+                    date = date,
                 )
             }
         }

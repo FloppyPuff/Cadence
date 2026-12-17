@@ -2,6 +2,8 @@ package app.cadence.android.ui.components
 
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.SpringSpec
+import androidx.compose.animation.core.VectorConverter
+import androidx.compose.animation.core.spring
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Box
@@ -22,7 +24,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.composed
 import androidx.compose.ui.zIndex
 import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Outline
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.drawOutline
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -37,13 +42,17 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import app.cadence.android.ui.haptics.LocalLinenHaptics
 import app.cadence.android.ui.motion.rememberEffectiveMotionSpeed
 import app.cadence.android.ui.theme.CadenceMotion
+import app.cadence.android.ui.theme.rememberReducedMotion
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlin.math.abs
 import kotlin.math.hypot
@@ -66,43 +75,43 @@ data class JellyTouchSpec(
     val scrollSafe: Boolean = true,
 ) {
     companion object {
-        /** 顶栏紧凑按钮：极轻克制按压微缩 0.985f */
+        /** 顶栏圆形按钮：沉稳重手磁吸跟手 + 轻悬浮微膨 */
         val Circular = JellyTouchSpec(
-            maxOffset = 2.dp,
-            dampingFactor = 160.dp,
-            maxStretch = 0.015f,
+            maxOffset = 4.dp,
+            dampingFactor = 84.dp,
+            maxStretch = 0.030f,
             areaMode = JellyAreaMode.CIRCULAR,
-            pressSwellScale = 0.985f,
+            pressSwellScale = 1.025f,
             scrollSafe = false,
         )
 
-        /** 顶栏小操作键 / 悬浮反色键：0.985f 利落实体按压反馈 */
+        /** 顶栏胶囊 / TodayCornerFab / 回到本周悬浮胶囊 */
         val TopBarCapsule = JellyTouchSpec(
-            maxOffset = 1.5.dp,
-            dampingFactor = 140.dp,
-            maxStretch = 0.01f,
+            maxOffset = 4.5.dp,
+            dampingFactor = 95.dp,
+            maxStretch = 0.024f,
             areaMode = JellyAreaMode.TEXT_CAPSULE,
-            pressSwellScale = 0.985f,
+            pressSwellScale = 1.02f,
             scrollSafe = false,
         )
 
-        /** 宽矩形主/次/危险按钮：0.985f 轻量微缩 + 滚动安全 */
+        /** 页内宽按钮：实心块按压内收 + 滚动安全 */
         val WideButton = JellyTouchSpec(
-            maxOffset = 1.5.dp,
-            dampingFactor = 140.dp,
-            maxStretch = 0.008f,
+            maxOffset = 3.dp,
+            dampingFactor = 72.dp,
+            maxStretch = 0.016f,
             areaMode = JellyAreaMode.TEXT_CAPSULE,
-            pressSwellScale = 0.985f,
+            pressSwellScale = 0.98f,
             scrollSafe = true,
         )
 
-        /** 卡片内操作按钮（复制 / 编辑 / 删除 / 样式 / 添加）：0.985f 微缩 + 滚动安全 */
+        /** 卡片内操作按钮：内收按压 + 滚动安全 */
         val CardAction = JellyTouchSpec(
-            maxOffset = 1.5.dp,
-            dampingFactor = 135.dp,
-            maxStretch = 0.01f,
+            maxOffset = 3.5.dp,
+            dampingFactor = 75.dp,
+            maxStretch = 0.020f,
             areaMode = JellyAreaMode.TEXT_CAPSULE,
-            pressSwellScale = 0.985f,
+            pressSwellScale = 0.98f,
             scrollSafe = true,
         )
     }
@@ -114,11 +123,16 @@ data class JellyTouchSpec(
  */
 @Stable
 class JellyTouchState {
-    val offsetX = Animatable(0f)
-    val offsetY = Animatable(0f)
+    /** 拖拽期同步写入的位移状态；仅在绘制阶段读取，零重组。 */
+    var offset: Offset by mutableStateOf(Offset.Zero)
+        private set
     val pressProgress = Animatable(0f)
 
-    /** 仅在按下与回弹完全归位时切换两次，驱动 `zIndex` 置顶避免被同级兄弟遮挡，零逐帧重组。 */
+    /** 仅在释放阶段作为弹簧驱动器，动画帧写回 [offset]。 */
+    private val releaseOffset = Animatable(Offset.Zero, Offset.VectorConverter)
+    private var offsetAnimJob: Job? = null
+
+    /** 仅在按下与归位时切换两次，驱动 `zIndex` 置顶避免被同级兄弟遮挡，零逐帧重组。 */
     var isElevated by mutableStateOf(false)
         private set
     private var gestureGen = 0
@@ -139,42 +153,43 @@ class JellyTouchState {
         }
     }
 
-    internal fun onDragSnap(scope: CoroutineScope, dx: Float, dy: Float, motionOff: Boolean) {
+    /** 拖拽期直接同步赋值，不再为每个 MOVE 启动协程。 */
+    internal fun onDragSnap(dx: Float, dy: Float, motionOff: Boolean) {
         if (motionOff) return
-        scope.launch(start = CoroutineStart.UNDISPATCHED) {
-            offsetX.snapTo(dx)
-        }
-        scope.launch(start = CoroutineStart.UNDISPATCHED) {
-            offsetY.snapTo(dy)
-        }
+        offsetAnimJob?.cancel()
+        offset = Offset(dx, dy)
     }
 
     internal fun onRelease(
         scope: CoroutineScope,
         motionOff: Boolean,
         reboundSpring: SpringSpec<Float>,
-        offsetReboundSpring: SpringSpec<Float> = reboundSpring,
-        initialVelocityX: Float = 0f,
-        initialVelocityY: Float = 0f,
+        offsetReboundSpring: SpringSpec<Offset>,
+        initialVelocity: Offset = Offset.Zero,
     ) {
-        val safeVx = if (initialVelocityX.isFinite()) initialVelocityX else 0f
-        val safeVy = if (initialVelocityY.isFinite()) initialVelocityY else 0f
+        val safeVx = if (initialVelocity.x.isFinite()) initialVelocity.x else 0f
+        val safeVy = if (initialVelocity.y.isFinite()) initialVelocity.y else 0f
+        val safeVelocity = Offset(safeVx, safeVy)
         val gen = gestureGen
-        val j1 = scope.launch {
+        offsetAnimJob?.cancel()
+        val startOffset = offset
+        val jOffset = scope.launch(start = CoroutineStart.UNDISPATCHED) {
             if (motionOff) {
-                offsetX.snapTo(0f)
+                releaseOffset.snapTo(Offset.Zero)
+                offset = Offset.Zero
             } else {
-                offsetX.animateTo(0f, offsetReboundSpring, initialVelocity = safeVx)
+                releaseOffset.snapTo(startOffset)
+                releaseOffset.animateTo(
+                    targetValue = Offset.Zero,
+                    animationSpec = offsetReboundSpring,
+                    initialVelocity = safeVelocity,
+                ) {
+                    offset = value
+                }
             }
         }
-        val j2 = scope.launch {
-            if (motionOff) {
-                offsetY.snapTo(0f)
-            } else {
-                offsetY.animateTo(0f, offsetReboundSpring, initialVelocity = safeVy)
-            }
-        }
-        val j3 = scope.launch {
+        offsetAnimJob = jOffset
+        val jPress = scope.launch(start = CoroutineStart.UNDISPATCHED) {
             if (motionOff) {
                 pressProgress.snapTo(0f)
             } else {
@@ -182,9 +197,8 @@ class JellyTouchState {
             }
         }
         scope.launch {
-            j1.join()
-            j2.join()
-            j3.join()
+            jOffset.join()
+            jPress.join()
             if (gestureGen == gen) {
                 isElevated = false
             }
@@ -208,15 +222,24 @@ fun Modifier.jellyTouchInput(
 ): Modifier = composed {
     val haptics = LocalLinenHaptics.current
     val effectiveSpeed = rememberEffectiveMotionSpeed()
-    val motionOff = !CadenceMotion.isMotionEnabled(effectiveSpeed)
+    val motionOff = rememberReducedMotion()
     val pressSpring = remember(effectiveSpeed) {
         CadenceMotion.interactivePressDown(effectiveSpeed)
     }
     val reboundSpring = remember(effectiveSpeed) {
-        CadenceMotion.interactiveRelease(effectiveSpeed)
+        CadenceMotion.jellyRebound(effectiveSpeed)
     }
     val offsetReboundSpring = remember(effectiveSpeed) {
-        CadenceMotion.interactiveRelease(effectiveSpeed, CadenceMotion.PIXEL_VISIBILITY)
+        spring<Offset>(
+            dampingRatio = CadenceMotion.JELLY_REBOUND_DAMPING,
+            stiffness = CadenceMotion.responseToStiffness(
+                CadenceMotion.effectiveResponse(
+                    CadenceMotion.JELLY_REBOUND_BASE_RESPONSE,
+                    effectiveSpeed,
+                ),
+            ),
+            visibilityThreshold = Offset(0.5f, 0.5f),
+        )
     }
     val scope = rememberCoroutineScope()
     val density = LocalDensity.current
@@ -261,21 +284,27 @@ fun Modifier.jellyTouchInput(
                 velocityTracker.addPosition(down.uptimeMillis, down.position)
                 var hasDragged = false
                 var dragMoveSamples = 0
+                var lastRawDx = 0f
+                var lastRawDy = 0f
 
                 state.onPressStart(scope, motionOff, pressSpring)
                 if (currentHapticOnPress) {
                     haptics.tick()
                 }
 
-                var cancelledByScroll = false
+                var cancelledByGesture = false
                 try {
                     while (true) {
                         val event = awaitPointerEvent(PointerEventPass.Main)
+                        if (event.changes.count { it.pressed } > 1) {
+                            cancelledByGesture = true
+                            break
+                        }
                         val change = event.changes.firstOrNull { it.id == down.id } ?: break
                         velocityTracker.addPosition(change.uptimeMillis, change.position)
 
-                        if (spec.scrollSafe && change.isConsumed) {
-                            cancelledByScroll = true
+                        if (change.isConsumed) {
+                            cancelledByGesture = true
                             break
                         }
 
@@ -287,7 +316,7 @@ fun Modifier.jellyTouchInput(
                                 height = size.height.toFloat(),
                                 slopPx = hitSlopPx,
                             )
-                            val validClick = !cancelledByScroll &&
+                            val validClick = !cancelledByGesture &&
                                 (!spec.scrollSafe || !change.isConsumed) &&
                                 withinHitArea
                             if (validClick) {
@@ -302,6 +331,8 @@ fun Modifier.jellyTouchInput(
 
                         val rawDx = change.position.x - down.position.x
                         val rawDy = change.position.y - down.position.y
+                        lastRawDx = rawDx
+                        lastRawDy = rawDy
                         val dragDist = hypot(rawDx.toDouble(), rawDy.toDouble())
                         if (dragDist > touchSlop * 0.25) {
                             hasDragged = true
@@ -309,53 +340,63 @@ fun Modifier.jellyTouchInput(
                         }
 
                         if (spec.scrollSafe) {
-                            // 嵌入滚动容器时：明显纵向拖动超过阈值或父容器已接管时平滑让位，避免轻微斜拖误弹回
+                            // 嵌入滚动容器时：纵向滚动或外层横向容器接管时立即让位并回弹归零
                             if (abs(rawDy) > touchSlop * 1.6f && abs(rawDy) > abs(rawDx) * 1.35f) {
-                                cancelledByScroll = true
+                                cancelledByGesture = true
+                                break
+                            }
+                            if (abs(rawDx) > touchSlop && abs(rawDx) > abs(rawDy) * 1.35f) {
+                                cancelledByGesture = true
                                 break
                             }
                             val dx = JellyPhysics.rubberBand(rawDx, maxOffsetPx, dampingPx)
                             val dy = JellyPhysics.rubberBand(rawDy, maxOffsetPx, dampingPx)
-                            state.onDragSnap(scope, dx, dy, motionOff)
+                            state.onDragSnap(dx, dy, motionOff)
                         } else {
                             if (dragDist > touchSlop * 0.4) {
                                 change.consume()
                             }
                             val dx = JellyPhysics.rubberBand(rawDx, maxOffsetPx, dampingPx)
                             val dy = JellyPhysics.rubberBand(rawDy, maxOffsetPx, dampingPx)
-                            state.onDragSnap(scope, dx, dy, motionOff)
+                            state.onDragSnap(dx, dy, motionOff)
                         }
                     }
                 } finally {
-                    val releaseVx: Float
-                    val releaseVy: Float
-                    if (!motionOff && hasDragged && dragMoveSamples >= 2 && !cancelledByScroll) {
+                    val releaseVelocity: Offset
+                    if (!motionOff && hasDragged && dragMoveSamples >= 2 && !cancelledByGesture) {
                         val rawVelocity = velocityTracker.calculateVelocity()
                         val maxOffset = maxOffsetPx.coerceAtLeast(1f)
-                        // 按最大形变位移映射到阻尼坐标空间并钳制，快速轻点或极短拖拽安全回退 0f
-                        val dampRatio = (maxOffset / dampingPx.coerceAtLeast(1f)).coerceIn(0.01f, 0.25f)
-                        val maxClampedPxPerSec = maxOffset * 10f
-                        releaseVx = if (rawVelocity.x.isFinite()) {
-                            (rawVelocity.x * dampRatio).coerceIn(-maxClampedPxPerSec, maxClampedPxPerSec)
+                        val maxClampedPxPerSec = maxOffset * 12f
+                        val lastRawX = lastRawDx
+                        val lastRawY = lastRawDy
+                        val releaseVx = if (rawVelocity.x.isFinite()) {
+                            (rawVelocity.x * JellyPhysics.rubberBandDerivative(
+                                lastRawX,
+                                maxOffset,
+                                dampingPx,
+                            )).coerceIn(-maxClampedPxPerSec, maxClampedPxPerSec)
                         } else {
                             0f
                         }
-                        releaseVy = if (rawVelocity.y.isFinite()) {
-                            (rawVelocity.y * dampRatio).coerceIn(-maxClampedPxPerSec, maxClampedPxPerSec)
+                        val releaseVy = if (rawVelocity.y.isFinite()) {
+                            (rawVelocity.y * JellyPhysics.rubberBandDerivative(
+                                lastRawY,
+                                maxOffset,
+                                dampingPx,
+                            )).coerceIn(-maxClampedPxPerSec, maxClampedPxPerSec)
                         } else {
                             0f
                         }
+                        releaseVelocity = Offset(releaseVx, releaseVy)
                     } else {
-                        releaseVx = 0f
-                        releaseVy = 0f
+                        releaseVelocity = Offset.Zero
                     }
                     state.onRelease(
                         scope = scope,
                         motionOff = motionOff,
                         reboundSpring = reboundSpring,
                         offsetReboundSpring = offsetReboundSpring,
-                        initialVelocityX = releaseVx,
-                        initialVelocityY = releaseVy,
+                        initialVelocity = releaseVelocity,
                     )
                 }
             }
@@ -373,14 +414,22 @@ fun Modifier.jellySurfaceTransform(
     luminousOverlayColor: Color,
     luminousRimColor: Color = Color.Unspecified,
 ): Modifier = composed {
-    val motionOff = !CadenceMotion.isMotionEnabled(rememberEffectiveMotionSpeed())
+    val motionOff = rememberReducedMotion()
+    val motionRegistry = app.cadence.android.ui.motion.LocalMotionAnchorRegistry.current
     val density = LocalDensity.current
     val maxOffsetPx = remember(density, spec.maxOffset) { with(density) { spec.maxOffset.toPx() } }
     val rimStroke = remember(density) { Stroke(width = with(density) { 0.75.dp.toPx() }) }
+    val outlineCache = remember(shape) { JellyOutlineCache() }
 
     this.drawWithContent {
-        val dx = if (motionOff) 0f else state.offsetX.value
-        val dy = if (motionOff) 0f else state.offsetY.value
+        // 抓拍源快照当帧输出纯净静止内容：跳过按压缩放与发光/灰层 overlay
+        if (motionRegistry?.isRecordingSourceContent == true) {
+            this@drawWithContent.drawContent()
+            return@drawWithContent
+        }
+        val offset = if (motionOff) Offset.Zero else state.offset
+        val dx = offset.x
+        val dy = offset.y
         val press = state.pressProgress.value.coerceIn(0f, 1.4f)
 
         // 静息态快路径：99% 空闲帧零 JellyStretchTransform 分配、零矩阵压栈
@@ -420,7 +469,7 @@ fun Modifier.jellySurfaceTransform(
 
             val highlightFactor = press.coerceIn(0f, 1f)
             if (highlightFactor > 0.004f) {
-                val outline = shape.createOutline(size, layoutDirection, this)
+                val outline = outlineCache.resolve(shape, size, layoutDirection, this)
                 if (luminousOverlayColor != Color.Unspecified && luminousOverlayColor.alpha > 0f) {
                     drawOutline(
                         outline = outline,
@@ -447,15 +496,14 @@ fun Modifier.jellyContentTransform(
     state: JellyTouchState,
     spec: JellyTouchSpec,
 ): Modifier = composed {
-    val motionOff = !CadenceMotion.isMotionEnabled(rememberEffectiveMotionSpeed())
+    val motionOff = rememberReducedMotion()
     this.graphicsLayer {
         if (motionOff) return@graphicsLayer
-        val dx = state.offsetX.value
-        val dy = state.offsetY.value
+        val offset = state.offset
         val press = state.pressProgress.value.coerceIn(0f, 1.4f)
         val uniformScale = 1f + (spec.pressSwellScale - 1f) * 0.85f * press
-        translationX = dx
-        translationY = dy
+        translationX = offset.x
+        translationY = offset.y
         scaleX = uniformScale
         scaleY = uniformScale
     }
@@ -548,5 +596,36 @@ fun JellyInteractive(
             contentAlignment = Alignment.Center,
             content = content,
         )
+    }
+}
+
+/** 按压高光/描边轮廓轻量缓存：尺寸与形状不变时避免按压逐帧重复 `shape.createOutline`（及连续圆角 Path 重建）。 */
+private class JellyOutlineCache {
+    private var cachedShape: Shape? = null
+    private var cachedSize: Size = Size.Zero
+    private var cachedLayoutDirection: LayoutDirection = LayoutDirection.Ltr
+    private var cachedOutline: Outline? = null
+
+    fun resolve(
+        shape: Shape,
+        size: Size,
+        layoutDirection: LayoutDirection,
+        density: Density,
+    ): Outline {
+        val existing = cachedOutline
+        if (
+            existing != null &&
+            cachedShape == shape &&
+            cachedSize == size &&
+            cachedLayoutDirection == layoutDirection
+        ) {
+            return existing
+        }
+        val created = shape.createOutline(size, layoutDirection, density)
+        cachedShape = shape
+        cachedSize = size
+        cachedLayoutDirection = layoutDirection
+        cachedOutline = created
+        return created
     }
 }

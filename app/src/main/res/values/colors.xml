@@ -1,5 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <color name="linen_paper_launch">#F2F4F8</color>
+    <color name="widget_edge_auto_stroke">#1218181B</color>
+    <color name="widget_inner_card_auto_stroke">#0F18181B</color>
     <color name="ic_launcher_background">#F2F4F8</color>
 </resources>

@@ -41,7 +41,6 @@ import androidx.compose.foundation.pager.PagerState
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.ArrowDownward
@@ -74,8 +73,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.Layout
@@ -120,10 +119,10 @@ import app.cadence.android.ui.components.LinenBottomDockContentSpacer
 import app.cadence.android.ui.components.LinenBottomDockScrim
 import app.cadence.android.ui.components.LinenFloatingReturnCapsule
 import app.cadence.android.ui.components.LinenPebbleTone
-import app.cadence.android.ui.components.LinenTopBarIconButton
+import app.cadence.android.ui.components.LinenTopBarActionCluster
+import app.cadence.android.ui.components.LinenTopBarClusterAction
 import app.cadence.android.ui.components.linenEdgeArrivalHaptics
 import app.cadence.android.ui.components.linenPebbleAnchorColor
-import app.cadence.android.ui.components.linenPebbleSurface
 import app.cadence.android.ui.components.linenPressScale
 import app.cadence.android.ui.haptics.LocalLinenHaptics
 import app.cadence.android.ui.motion.BindMotionPagerDismiss
@@ -131,12 +130,12 @@ import app.cadence.android.ui.motion.BindMotionScrollDismiss
 import app.cadence.android.ui.motion.LocalMotionAnchorRegistry
 import app.cadence.android.ui.motion.LocalMotionSilentScroll
 import app.cadence.android.ui.motion.LocalMotionTabIndex
-import app.cadence.android.ui.motion.MotionSpeedPreset
 import app.cadence.android.ui.motion.SharedMotionKeys
 import app.cadence.android.ui.motion.motionAnchor
 import app.cadence.android.ui.motion.motionPressScale
 import app.cadence.android.ui.motion.rememberEffectiveMotionSpeed
 import app.cadence.android.ui.theme.CadenceMotion
+import app.cadence.android.ui.theme.ContinuousRoundedCornerShape
 import app.cadence.android.ui.theme.DisplayFontFamily
 import app.cadence.android.ui.theme.LinenCobaltRadius
 import app.cadence.android.ui.theme.LinenCobaltSpacing
@@ -156,6 +155,7 @@ import java.time.LocalTime
 
 private val TIME_AXIS_WIDTH_FULL = 42.dp
 private val TIME_AXIS_WIDTH_COMPACT = 26.dp
+private val TodayColumnHighlightShape = ContinuousRoundedCornerShape(10.dp)
 
 private val HeaderDateNormalStyle = LinenCobaltTypography.chartLabel.copy(
     fontSize = 12.sp,
@@ -245,6 +245,7 @@ fun WeekScheduleScreen(
     onJumpToTodayTab: () -> Unit,
     onAddCourse: (prefillDayOfWeek: Int?, prefillStartNode: Int?, prefillStep: Int?) -> Unit,
     onOpenCourseDetail: (CourseConflictGroup, sourceTag: String) -> Unit,
+    onRequestCourseMenu: (CourseConflictGroup, sourceTag: String, anchorKey: String) -> Unit,
     onSwitchScheduleHint: () -> Unit,
 ) {
     val colors = LocalLinenColors.current
@@ -374,7 +375,7 @@ fun WeekScheduleScreen(
     }
     val showTimeAxisTimes = schedule.appearance.showTimeAxisTimes
     val cardCornerDp = schedule.appearance.cardCornerRadiusDp.coerceIn(4, 16).dp
-    val sharedCardShape = remember(cardCornerDp) { RoundedCornerShape(cardCornerDp) }
+    val sharedCardShape = remember(cardCornerDp) { ContinuousRoundedCornerShape(cardCornerDp) }
     val textMeasurer = rememberTextMeasurer()
     // 全局仅测量一次左侧时间轴文字，所有 20 周共享绘制缓存（每翻一周省去 48 个节点建树与 36 次文字排版）
     val timeAxisDrawCache = remember(maxNodes, slotMap, showTimeAxisTimes, colors.ink, colors.tertiary) {
@@ -439,6 +440,11 @@ fun WeekScheduleScreen(
             onAddCourse(dayOfWeek, nodeIndex, span)
         }
     }
+    val stableOnCourseGroupLongPress = remember(onRequestCourseMenu) {
+        { group: CourseConflictGroup, sourceTag: String, anchorKey: String ->
+            onRequestCourseMenu(group, sourceTag, anchorKey)
+        }
+    }
     val stableOnCourseGroupTap = remember(haptics, onOpenCourseDetail, pagerState, scope) {
         { group: CourseConflictGroup, sourceTag: String ->
             haptics.click()
@@ -482,7 +488,7 @@ fun WeekScheduleScreen(
                 currentWeekInfo = currentWeekInfo,
                 chromeBgColor = chromeBgColor,
                 topHairline = topHairline,
-                animationsEnabled = !reducedMotion && effectiveMotionSpeed != MotionSpeedPreset.OFF,
+                animationsEnabled = !reducedMotion,
                 isProgrammaticJump = { weekJumpAnimator.isAnimatingJump },
                 onOpenWeekPicker = { showWeekPicker = true },
                 onJumpToCurrentWeek = { stableRequestWeekJump(realCurrentWeek) },
@@ -525,6 +531,7 @@ fun WeekScheduleScreen(
                     hasCustomBg = hasCustomBg,
                     onEmptyCellConfirmAdd = stableOnEmptyCellConfirmAdd,
                     onCourseGroupTap = stableOnCourseGroupTap,
+                    onCourseGroupLongPress = stableOnCourseGroupLongPress,
                 )
             }
         }
@@ -585,9 +592,7 @@ private fun WeekScheduleTopBar(
         derivedStateOf { pagerState.targetPage + 1 }
     }
     // 手动拖拽翻周保持原有硬切；仅编程式跳转时启用数字滚轮与副标题收放
-    val titleTransitionsEnabled = animationsEnabled &&
-        CadenceMotion.isMotionEnabled(effectiveSpeed) &&
-        isProgrammaticJump()
+    val titleTransitionsEnabled = animationsEnabled && isProgrammaticJump()
     val isOtherWeek = displayedWeek != realCurrentWeek
     val baseSubtitle = when {
         isOtherWeek -> scheduleName
@@ -751,53 +756,32 @@ private fun WeekScheduleTopBar(
             }
         }
 
-        // 三键聚合胶囊：只给中间 + 保留独立 motionAnchor，其余按钮仅绘制期按压反馈
-        Row(
-            modifier = Modifier
-                .height(42.dp)
-                .linenPebbleSurface(CircleShape, LinenPebbleTone.SECONDARY)
-                .padding(horizontal = 4.dp, vertical = 2.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(2.dp),
-        ) {
-            LinenTopBarIconButton(
-                icon = CadenceLineIcons.CalendarToday,
-                contentDescription = if (isOtherWeek) "回到本周" else "切换今日视图",
-                isAccent = false,
-                surfaceVisible = false,
-                buttonSize = 38.dp,
-                onClick = if (isOtherWeek) onJumpToCurrentWeek else onJumpToTodayTab,
-                modifier = Modifier.motionPressScale(),
-            )
-            Box(
-                modifier = Modifier
-                    .size(38.dp)
-                    .motionAnchor(
-                        key = SharedMotionKeys.createAction("week_topbar_add"),
-                        cornerRadiusDp = 19f,
-                        surfaceColor = linenPebbleAnchorColor(LinenPebbleTone.SECONDARY),
-                    )
-                    .motionPressScale(),
-            ) {
-                LinenTopBarIconButton(
+        // 三键聚合胶囊：整颗胶囊一个物理整体跟手位移/形变，同时保留三槽位独立命中/高亮/语义；
+        // motionAnchor 保持在静止布局容器上，确保新建课程的容器转场起飞坐标稳定。
+        LinenTopBarActionCluster(
+            actions = listOf(
+                LinenTopBarClusterAction(
+                    icon = CadenceLineIcons.CalendarToday,
+                    contentDescription = if (isOtherWeek) "回到本周" else "切换今日视图",
+                    onClick = if (isOtherWeek) onJumpToCurrentWeek else onJumpToTodayTab,
+                ),
+                LinenTopBarClusterAction(
                     icon = CadenceLineIcons.Plus,
                     contentDescription = "添加课程",
-                    isAccent = false,
-                    surfaceVisible = false,
-                    buttonSize = 38.dp,
                     onClick = onAddCourseClick,
-                )
-            }
-            LinenTopBarIconButton(
-                icon = CadenceLineIcons.ArrowsSwap,
-                contentDescription = "切换课表",
-                isAccent = false,
-                surfaceVisible = false,
-                buttonSize = 38.dp,
-                onClick = onSwitchScheduleHint,
-                modifier = Modifier.motionPressScale(),
-            )
-        }
+                ),
+                LinenTopBarClusterAction(
+                    icon = CadenceLineIcons.ArrowsSwap,
+                    contentDescription = "切换课表",
+                    onClick = onSwitchScheduleHint,
+                ),
+            ),
+            modifier = Modifier.motionAnchor(
+                key = SharedMotionKeys.createAction("week_topbar_add"),
+                cornerRadiusDp = 21f,
+                surfaceColor = linenPebbleAnchorColor(LinenPebbleTone.SECONDARY),
+            ),
+        )
     }
 }
 
@@ -840,9 +824,11 @@ private fun WeekGridPage(
     hasCustomBg: Boolean,
     onEmptyCellConfirmAdd: (dayOfWeek: Int, startNode: Int, span: Int) -> Unit,
     onCourseGroupTap: (CourseConflictGroup, sourceTag: String) -> Unit,
+    onCourseGroupLongPress: (CourseConflictGroup, sourceTag: String, anchorKey: String) -> Unit,
 ) {
     val colors = LocalLinenColors.current
     val haptics = LocalLinenHaptics.current
+    val activeMenuAnchorKey = LocalActiveContextMenuAnchorKey.current
     val scrollState = rememberScrollState()
     // 收起期开始纵向滚动：立即清场，交还真实滚动网格，杜绝原位空洞与跨行快照
     BindMotionScrollDismiss(scrollState)
@@ -920,7 +906,7 @@ private fun WeekGridPage(
             }
             weekGrid.columns.forEach { col ->
                 val secondaryColor = if (col.isToday) colors.lavenderPeak else colors.secondary
-                val todayPillShape = RoundedCornerShape(10.dp)
+                val todayPillShape = TodayColumnHighlightShape
 
                 Column(
                     modifier = Modifier
@@ -1269,11 +1255,17 @@ private fun WeekGridPage(
                                         )
                                     }
                                 }
-                                // 飞行底板必须使用「卡片真实底色合成到纸面后」的不透明色：
-                                // 直接沿用 container 自带 alpha 会让飞行期透出底层母页，落地末帧再硬切。
-                                val flightSurfaceColor = remember(anchorStyle.container, colors.paper) {
-                                    val base = anchorStyle.container
-                                    lerp(colors.paper, base.copy(alpha = 1f), base.alpha.coerceIn(0f, 1f))
+                                // 飞行底板必须严格等于 CourseGridCard 真实填充色：
+                                // 按卡片实际背景（纸面 / 今日列浅蓝高亮）做 SrcOver 合成，p→0 颜色零偏差、无灰蒙白洞。
+                                val cardBackdropColor = remember(colors.paper, todayColumnTint, column.isToday) {
+                                    if (column.isToday) {
+                                        todayColumnTint.compositeOver(colors.paper)
+                                    } else {
+                                        colors.paper
+                                    }
+                                }
+                                val flightSurfaceColor = remember(anchorStyle.container, cardBackdropColor) {
+                                    anchorStyle.container.compositeOver(cardBackdropColor)
                                 }
 
                                 CourseGridCard(
@@ -1300,6 +1292,10 @@ private fun WeekGridPage(
                                         pendingSlot = null
                                         onCourseGroupTap(group, weekSourceTag)
                                     },
+                                    onLongClick = {
+                                        pendingSlot = null
+                                        onCourseGroupLongPress(group, weekSourceTag, anchorKey)
+                                    },
                                     modifier = WeekGridSlotModifier(
                                         colIndex = colIndex,
                                         startNode = clampedStart,
@@ -1315,7 +1311,9 @@ private fun WeekGridPage(
                                             viewportClipProvider = gridViewportProvider,
                                             respectBottomOccludingBar = true,
                                         )
-                                        .motionPressScale(),
+                                        .motionPressScale(
+                                            suppressPressed = activeMenuAnchorKey == anchorKey,
+                                        ),
                                 )
                             }
                         }
@@ -1330,10 +1328,14 @@ private fun WeekGridPage(
                                 val slotSpeed = rememberEffectiveMotionSpeed()
                                 val animatedSlotHeight by animateDpAsState(
                                     targetValue = targetSlotHeight,
-                                    animationSpec = CadenceMotion.spatialSpecDp(
-                                        token = CadenceMotion.Spatial.Micro,
-                                        preset = slotSpeed,
-                                    ),
+                                    animationSpec = if (reducedMotion) {
+                                        snap()
+                                    } else {
+                                        CadenceMotion.spatialSpecDp(
+                                            token = CadenceMotion.Spatial.Micro,
+                                            preset = slotSpeed,
+                                        )
+                                    },
                                     label = "pendingSlotHeight",
                                 )
                                 val slotInteraction = remember { MutableInteractionSource() }
@@ -1495,6 +1497,7 @@ private fun TodayDateBadge(
     val colors = LocalLinenColors.current
     val haptics = LocalLinenHaptics.current
     val speed = rememberEffectiveMotionSpeed()
+    val reducedMotion = rememberReducedMotion()
     val pulseSpring = CadenceMotion.spatialSpring(CadenceMotion.Spatial.Micro, speed)
     val scale = remember { Animatable(1f) }
     var lastToken by remember { mutableIntStateOf(pulseState.token) }
@@ -1503,7 +1506,7 @@ private fun TodayDateBadge(
         val token = pulseState.token
         if (token == lastToken) return@LaunchedEffect
         lastToken = token
-        if (!CadenceMotion.isMotionEnabled(speed)) {
+        if (reducedMotion) {
             scale.snapTo(1f)
             haptics.tick()
             return@LaunchedEffect

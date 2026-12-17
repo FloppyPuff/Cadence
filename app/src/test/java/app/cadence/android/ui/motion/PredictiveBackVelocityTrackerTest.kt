@@ -10,7 +10,7 @@ class PredictiveBackVelocityTrackerTest {
     fun `steady swipe computes scaled directional release velocity`() {
         val tracker = PredictiveBackVelocityTracker()
         val t0 = 1_000_000_000L
-        // 100ms 推进 0.20 => 2.0 progress/s => 缩放 0.6 => 1.2 progress/s
+        // 100ms 推进 0.20 => 2.0 progress/s => 缩放 0.35 => 0.7 progress/s
         tracker.record(0.10f, t0)
         tracker.record(0.20f, t0 + 50_000_000L)
         tracker.record(0.30f, t0 + 100_000_000L)
@@ -19,20 +19,20 @@ class PredictiveBackVelocityTrackerTest {
             directionSign = -1f,
             nowNanos = t0 + 110_000_000L,
         )
-        assertEquals(-1.2f, closeVelocity, 0.001f)
+        assertEquals(-0.7f, closeVelocity, 0.001f)
 
         val openVelocity = tracker.computeReleaseVelocity(
             directionSign = +1f,
             nowNanos = t0 + 110_000_000L,
         )
-        assertEquals(1.2f, openVelocity, 0.001f)
+        assertEquals(0.7f, openVelocity, 0.001f)
     }
 
     @Test
     fun `fast flick is clamped to max release velocity without NaN or Infinity`() {
         val tracker = PredictiveBackVelocityTracker()
         val t0 = 2_000_000_000L
-        // 5ms 内推进 0.90 => 原始 180 progress/s，先钳制到 8.0 => * 0.6 = 4.8 => 最终钳制到 4.5
+        // 5ms 内推进 0.90 => 原始 180 progress/s，先钳制到 8.0 => * 0.35 = 2.8 => 最终钳制到 2.2
         tracker.record(0.05f, t0)
         tracker.record(0.95f, t0 + 5_000_000L)
 
@@ -77,8 +77,8 @@ class PredictiveBackVelocityTrackerTest {
         assertEquals(0f, tracker.computeReleaseVelocity(-1f, t0 + 10_000_000L), 0.0001f)
 
         // 合法正向滑动后停稳 > 80ms 归零
-        tracker.record(0.45f, t0 + 40_000_000L) // 5.0 progress/s => -3.0
-        assertEquals(-3.0f, tracker.computeReleaseVelocity(-1f, t0 + 50_000_000L), 0.001f)
+        tracker.record(0.45f, t0 + 40_000_000L) // 5.0 progress/s => -1.75
+        assertEquals(-1.75f, tracker.computeReleaseVelocity(-1f, t0 + 50_000_000L), 0.001f)
         assertEquals(0f, tracker.computeReleaseVelocity(-1f, t0 + 130_000_000L), 0.0001f)
 
         // 回拉（progress 减小）归零

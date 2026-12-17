@@ -9,6 +9,7 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -23,7 +24,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
@@ -35,6 +35,7 @@ import androidx.compose.material.icons.rounded.Remove
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateListOf
@@ -50,6 +51,7 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
@@ -63,18 +65,21 @@ import app.cadence.android.data.local.db.entity.ScheduleTableEntity
 import app.cadence.android.data.local.db.entity.TimeSlotEntity
 import app.cadence.android.domain.util.CourseNoteFormatter
 import app.cadence.android.domain.util.WeekRangeFormatter
+import app.cadence.android.ui.components.JellyInteractive
+import app.cadence.android.ui.components.JellyTouchSpec
 import app.cadence.android.ui.components.LinenBackButton
 import app.cadence.android.ui.components.LinenFormCaption
 import app.cadence.android.ui.components.LinenGroupedCard
-import app.cadence.android.ui.components.LinenInsetDivider
 import app.cadence.android.ui.components.LinenPill
 import app.cadence.android.ui.components.LinenPillTone
 import app.cadence.android.ui.components.LinenRuledSectionHead
 import app.cadence.android.ui.components.LinenSecondaryButton
+import app.cadence.android.ui.components.LinenSecondaryTopBar
 import app.cadence.android.ui.components.LinenTopBarPrimaryButton
 import app.cadence.android.ui.components.linenEdgeArrivalHaptics
 import app.cadence.android.ui.components.linenPressScale
 import app.cadence.android.ui.haptics.LocalLinenHaptics
+import app.cadence.android.ui.theme.ContinuousRoundedCornerShape
 import app.cadence.android.ui.theme.DisplayFontFamily
 import app.cadence.android.ui.theme.LinenCobaltRadius
 import app.cadence.android.ui.theme.LinenCobaltSpacing
@@ -83,6 +88,8 @@ import app.cadence.android.ui.theme.LinenCobaltTypography
 import app.cadence.android.ui.theme.LinenCoursePalette
 import app.cadence.android.ui.theme.LinenUiFont
 import app.cadence.android.ui.theme.LocalLinenColors
+
+private val WeekChipShape = ContinuousRoundedCornerShape(9.dp)
 
 data class CourseEditorTarget(
     val editingCourse: CourseWithNodes? = null,
@@ -183,7 +190,10 @@ fun CourseEditorScreen(
         }
     }
 
-    val topHairline = colors.hairline
+    val topDividerThresholdPx = with(LocalDensity.current) { 6.dp.toPx() }
+    val showTopDivider by remember(scrollState, topDividerThresholdPx) {
+        derivedStateOf { scrollState.value > topDividerThresholdPx }
+    }
 
     fun attemptSave() {
         val trimmedName = name.trim()
@@ -239,37 +249,17 @@ fun CourseEditorScreen(
             .background(colors.paper)
             .imePadding(),
     ) {
-        // 顶部操作栏（.drawBehind 置于 .statusBarsPadding() 之前）
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .zIndex(4f)
-                .drawBehind {
-                    drawRect(colors.paper)
-                    val lineH = LinenCobaltStroke.hairline.toPx()
-                    drawRect(
-                        color = topHairline,
-                        topLeft = Offset(0f, size.height - lineH),
-                        size = Size(size.width, lineH),
-                    )
-                }
-                .statusBarsPadding()
-                .padding(horizontal = LinenCobaltSpacing.margin, vertical = 10.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            LinenBackButton(onClick = onBack)
-            Spacer(Modifier.width(12.dp))
-            Text(
-                text = if (isEditing) "编辑课程" else "新建课程",
-                color = colors.ink,
-                style = LinenCobaltTypography.sectionHead,
-                modifier = Modifier.weight(1f),
-            )
-            LinenTopBarPrimaryButton(
-                text = "保存",
-                onClick = { attemptSave() },
-            )
-        }
+        LinenSecondaryTopBar(
+            title = if (isEditing) "编辑课程" else "新建课程",
+            onBack = onBack,
+            showDivider = showTopDivider,
+            actions = {
+                LinenTopBarPrimaryButton(
+                    text = "保存",
+                    onClick = { attemptSave() },
+                )
+            },
+        )
 
         Column(
             modifier = Modifier
@@ -289,7 +279,6 @@ fun CourseEditorScreen(
                         LinenTextInput(
                             value = name,
                             onValueChange = { name = it },
-                            placeholder = "例如：高等数学、计算机网络",
                         )
 
                         Spacer(Modifier.height(14.dp))
@@ -299,7 +288,7 @@ fun CourseEditorScreen(
                             horizontalArrangement = Arrangement.spacedBy(10.dp),
                         ) {
                             Column(modifier = Modifier.weight(0.36f)) {
-                                LinenFormCaption(text = "学分（可选）")
+                                LinenFormCaption(text = "学分")
                                 LinenTextInput(
                                     value = creditText,
                                     onValueChange = { creditText = it },
@@ -309,17 +298,15 @@ fun CourseEditorScreen(
                                 )
                             }
                             Column(modifier = Modifier.weight(0.64f)) {
-                                LinenFormCaption(text = "备注（可选）")
+                                LinenFormCaption(text = "备注")
                                 LinenTextInput(
                                     value = note,
                                     onValueChange = { note = it },
-                                    placeholder = "考核方式、实验要求等",
                                 )
                             }
                         }
 
-                        Spacer(Modifier.height(16.dp))
-                        LinenFormCaption(text = "低饱和矿物色板")
+                        Spacer(Modifier.height(14.dp))
                         CourseColorPalettePicker(
                             selectedHex = colorHex,
                             customHexInput = customHexInput,
@@ -508,7 +495,7 @@ private fun TimeNodeEditorCard(
     val endClock = slotMap[draft.endNode]?.endTime
     val summaryClock = if (startClock != null && endClock != null) " ($startClock–$endClock)" else ""
 
-    LinenGroupedCard {
+    LinenGroupedCard(clipContent = false) {
         Column(modifier = Modifier.padding(LinenCobaltSpacing.cardPadding)) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -526,12 +513,17 @@ private fun TimeNodeEditorCard(
                 )
                 Spacer(Modifier.weight(1f))
                 if (canRemove) {
-                    Box(
-                        modifier = Modifier
-                            .size(28.dp)
-                            .background(colors.dangerSoft, CircleShape)
-                            .clickable(role = Role.Button, onClick = onRemove),
-                        contentAlignment = Alignment.Center,
+                    JellyInteractive(
+                        spec = JellyTouchSpec.CardAction,
+                        shape = CircleShape,
+                        luminousOverlayColor = Color.Transparent,
+                        luminousRimColor = Color.Transparent,
+                        onClick = onRemove,
+                        modifier = Modifier.size(28.dp),
+                        surfaceModifier = Modifier.background(colors.dangerSoft, CircleShape),
+                        contentPadding = PaddingValues(0.dp),
+                        hapticOnPress = false,
+                        hapticOnClick = false,
                     ) {
                         Icon(
                             imageVector = Icons.Rounded.Close,
@@ -644,7 +636,6 @@ private fun TimeNodeEditorCard(
                     LinenTextInput(
                         value = draft.room,
                         onValueChange = { onChange(draft.copy(room = it)) },
-                        placeholder = "如 北3A203",
                     )
                 }
                 Column(modifier = Modifier.weight(1f)) {
@@ -652,14 +643,11 @@ private fun TimeNodeEditorCard(
                     LinenTextInput(
                         value = draft.teacher,
                         onValueChange = { onChange(draft.copy(teacher = it)) },
-                        placeholder = "如 张教授",
                     )
                 }
             }
 
-            Spacer(Modifier.height(14.dp))
-            LinenInsetDivider()
-            Spacer(Modifier.height(12.dp))
+            Spacer(Modifier.height(LinenCobaltSpacing.cardBlockGap))
 
             // 离散周次网格选择器
             Row(
@@ -720,7 +708,7 @@ private fun TimeNodeEditorCard(
                         rowWeeks.forEach { w ->
                             val selected = w in draft.weeks
                             val interaction = remember { MutableInteractionSource() }
-                            val weekShape = RoundedCornerShape(9.dp)
+                            val weekShape = WeekChipShape
                             val selectedFill = colors.cardActionAccentBg
                             val unselectedFill = colors.cardActionNeutralBg
                             val selectedText = colors.cardActionAccentFg
@@ -850,19 +838,17 @@ private fun QuickWeekChip(
     onClick: () -> Unit,
 ) {
     val colors = LocalLinenColors.current
-    val interaction = remember { MutableInteractionSource() }
-    Box(
-        modifier = modifier
-            .height(30.dp)
-            .linenPressScale(interaction, pressedScale = 0.94f)
-            .background(colors.cobaltSoft, CircleShape)
-            .clickable(
-                interactionSource = interaction,
-                indication = null,
-                role = Role.Button,
-                onClick = onClick,
-            ),
-        contentAlignment = Alignment.Center,
+    JellyInteractive(
+        spec = JellyTouchSpec.CardAction,
+        shape = CircleShape,
+        luminousOverlayColor = Color.Transparent,
+        luminousRimColor = Color.Transparent,
+        onClick = onClick,
+        modifier = modifier.height(30.dp),
+        surfaceModifier = Modifier.background(colors.cobaltSoft, CircleShape),
+        contentPadding = PaddingValues(0.dp),
+        hapticOnPress = false,
+        hapticOnClick = false,
     ) {
         Text(
             text = label,
@@ -879,7 +865,7 @@ private fun QuickWeekChip(
 private fun LinenTextInput(
     value: String,
     onValueChange: (String) -> Unit,
-    placeholder: String,
+    placeholder: String? = null,
     modifier: Modifier = Modifier,
     keyboardType: KeyboardType = KeyboardType.Text,
     mono: Boolean = false,
@@ -899,7 +885,7 @@ private fun LinenTextInput(
             .padding(horizontal = 12.dp),
         contentAlignment = Alignment.CenterStart,
     ) {
-        if (value.isEmpty()) {
+        if (value.isEmpty() && !placeholder.isNullOrEmpty()) {
             Text(
                 text = placeholder,
                 color = colors.tertiary,

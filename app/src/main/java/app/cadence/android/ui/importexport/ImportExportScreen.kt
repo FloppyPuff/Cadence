@@ -29,6 +29,7 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -41,6 +42,7 @@ import androidx.compose.ui.zIndex
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import app.cadence.android.data.local.db.entity.ScheduleTableEntity
@@ -52,12 +54,12 @@ import app.cadence.android.data.parser.ScheduleBackupSerializer
 import app.cadence.android.ui.components.CadenceLineIcons
 import app.cadence.android.ui.components.LinenBackButton
 import app.cadence.android.ui.components.LinenGroupedCard
-import app.cadence.android.ui.components.LinenInsetDivider
 import app.cadence.android.ui.components.LinenListRow
 import app.cadence.android.ui.components.LinenModalDialog
 import app.cadence.android.ui.components.LinenPrimaryButton
 import app.cadence.android.ui.components.LinenRuledSectionHead
 import app.cadence.android.ui.components.LinenSecondaryButton
+import app.cadence.android.ui.components.LinenSecondaryTopBar
 import app.cadence.android.ui.components.linenEdgeArrivalHaptics
 import app.cadence.android.ui.components.linenPressScale
 import app.cadence.android.ui.haptics.LocalLinenHaptics
@@ -96,7 +98,10 @@ fun ImportExportScreen(
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val scrollState = rememberScrollState()
-    val topHairline = colors.hairline
+    val topDividerThresholdPx = with(LocalDensity.current) { 6.dp.toPx() }
+    val showTopDivider by remember(scrollState, topDividerThresholdPx) {
+        derivedStateOf { scrollState.value > topDividerThresholdPx }
+    }
 
     var isBusy by remember { mutableStateOf(false) }
     var busyMessage by remember { mutableStateOf("") }
@@ -272,33 +277,11 @@ fun ImportExportScreen(
             .background(colors.paper),
     ) {
         Column(modifier = Modifier.fillMaxSize()) {
-            // 顶部纯色栏
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .zIndex(4f)
-                    .drawBehind {
-                        drawRect(colors.paper)
-                        val lineH = LinenCobaltStroke.hairline.toPx()
-                        drawRect(
-                            color = topHairline,
-                            topLeft = Offset(0f, size.height - lineH),
-                            size = Size(size.width, lineH),
-                        )
-                    }
-                    .statusBarsPadding()
-                    .padding(horizontal = LinenCobaltSpacing.margin, vertical = 10.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                LinenBackButton(onClick = onBack)
-                Spacer(Modifier.width(12.dp))
-                Text(
-                    text = "导入与备份",
-                    color = colors.ink,
-                    style = LinenCobaltTypography.sectionHead,
-                    modifier = Modifier.weight(1f),
-                )
-            }
+            LinenSecondaryTopBar(
+                title = "导入与备份",
+                onBack = onBack,
+                showDivider = showTopDivider,
+            )
 
             Column(
                 modifier = Modifier
@@ -310,30 +293,6 @@ fun ImportExportScreen(
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
                 Column(modifier = Modifier.widthIn(max = 560.dp).fillMaxWidth()) {
-                    // 顶部提示条：明暗双模式统一无框填充
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .background(colors.well, LinenCobaltRadius.BannerShape)
-                            .padding(horizontal = 12.dp, vertical = 10.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Icon(
-                            imageVector = CadenceLineIcons.Info,
-                            contentDescription = null,
-                            tint = colors.secondary,
-                            modifier = Modifier.size(16.dp),
-                        )
-                        Spacer(Modifier.width(8.dp))
-                        Text(
-                            text = "PDF 解析、备份与日历导出均在本地完成",
-                            color = colors.secondary,
-                            style = LinenCobaltTypography.rowSub,
-                        )
-                    }
-
-                    Spacer(Modifier.height(LinenCobaltSpacing.sectionGap))
-
                     // 卡片 1：PDF 课表导入
                     LinenRuledSectionHead(title = "课表导入")
                     LinenGroupedCard(clipContent = false) {
@@ -346,18 +305,12 @@ fun ImportExportScreen(
                                     modifier = Modifier.size(20.dp),
                                 )
                                 Spacer(Modifier.width(12.dp))
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text(
-                                        text = "PDF 课表导入",
-                                        color = colors.ink,
-                                        style = LinenCobaltTypography.cardTitle,
-                                    )
-                                    Text(
-                                        text = "支持多页续表、单双周、离散周次与导入校对",
-                                        color = colors.secondary,
-                                        style = LinenCobaltTypography.rowSub,
-                                    )
-                                }
+                                Text(
+                                    text = "PDF 课表导入",
+                                    color = colors.ink,
+                                    style = LinenCobaltTypography.cardTitle,
+                                    modifier = Modifier.weight(1f),
+                                )
                             }
                             Spacer(Modifier.height(14.dp))
                             LinenPrimaryButton(
@@ -375,6 +328,7 @@ fun ImportExportScreen(
                     // 卡片 2：JSON 全量备份与恢复（全页统一 1.5dp 细线性轮廓图标）
                     LinenRuledSectionHead(title = "数据备份")
                     LinenGroupedCard {
+                        Spacer(Modifier.height(LinenCobaltSpacing.cardListVerticalPadding))
                         LinenListRow(
                             icon = CadenceLineIcons.Download,
                             label = "导出备份文件",
@@ -386,7 +340,6 @@ fun ImportExportScreen(
                                 }
                             },
                         )
-                        LinenInsetDivider()
                         LinenListRow(
                             icon = CadenceLineIcons.Restore,
                             label = "恢复备份文件",
@@ -397,6 +350,7 @@ fun ImportExportScreen(
                                 }
                             },
                         )
+                        Spacer(Modifier.height(LinenCobaltSpacing.cardListVerticalPadding))
                     }
 
                     Spacer(Modifier.height(LinenCobaltSpacing.sectionGap))
@@ -417,13 +371,6 @@ fun ImportExportScreen(
                             },
                         )
                     }
-                    Spacer(Modifier.height(8.dp))
-                    Text(
-                        text = "导出日历时将自动应用已设置的调休与放假规则。",
-                        color = colors.tertiary,
-                        style = LinenCobaltTypography.caption,
-                        modifier = Modifier.padding(horizontal = 4.dp),
-                    )
                 }
                 Spacer(Modifier.navigationBarsPadding().height(36.dp))
             }

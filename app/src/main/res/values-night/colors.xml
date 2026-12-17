@@ -1,4 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <color name="linen_paper_launch">#0C0D10</color>
+    <color name="widget_edge_auto_stroke">#1CFFFFFF</color>
+    <color name="widget_inner_card_auto_stroke">#0EFFFFFF</color>
 </resources>

@@ -2,6 +2,7 @@ package app.cadence.android.ui.schedule
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -59,11 +60,13 @@ import app.cadence.android.domain.util.CourseCardFormatter
 import app.cadence.android.domain.util.CourseNoteFormatter
 import app.cadence.android.domain.util.WeekRangeFormatter
 import app.cadence.android.ui.components.CadenceLineIcons
+import app.cadence.android.ui.components.JellyInteractive
+import app.cadence.android.ui.components.JellyTouchSpec
 import app.cadence.android.ui.components.LinenBackButton
-import app.cadence.android.ui.components.LinenFullDivider
 import app.cadence.android.ui.components.LinenGroupedCard
 import app.cadence.android.ui.components.LinenPrimaryButton
 import app.cadence.android.ui.components.LinenPrimaryButtonTone
+import app.cadence.android.ui.components.LinenSecondaryTopBar
 import app.cadence.android.ui.components.LinenSegmentedPillRow
 import app.cadence.android.ui.components.linenEdgeArrivalHaptics
 import app.cadence.android.ui.components.linenPressScale
@@ -178,23 +181,11 @@ fun CourseDetailScreen(
     }
     val roomText = activeItem.node.room.trim()
 
-    // 顶栏底线仅在内容离开顶部后淡入（6dp 阈值 + 绘制期读值，滚动过程零重组）
-    val density = LocalDensity.current
-    val hairlineThresholdPx = with(density) { 6.dp.roundToPx() }
-    val scrolledPastTop by remember(scrollState, hairlineThresholdPx) {
-        derivedStateOf { scrollState.value > hairlineThresholdPx }
+    // 顶栏底线仅在内容离开顶部后淡入（6dp 阈值 + 绘制期读值）
+    val topDividerThresholdPx = with(LocalDensity.current) { 6.dp.toPx() }
+    val showTopDivider by remember(scrollState, topDividerThresholdPx) {
+        derivedStateOf { scrollState.value > topDividerThresholdPx }
     }
-    val effectiveSpeed = rememberEffectiveMotionSpeed()
-    val topHairlineAlphaState = animateFloatAsState(
-        targetValue = if (scrolledPastTop) 1f else 0f,
-        animationSpec = if (scrolledPastTop) {
-            CadenceMotion.Effects.enterTween(effectiveSpeed, baseMs = 160)
-        } else {
-            CadenceMotion.Effects.exitTween(effectiveSpeed, baseMs = 110)
-        },
-        label = "courseDetailTopHairline",
-    )
-    val topHairline = colors.hairline
 
     Box(
         modifier = Modifier
@@ -202,42 +193,11 @@ fun CourseDetailScreen(
             .background(colors.paper),
     ) {
         Column(modifier = Modifier.fillMaxSize()) {
-            // 极简顶栏：返回键 + 页面标题，右侧留白平衡；顶栏底色始终为纯 paper，滚动后淡入底部细线
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .zIndex(4f)
-                    .drawBehind {
-                        drawRect(colors.paper)
-                        val lineAlpha = topHairlineAlphaState.value
-                        if (lineAlpha > 0.01f) {
-                            val lineH = LinenCobaltStroke.hairline.toPx()
-                            drawRect(
-                                color = topHairline.copy(alpha = topHairline.alpha * lineAlpha),
-                                topLeft = Offset(0f, size.height - lineH),
-                                size = Size(size.width, lineH),
-                            )
-                        }
-                    }
-                    .statusBarsPadding()
-                    .padding(horizontal = 20.dp, vertical = 10.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                LinenBackButton(onClick = onBack)
-                Spacer(Modifier.width(14.dp))
-                Text(
-                    text = "课程详情",
-                    color = colors.ink,
-                    style = LinenCobaltTypography.sectionHead.copy(
-                        fontSize = 17.sp,
-                        lineHeight = 22.sp,
-                    ),
-                    maxLines = 1,
-                    modifier = Modifier.weight(1f),
-                )
-                // 与返回键等宽留白：标题保持左对齐，右侧刻意留空
-                Spacer(Modifier.size(42.dp))
-            }
+            LinenSecondaryTopBar(
+                title = "课程详情",
+                onBack = onBack,
+                showDivider = showTopDivider,
+            )
 
             Column(
                 modifier = Modifier
@@ -263,16 +223,6 @@ fun CourseDetailScreen(
                                 .padding(horizontal = 20.dp)
                                 .padding(top = 16.dp),
                         ) {
-                            Text(
-                                text = if (isSameCourseMultiSlot) {
-                                    "该课程在此位置有 ${displayItems.size} 个不同周次安排"
-                                } else {
-                                    "该时段有 ${displayItems.size} 门冲突课程"
-                                },
-                                color = colors.secondary,
-                                style = LinenCobaltTypography.caption,
-                            )
-                            Spacer(Modifier.height(8.dp))
                             val tabLabels = remember(displayItems, isSameCourseMultiSlot) {
                                 if (isSameCourseMultiSlot) {
                                     displayItems.map { item ->
@@ -314,7 +264,8 @@ fun CourseDetailScreen(
                 }
             }
 
-            // 底部常驻操作区：主 CTA（编辑课程）+ 无框文字删除；独立进退与容器变形同步
+            // 底部常驻操作区：主 CTA（编辑课程）+ 无框文字删除；
+            // 仅在展开入场做错峰显现，收起/侧滑/提交状态保持 100% 不透明，由宿主 targetContentAlpha 统一淡出
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -335,12 +286,19 @@ fun CourseDetailScreen(
                                 val footerProgress = if (containerFlight == null) {
                                     1f
                                 } else {
-                                    ContainerMotionTokens.computeFooterProgress(
-                                        progress = containerFlight.progress(),
-                                        predictiveProgress = containerFlight.predictiveProgress(),
-                                        isPredictiveCommitClosing = containerFlight.isPredictiveCommitClosing(),
-                                        isClosing = containerFlight.isClosing(),
-                                    )
+                                    val isClosing = containerFlight.isClosing()
+                                    val predictive = containerFlight.predictiveProgress()
+                                    if (isClosing || predictive > 0.001f) {
+                                        // 收起首帧 / 侧滑触发快照录制时底栏必须实色，禁止提前变灰被定格
+                                        1f
+                                    } else {
+                                        ContainerMotionTokens.computeFooterProgress(
+                                            progress = containerFlight.progress(),
+                                            predictiveProgress = predictive,
+                                            isPredictiveCommitClosing = false,
+                                            isClosing = false,
+                                        )
+                                    }
                                 }
                                 alpha = footerProgress
                                 translationY = (1f - footerProgress) * 10.dp.toPx()
@@ -489,17 +447,7 @@ private fun CourseInfoCard(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(IntrinsicSize.Min)
-                .drawBehind {
-                    val dividerX = size.width * 0.58f
-                    val insetY = 20.dp.toPx()
-                    val lineW = LinenCobaltStroke.hairline.toPx()
-                    drawRect(
-                        color = colors.cardDivider,
-                        topLeft = Offset(dividerX, insetY),
-                        size = Size(lineW, (size.height - insetY * 2f).coerceAtLeast(0f)),
-                    )
-                },
+                .height(IntrinsicSize.Min),
         ) {
             Column(
                 modifier = Modifier
@@ -563,50 +511,40 @@ private fun CourseInfoCard(
                         maxLines = 2,
                         overflow = TextOverflow.Ellipsis,
                     )
-                    if (canCopyRoom) {
-                        Spacer(Modifier.height(4.dp))
-                        Text(
-                            text = "轻触复制",
-                            color = colors.tertiary,
-                            style = LinenCobaltTypography.caption.copy(fontSize = 11.sp, lineHeight = 14.sp),
-                            maxLines = 1,
-                        )
-                    }
                 }
             }
         }
 
-        LinenFullDivider(modifier = Modifier.padding(horizontal = 20.dp))
+        Spacer(Modifier.height(18.dp))
 
-        DetailInfoRow(
-            icon = CadenceLineIcons.CalendarGrid,
-            label = "周次",
-            value = weeksText,
-        )
-        if (teacherText != null) {
-            LinenFullDivider(modifier = Modifier.padding(horizontal = 20.dp))
+        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
             DetailInfoRow(
-                icon = CadenceLineIcons.Person,
-                label = "教师",
-                value = teacherText,
+                icon = CadenceLineIcons.CalendarGrid,
+                label = "周次",
+                value = weeksText,
             )
-        }
-        if (creditText != null) {
-            LinenFullDivider(modifier = Modifier.padding(horizontal = 20.dp))
-            DetailInfoRow(
-                icon = CadenceLineIcons.School,
-                label = "学分",
-                value = creditText,
-            )
-        }
-        if (noteText.isNotBlank()) {
-            LinenFullDivider(modifier = Modifier.padding(horizontal = 20.dp))
-            DetailInfoRow(
-                icon = CadenceLineIcons.Note,
-                label = "备注",
-                value = noteText,
-                multiline = true,
-            )
+            if (teacherText != null) {
+                DetailInfoRow(
+                    icon = CadenceLineIcons.Person,
+                    label = "教师",
+                    value = teacherText,
+                )
+            }
+            if (creditText != null) {
+                DetailInfoRow(
+                    icon = CadenceLineIcons.School,
+                    label = "学分",
+                    value = creditText,
+                )
+            }
+            if (noteText.isNotBlank()) {
+                DetailInfoRow(
+                    icon = CadenceLineIcons.Note,
+                    label = "备注",
+                    value = noteText,
+                    multiline = true,
+                )
+            }
         }
     }
 }
@@ -684,41 +622,44 @@ private fun DeleteCourseCapsuleButton(
 ) {
     val colors = LocalLinenColors.current
     val haptics = LocalLinenHaptics.current
-    val interaction = remember { MutableInteractionSource() }
     val bgColor = colors.dangerSoft
     val fgColor = colors.danger
-    Row(
-        modifier = modifier
-            .height(48.dp)
-            .motionPressScale()
+    JellyInteractive(
+        spec = JellyTouchSpec.WideButton,
+        shape = CircleShape,
+        luminousOverlayColor = Color.Transparent,
+        luminousRimColor = Color.Transparent,
+        onClick = {
+            haptics.reject()
+            onClick()
+        },
+        modifier = modifier.height(48.dp),
+        surfaceModifier = Modifier
             .clip(CircleShape)
-            .background(bgColor)
-            .clickable(
-                interactionSource = interaction,
-                indication = null,
-                role = Role.Button,
-            ) {
-                haptics.reject()
-                onClick()
-            },
-        horizontalArrangement = Arrangement.Center,
-        verticalAlignment = Alignment.CenterVertically,
+            .background(bgColor),
+        hapticOnPress = false,
+        hapticOnClick = false,
     ) {
-        Icon(
-            imageVector = CadenceLineIcons.Trash,
-            contentDescription = null,
-            tint = fgColor,
-            modifier = Modifier.size(17.dp),
-        )
-        Spacer(Modifier.width(6.dp))
-        Text(
-            text = "删除课程",
-            color = fgColor,
-            style = LinenCobaltTypography.action.copy(
-                fontSize = 14.5.sp,
-                fontWeight = FontWeight.Medium,
-            ),
-            maxLines = 1,
-        )
+        Row(
+            horizontalArrangement = Arrangement.Center,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Icon(
+                imageVector = CadenceLineIcons.Trash,
+                contentDescription = null,
+                tint = fgColor,
+                modifier = Modifier.size(17.dp),
+            )
+            Spacer(Modifier.width(6.dp))
+            Text(
+                text = "删除课程",
+                color = fgColor,
+                style = LinenCobaltTypography.action.copy(
+                    fontSize = 14.5.sp,
+                    fontWeight = FontWeight.Medium,
+                ),
+                maxLines = 1,
+            )
+        }
     }
 }

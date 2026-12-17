@@ -8,10 +8,16 @@ import android.content.ComponentName
 import android.content.Intent
 import android.net.Uri
 import android.os.Build
+import android.os.SystemClock
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.VectorConverter
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.snap
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -49,17 +55,28 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.layer.drawLayer
+import androidx.compose.ui.graphics.rememberGraphicsLayer
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.PointerId
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -94,7 +111,6 @@ import app.cadence.android.ui.components.LinenBottomDockScrim
 import app.cadence.android.ui.components.LinenCollapsingTopBar
 import app.cadence.android.ui.components.LinenFloatingTabBar
 import app.cadence.android.ui.components.LinenGroupedCard
-import app.cadence.android.ui.components.LinenInsetDivider
 import app.cadence.android.ui.components.LinenListRow
 import app.cadence.android.ui.components.LinenModalDialog
 import app.cadence.android.ui.components.LinenPrimaryButton
@@ -102,10 +118,14 @@ import app.cadence.android.ui.components.LinenRuledSectionHead
 import app.cadence.android.ui.components.LinenSecondaryButton
 import app.cadence.android.ui.components.LinenSegmentedPillRow
 import app.cadence.android.ui.components.LinenStatusBadge
+import app.cadence.android.ui.components.LinenStatusBadgeTone
 import app.cadence.android.ui.components.LinenSwitchRow
 import app.cadence.android.ui.components.LinenTabItem
+import app.cadence.android.ui.components.JellyPhysics
 import app.cadence.android.ui.components.LinenToastMessage
 import app.cadence.android.ui.components.LinenToastOverlay
+import app.cadence.android.ui.components.blurCapturedFrameToBackdrop
+import app.cadence.android.ui.components.captureBlurredWindowBackdrop
 import app.cadence.android.ui.components.linenEdgeArrivalHaptics
 import app.cadence.android.ui.components.linenPressScale
 import app.cadence.android.ui.editor.CourseEditorScreen
@@ -116,8 +136,9 @@ import app.cadence.android.ui.editor.TimeTemplateScreen
 import app.cadence.android.ui.haptics.LocalLinenHaptics
 import app.cadence.android.ui.importexport.ImportExportScreen
 import app.cadence.android.ui.motion.BindMotionScrollDismiss
-import app.cadence.android.ui.motion.ContainerMotionTokens
+import app.cadence.android.ui.motion.CornerRadiiDp
 import app.cadence.android.ui.motion.ContainerTransformHost
+import app.cadence.android.ui.motion.ContainerTransformScene
 import app.cadence.android.ui.motion.DepthScrimOverlay
 import app.cadence.android.ui.motion.LocalMotionActiveSources
 import app.cadence.android.ui.motion.LocalMotionAnchorRegistry
@@ -140,13 +161,18 @@ import app.cadence.android.ui.motion.rememberEffectiveMotionSpeed
 import app.cadence.android.ui.reminder.ReminderSettingsScreen
 import app.cadence.android.ui.reminder.openAppNotificationSettings
 import app.cadence.android.ui.reminder.openPromotedNotificationSettings
+import app.cadence.android.ui.schedule.CourseActionMenuTarget
 import app.cadence.android.ui.schedule.CourseDetailScreen
+import app.cadence.android.ui.schedule.CourseGlassActionMenuOverlay
+import app.cadence.android.ui.schedule.GlassMenuSwipeState
+import app.cadence.android.ui.schedule.LocalActiveContextMenuAnchorKey
 import app.cadence.android.ui.schedule.TodayLayoutStyle
 import app.cadence.android.ui.schedule.TodayScheduleScreen
 import app.cadence.android.ui.schedule.WeekScheduleScreen
 import app.cadence.android.ui.swap.SwapScreen
 import app.cadence.android.ui.widget.WidgetHubScreen
 import app.cadence.android.ui.theme.CadenceMotion
+import app.cadence.android.ui.theme.ContinuousRoundedCornerShape
 import app.cadence.android.ui.theme.LinenCobaltRadius
 import app.cadence.android.ui.theme.LinenCobaltSpacing
 import app.cadence.android.ui.theme.LinenCobaltStroke
@@ -154,6 +180,7 @@ import app.cadence.android.ui.theme.LinenCobaltTypography
 import app.cadence.android.ui.theme.LinenColorScheme
 import app.cadence.android.ui.theme.LinenThemeMode
 import app.cadence.android.ui.theme.LocalLinenColors
+import app.cadence.android.ui.theme.rememberReducedMotion
 import app.cadence.android.widget.DualDayWidgetReceiver
 import app.cadence.android.widget.FocusNextWidgetReceiver
 import app.cadence.android.widget.TodayListWidgetReceiver
@@ -168,16 +195,30 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
+import java.time.DayOfWeek
+import java.time.LocalDate
+import java.time.temporal.TemporalAdjusters
 import kotlin.math.absoluteValue
+import kotlin.math.hypot
 
 private const val TAB_TODAY = 0
 private const val TAB_SCHEDULE = 1
 private const val TAB_SETTINGS = 2
 
+private const val CONTEXT_MENU_BACKDROP_MAX_WIDTH = 400
+private const val CONTEXT_MENU_BACKDROP_BLUR_RADIUS = 10
+private const val CONTEXT_MENU_BACKDROP_BLUR_PASSES = 3
+private const val COURSE_MENU_DOCK_FADE_MS = 140
+private const val CONTEXT_MENU_TOUCH_POINT_RECENT_MS = 1000L
+private const val MENU_DRAG_REBOUND_DAMPING = 0.62f
+private const val MENU_DRAG_REBOUND_RESPONSE = 0.26f
+
 data class DeepLinkRequest(
     val scheduleId: Long? = null,
     val courseId: Long? = null,
     val nodeId: Long? = null,
+    val date: LocalDate? = null,
 )
 
 private enum class SubScreen {
@@ -231,16 +272,18 @@ fun CadenceRoot(
     val colors = LocalLinenColors.current
     val haptics = LocalLinenHaptics.current
     val context = LocalContext.current
+    val rootView = LocalView.current
+    val contentCaptureLayer = rememberGraphicsLayer()
     val lifecycleOwner = LocalLifecycleOwner.current
     val effectiveMotionSpeed = rememberEffectiveMotionSpeed()
-    val motionProfile = ContainerMotionTokens.profileFor(effectiveMotionSpeed)
-    val reducedMotion = !motionProfile.isContainerTransformEnabled
+    val reducedMotion = rememberReducedMotion()
     val coroutineScope = rememberCoroutineScope()
     val liveUpdateSupported = remember { ReminderScheduler.isLiveUpdateSupported() }
 
     // 冷启动默认落在「课表」Tab（索引 1）；用权威 activeTabIndex + 双状态锁隔离 Pager 中间态，杜绝反向污染底栏
     val tabPagerState = rememberPagerState(initialPage = TAB_SCHEDULE, pageCount = { 3 })
     var activeTabIndex by remember { mutableIntStateOf(TAB_SCHEDULE) }
+    var todayTargetDateRequest by remember { mutableStateOf<LocalDate?>(null) }
     var isDraggingTabBar by remember { mutableStateOf(false) }
     var isProgrammaticTabSwitch by remember { mutableStateOf(false) }
     var lastProgrammaticTarget by remember { mutableIntStateOf(-1) }
@@ -272,7 +315,7 @@ fun CadenceRoot(
         ) {
             return
         }
-        val motionEnabled = CadenceMotion.isMotionEnabled(effectiveMotionSpeed)
+        val motionEnabled = !reducedMotion
         // 防松手顿挫：拖拽跨档已启动同目标页滚动动画且仍在途时直接复用，不取消重启弹簧
         if (animate && motionEnabled && tabSwitchJob?.isActive == true && tabSwitchTargetPage == clamped) {
             activeTabIndex = clamped
@@ -408,15 +451,16 @@ fun CadenceRoot(
             }
         }
     }
-    // 双层栈统一单源锚点绑定：顶层编辑页优先，否则由课程详情/设置二级页派生；
-    // 用 derivedStateOf 隔离飞行进度读取，避免收起期 120Hz 触发全场 60+ 张课卡无意义重绘！
-    val derivedHiddenAnchorKey by remember(primaryController, editorController) {
-        derivedStateOf {
-            editorController.hiddenAnchorKey ?: primaryController.hiddenAnchorKey
-        }
-    }
+    // 多 Session 活跃隐藏锚点集合：任意在飞 Session（含低 Z-order 收起尾段）的源槽位都严格隐藏占位
     DisposableEffect(anchorRegistry, primaryController, editorController) {
-        anchorRegistry.bindHiddenKeyProvider { derivedHiddenAnchorKey }
+        anchorRegistry.bindHiddenKeysProvider {
+            val keys = LinkedHashSet<String>(
+                primaryController.hiddenAnchorKeys.size + editorController.hiddenAnchorKeys.size,
+            )
+            keys.addAll(primaryController.hiddenAnchorKeys)
+            keys.addAll(editorController.hiddenAnchorKeys)
+            keys
+        }
         anchorRegistry.bindSourceAlphaProvider { key ->
             minOf(
                 editorController.sourceAlphaForKey(key),
@@ -435,7 +479,7 @@ fun CadenceRoot(
             )
         }
         onDispose {
-            anchorRegistry.bindHiddenKeyProvider { null }
+            anchorRegistry.bindHiddenKeysProvider { emptySet() }
             anchorRegistry.bindSourceAlphaProvider(null)
             anchorRegistry.bindFreezeUpdatesProvider { false }
         }
@@ -502,7 +546,32 @@ fun CadenceRoot(
     var showQuickScheduleSheet by remember { mutableStateOf(false) }
     var activeToast by remember { mutableStateOf<LinenToastMessage?>(null) }
     var nextToastId by remember { mutableLongStateOf(1L) }
+    var courseActionMenuTarget by remember { mutableStateOf<CourseActionMenuTarget?>(null) }
+    var courseMenuRequestJob by remember { mutableStateOf<Job?>(null) }
+    var nextCourseMenuId by remember { mutableLongStateOf(1L) }
     var confettiTrigger by remember { mutableIntStateOf(0) }
+    val glassMenuSwipeState = remember { GlassMenuSwipeState() }
+    val isGlassMenuActiveState = rememberUpdatedState(courseActionMenuTarget != null)
+    val menuDragReboundSpring = remember(effectiveMotionSpeed) {
+        spring<Offset>(
+            dampingRatio = MENU_DRAG_REBOUND_DAMPING,
+            stiffness = CadenceMotion.responseToStiffness(
+                CadenceMotion.effectiveResponse(MENU_DRAG_REBOUND_RESPONSE, effectiveMotionSpeed),
+            ),
+            visibilityThreshold = Offset(0.5f, 0.5f),
+        )
+    }
+    val latestMenuDragReboundSpring = rememberUpdatedState(menuDragReboundSpring)
+    val latestReducedMotionState = rememberUpdatedState(reducedMotion)
+    val courseMenuDockAlphaState = animateFloatAsState(
+        targetValue = if (courseActionMenuTarget != null) 0f else 1f,
+        animationSpec = if (reducedMotion) {
+            snap()
+        } else {
+            tween(durationMillis = COURSE_MENU_DOCK_FADE_MS)
+        },
+        label = "courseMenuDockAlpha",
+    )
 
     var pendingDeleteItem by remember { mutableStateOf<DayCourseItem?>(null) }
     var showNotificationGuide by remember { mutableStateOf(false) }
@@ -550,6 +619,82 @@ fun CadenceRoot(
         { message, isError ->
             val id = nextToastId++
             activeToast = LinenToastMessage(id = id, message = message, isError = isError)
+        }
+    }
+
+    // 长按课程卡/课块：记录主体锚点几何（用于聚光挖空与就近菜单定位），
+    // 优先截取不含底部悬浮胶囊的页面内容 GraphicsLayer，再一次性降采样并模糊
+    val requestCourseMenu: (CourseConflictGroup, String, String) -> Unit =
+        remember(rootView, contentCaptureLayer, haptics, glassMenuSwipeState) {
+        { group, sourceTag, anchorKey ->
+            if (courseActionMenuTarget == null) {
+                val snapshot = anchorRegistry.snapshot(anchorKey)
+                val rootWidth = rootView.width
+                val rootHeight = rootView.height
+                val visibleBounds = if (rootWidth > 0 && rootHeight > 0) {
+                    anchorRegistry.resolveValidBounds(
+                        key = anchorKey,
+                        rootSize = Size(rootWidth.toFloat(), rootHeight.toFloat()),
+                    )
+                } else {
+                    null
+                }
+                val spotlightBounds = visibleBounds
+                    ?: snapshot?.boundsInRoot?.takeIf { it.width > 1f && it.height > 1f }
+                val spotlightCornerDp = snapshot?.cornerRadiusDp ?: 20f
+                val touchPointNow = SystemClock.uptimeMillis()
+                val anchorTouchPoint = if (
+                    glassMenuSwipeState.hasLastPointerPosition &&
+                    (
+                        glassMenuSwipeState.lastPointerDown ||
+                            touchPointNow - glassMenuSwipeState.lastPointerEventUptimeMs <=
+                            CONTEXT_MENU_TOUCH_POINT_RECENT_MS
+                        )
+                ) {
+                    glassMenuSwipeState.lastPointerPosition
+                } else {
+                    null
+                }
+                haptics.menuOpen()
+                courseMenuRequestJob?.cancel()
+                courseMenuRequestJob = coroutineScope.launch {
+                    val layerSnapshot = try {
+                        withTimeoutOrNull(800L) { contentCaptureLayer.toImageBitmap() }
+                    } catch (_: Throwable) {
+                        null
+                    }
+                    val layerBackdrop = if (
+                        layerSnapshot != null &&
+                        layerSnapshot.width > 0 &&
+                        layerSnapshot.height > 0
+                    ) {
+                        blurCapturedFrameToBackdrop(
+                            source = layerSnapshot,
+                            maxWidthPx = CONTEXT_MENU_BACKDROP_MAX_WIDTH,
+                            blurRadius = CONTEXT_MENU_BACKDROP_BLUR_RADIUS,
+                            passes = CONTEXT_MENU_BACKDROP_BLUR_PASSES,
+                        )
+                    } else {
+                        null
+                    }
+                    val backdrop = layerBackdrop ?: captureBlurredWindowBackdrop(
+                        anchorView = rootView,
+                        maxWidthPx = CONTEXT_MENU_BACKDROP_MAX_WIDTH,
+                        blurRadius = CONTEXT_MENU_BACKDROP_BLUR_RADIUS,
+                        passes = CONTEXT_MENU_BACKDROP_BLUR_PASSES,
+                    )
+                    courseActionMenuTarget = CourseActionMenuTarget(
+                        id = nextCourseMenuId++,
+                        group = group,
+                        sourceTag = sourceTag,
+                        anchorKey = anchorKey,
+                        backdrop = backdrop,
+                        spotlightBounds = spotlightBounds,
+                        spotlightCornerRadiusDp = spotlightCornerDp,
+                        anchorTouchPoint = anchorTouchPoint,
+                    )
+                }
+            }
         }
     }
 
@@ -619,17 +764,26 @@ fun CadenceRoot(
             }
         }
 
-        activeTabIndex = TAB_SCHEDULE
-        lastProgrammaticTarget = TAB_SCHEDULE
-        tabPagerState.scrollToPage(TAB_SCHEDULE)
-        editorController.dismissImmediate()
-        primaryController.dismissImmediate()
+        val openInToday = req.courseId != null
+        val targetTab = if (openInToday) TAB_TODAY else TAB_SCHEDULE
 
         val targetCourseId = req.courseId
+        var deepGroup: CourseConflictGroup? = null
+        var anchorKey: String? = null
+        var resolvedDate: LocalDate? = req.date
         if (targetCourseId != null) {
             val foundCourse = uiState.courses.firstOrNull { it.course.id == targetCourseId }
             val foundNode = foundCourse?.nodes?.firstOrNull { it.id == req.nodeId }
                 ?: foundCourse?.nodes?.firstOrNull()
+            if (foundCourse != null) {
+                // 未携带日期的小组件（如周网格）按节点星期映射到本周对应日期
+                val dayOfWeek = foundNode?.dayOfWeek ?: foundCourse.nodes.firstOrNull()?.dayOfWeek
+                if (resolvedDate == null && dayOfWeek != null) {
+                    resolvedDate = LocalDate.now()
+                        .with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY))
+                        .plusDays((dayOfWeek - 1).toLong())
+                }
+            }
             if (foundCourse != null && foundNode != null) {
                 val weekNum = uiState.currentWeekInfo?.displayWeek ?: 1
                 val item = DayCourseItem(
@@ -637,20 +791,43 @@ fun CadenceRoot(
                     node = foundNode,
                     isCurrentWeek = weekNum in foundNode.weeks,
                 )
-                val deepGroup = CourseConflictGroup(
+                deepGroup = CourseConflictGroup(
                     primary = item,
                     allItems = listOf(item),
                     spanStartNode = item.startNode,
                     spanEndNode = item.endNode,
                 )
-                // 小组件 / 流体云 DeepLink 直达无源锚点，自动降级为居中柔和放大展开
-                primaryController.open(
-                    payload = PrimaryOverlayRoute.CourseDetail(deepGroup, sourceTag = "deeplink"),
-                    anchorKey = null,
-                    fallbackCornerDp = 16f,
-                )
+                if (openInToday && resolvedDate != null) {
+                    anchorKey = SharedMotionKeys.courseCard(
+                        source = "today_$resolvedDate",
+                        courseId = foundCourse.course.id,
+                        dayOfWeek = foundNode.dayOfWeek,
+                        startSection = foundNode.startNode,
+                    )
+                }
             }
         }
+        if (openInToday && resolvedDate != null) {
+            todayTargetDateRequest = resolvedDate
+        }
+
+        editorController.dismissImmediate()
+        activeTabIndex = targetTab
+        lastProgrammaticTarget = targetTab
+        if (deepGroup != null) {
+            // 冷启动 / 通知直达：先立即全屏落位课程详情再切底层 Tab 与日期，
+            // 首帧即覆盖主空间，绝不播放今日页跳日动画或露出今日页；
+            // 绑定今日页课程卡锚点，返回时容器可无缝飞回对应卡片。
+            // 注意：不能再先调用 primaryController.dismissImmediate()，
+            // 其异步 snapTo(0f) 会与直达 snapTo(1f) 竞态导致首帧停在 0f 透明。
+            primaryController.openImmediate(
+                payload = PrimaryOverlayRoute.CourseDetail(deepGroup, sourceTag = "deeplink"),
+                anchorKey = anchorKey,
+            )
+        } else {
+            primaryController.dismissImmediate()
+        }
+        tabPagerState.scrollToPage(targetTab)
         onDeepLinkConsumed()
     }
     val hasFullOverlay = editorController.isVisible || primaryController.isVisible
@@ -684,6 +861,7 @@ fun CadenceRoot(
                         anchorKey = anchorKey,
                         fallbackCornerDp = 22f,
                         ownerTab = TAB_TODAY,
+                        scene = ContainerTransformScene.SCENE_B_COMPACT,
                     )
                 }
             }
@@ -705,8 +883,9 @@ fun CadenceRoot(
                             prefillStep = step,
                         ),
                         anchorKey = anchor,
-                        fallbackCornerDp = 20f,
+                        fallbackCornerDp = 21f,
                         ownerTab = TAB_SCHEDULE,
+                        scene = ContainerTransformScene.SCENE_B_COMPACT,
                     )
                 }
             }
@@ -722,6 +901,7 @@ fun CadenceRoot(
                         anchorKey = SharedMotionKeys.courseCard(sourceTag, p.course.id, p.node.dayOfWeek, p.startNode),
                         fallbackCornerDp = 20f,
                         ownerTab = TAB_TODAY,
+                        scene = ContainerTransformScene.SCENE_A_WIDE,
                     )
                 }
             }
@@ -737,6 +917,7 @@ fun CadenceRoot(
                         anchorKey = SharedMotionKeys.courseCard(sourceTag, p.course.id, p.node.dayOfWeek, p.startNode),
                         fallbackCornerDp = 12f,
                         ownerTab = TAB_SCHEDULE,
+                        scene = ContainerTransformScene.SCENE_B_COMPACT,
                     )
                 }
             }
@@ -755,6 +936,7 @@ fun CadenceRoot(
                         anchorKey = SharedMotionKeys.settingItem(routeKey),
                         fallbackCornerDp = LinenCobaltRadius.card.value,
                         ownerTab = TAB_SETTINGS,
+                        scene = ContainerTransformScene.SCENE_A_WIDE,
                     )
                 }
             }
@@ -788,11 +970,240 @@ fun CadenceRoot(
         LocalMotionDismissOwnedBy provides dismissOwnedBy,
         LocalMotionActiveSources provides tabActiveSources,
         LocalMotionSilentScroll provides silentScrollTargets,
+        LocalActiveContextMenuAnchorKey provides courseActionMenuTarget?.anchorKey,
     ) {
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .background(colors.paper),
+                .background(colors.paper)
+                .pointerInput(Unit) {
+                    val touchSlop = viewConfiguration.touchSlop
+                    val maxDragXPx = 6.dp.toPx()
+                    val maxDragYPx = 8.dp.toPx()
+                    val dragDampingXPx = 105.dp.toPx()
+                    val dragDampingYPx = 120.dp.toPx()
+                    var activePointerId: PointerId? = null
+                    var preMenuPointerId: PointerId? = null
+                    var dragSessionPointerId: PointerId? = null
+                    var postMenuDragPointerId: PointerId? = null
+                    var postMenuDragActive = false
+                    var menuDragReleaseJob: Job? = null
+
+                    fun cancelMenuDragRelease() {
+                        menuDragReleaseJob?.cancel()
+                        menuDragReleaseJob = null
+                    }
+
+                    fun releaseMenuDrag() {
+                        cancelMenuDragRelease()
+                        val start = glassMenuSwipeState.menuDragOffset
+                        if (latestReducedMotionState.value) {
+                            glassMenuSwipeState.menuDragOffset = Offset.Zero
+                            return
+                        }
+                        if (start == Offset.Zero) return
+                        menuDragReleaseJob = coroutineScope.launch(start = CoroutineStart.UNDISPATCHED) {
+                            glassMenuSwipeState.menuDragReboundDriver.snapTo(start)
+                            glassMenuSwipeState.menuDragReboundDriver.animateTo(
+                                targetValue = Offset.Zero,
+                                animationSpec = latestMenuDragReboundSpring.value,
+                                initialVelocity = Offset.Zero,
+                            ) {
+                                glassMenuSwipeState.menuDragOffset = value
+                            }
+                        }
+                    }
+
+                    fun applyMenuDrag(delta: Offset) {
+                        if (latestReducedMotionState.value) {
+                            cancelMenuDragRelease()
+                            glassMenuSwipeState.menuDragOffset = Offset.Zero
+                            return
+                        }
+                        cancelMenuDragRelease()
+                        glassMenuSwipeState.menuDragOffset = Offset(
+                            x = JellyPhysics.rubberBand(delta.x, maxDragXPx, dragDampingXPx),
+                            y = JellyPhysics.rubberBand(delta.y, maxDragYPx, dragDampingYPx),
+                        )
+                    }
+
+                    glassMenuSwipeState.cancelDragRebound = { cancelMenuDragRelease() }
+
+                    fun recordPointerPosition(position: Offset, pressed: Boolean) {
+                        glassMenuSwipeState.lastPointerPosition = position
+                        glassMenuSwipeState.hasLastPointerPosition = true
+                        glassMenuSwipeState.lastPointerDown = pressed
+                        glassMenuSwipeState.lastPointerEventUptimeMs = SystemClock.uptimeMillis()
+                    }
+
+                    awaitPointerEventScope {
+                        while (true) {
+                            val event = awaitPointerEvent(PointerEventPass.Initial)
+                            val changes = event.changes
+                            val menuActive = isGlassMenuActiveState.value
+
+                            // 单指追踪：多指参与中断扫选/菜单拖拽会话，不消费事件
+                            val participating = changes.count { it.pressed || it.previousPressed }
+                            if (participating > 1) {
+                                activePointerId = null
+                                preMenuPointerId = null
+                                dragSessionPointerId = null
+                                postMenuDragPointerId = null
+                                postMenuDragActive = false
+                                glassMenuSwipeState.lastPointerDown = false
+                                glassMenuSwipeState.lastPointerEventUptimeMs =
+                                    SystemClock.uptimeMillis()
+                                glassMenuSwipeState.clearHovered()
+                                releaseMenuDrag()
+                                continue
+                            }
+                            val change = changes.firstOrNull { it.pressed || it.previousPressed }
+                                ?: changes.firstOrNull()
+                                ?: continue
+
+                            if (!menuActive) {
+                                val hadMenuDrag = dragSessionPointerId != null ||
+                                    postMenuDragPointerId != null ||
+                                    postMenuDragActive
+                                dragSessionPointerId = null
+                                postMenuDragPointerId = null
+                                postMenuDragActive = false
+                                if (hadMenuDrag) {
+                                    preMenuPointerId = null
+                                    glassMenuSwipeState.clearHovered()
+                                    releaseMenuDrag()
+                                }
+                            }
+                            if (menuActive &&
+                                dragSessionPointerId == null &&
+                                preMenuPointerId != null
+                            ) {
+                                val candidate = preMenuPointerId
+                                preMenuPointerId = null
+                                if (activePointerId == candidate) {
+                                    dragSessionPointerId = candidate
+                                    glassMenuSwipeState.sessionOrigin =
+                                        glassMenuSwipeState.lastPointerPosition
+                                    cancelMenuDragRelease()
+                                    glassMenuSwipeState.menuDragOffset = Offset.Zero
+                                    val initialHover =
+                                        glassMenuSwipeState.findActionAt(
+                                            glassMenuSwipeState.lastPointerPosition,
+                                        )
+                                    if (initialHover != null &&
+                                        initialHover != glassMenuSwipeState.hoveredAction
+                                    ) {
+                                        glassMenuSwipeState.hoveredAction = initialHover
+                                        glassMenuSwipeState.onHoverTick?.invoke()
+                                    }
+                                }
+                            }
+
+                            val sessionId = dragSessionPointerId
+                            if (sessionId != null) {
+                                if (change.id == sessionId) {
+                                    if (!change.pressed) {
+                                        val isCancel = change.isConsumed
+                                        change.consume()
+                                        val action = if (isCancel) {
+                                            null
+                                        } else {
+                                            glassMenuSwipeState.hoveredAction
+                                        }
+                                        recordPointerPosition(change.position, pressed = false)
+                                        dragSessionPointerId = null
+                                        activePointerId = null
+                                        preMenuPointerId = null
+                                        glassMenuSwipeState.clearHovered()
+                                        releaseMenuDrag()
+                                        if (action != null) {
+                                            glassMenuSwipeState.onAction?.invoke(action)
+                                        }
+                                    } else if (menuActive) {
+                                        change.consume()
+                                        activePointerId = sessionId
+                                        recordPointerPosition(change.position, pressed = true)
+                                        applyMenuDrag(
+                                            change.position - glassMenuSwipeState.sessionOrigin,
+                                        )
+                                        val newHover = glassMenuSwipeState.findActionAt(change.position)
+                                        if (newHover != glassMenuSwipeState.hoveredAction) {
+                                            glassMenuSwipeState.hoveredAction = newHover
+                                            if (newHover != null) {
+                                                glassMenuSwipeState.onHoverTick?.invoke()
+                                            }
+                                        }
+                                    }
+                                    continue
+                                } else {
+                                    dragSessionPointerId = null
+                                    glassMenuSwipeState.clearHovered()
+                                    releaseMenuDrag()
+                                }
+                            }
+
+                            // 常规状态：仅记录按下单指与最近坐标；仅菜单内直接拖拽激活后才消费事件
+                            if (!change.previousPressed && change.pressed) {
+                                if (activePointerId == null) {
+                                    activePointerId = change.id
+                                    recordPointerPosition(change.position, pressed = true)
+                                    preMenuPointerId = if (menuActive) null else change.id
+                                    if (menuActive) {
+                                        val bounds = glassMenuSwipeState.menuBounds
+                                        if (bounds != null && bounds.contains(change.position)) {
+                                            postMenuDragPointerId = change.id
+                                            postMenuDragActive = false
+                                            glassMenuSwipeState.sessionOrigin = change.position
+                                        }
+                                    }
+                                } else if (activePointerId != change.id) {
+                                    activePointerId = null
+                                    preMenuPointerId = null
+                                    postMenuDragPointerId = null
+                                    postMenuDragActive = false
+                                    glassMenuSwipeState.lastPointerDown = false
+                                    glassMenuSwipeState.lastPointerEventUptimeMs =
+                                        SystemClock.uptimeMillis()
+                                    glassMenuSwipeState.clearHovered()
+                                    releaseMenuDrag()
+                                }
+                            } else if (change.pressed) {
+                                if (change.id == activePointerId) {
+                                    recordPointerPosition(change.position, pressed = true)
+                                    if (menuActive && postMenuDragPointerId == change.id) {
+                                        val delta =
+                                            change.position - glassMenuSwipeState.sessionOrigin
+                                        if (!postMenuDragActive &&
+                                            hypot(delta.x.toDouble(), delta.y.toDouble()) > touchSlop
+                                        ) {
+                                            postMenuDragActive = true
+                                        }
+                                        if (postMenuDragActive) {
+                                            change.consume()
+                                            applyMenuDrag(delta)
+                                        }
+                                    }
+                                }
+                            } else if (change.previousPressed) {
+                                if (change.id == postMenuDragPointerId) {
+                                    if (postMenuDragActive) {
+                                        change.consume()
+                                    }
+                                    postMenuDragPointerId = null
+                                    postMenuDragActive = false
+                                    releaseMenuDrag()
+                                }
+                                if (change.id == activePointerId) {
+                                    activePointerId = null
+                                }
+                                if (change.id == preMenuPointerId) {
+                                    preMenuPointerId = null
+                                }
+                                recordPointerPosition(change.position, pressed = false)
+                            }
+                        }
+                    }
+                },
         ) {
             // Z=0 底层主空间画布：3-Tab 内容与底部悬浮横向展开 Tab 栏统一置于同一景深层，
             // 自身持不透明 colors.paper 底色（防止 BlurEffect 边缘采样透明像素），压暗层剥离至独立全屏 DepthScrimOverlay。
@@ -820,20 +1231,33 @@ fun CadenceRoot(
                             editorController.shouldBlockUnderlyingTouches
                     },
             ) {
-                // 3 个主 Tab 全量常驻（beyondViewportPageCount = 2），切「设置」或回「今日」零建树、零销毁嵌套 Pager
-                HorizontalPager(
-                    state = tabPagerState,
-                    userScrollEnabled = canSwipeToSchedule,
-                    beyondViewportPageCount = 2,
-                    key = { it },
+                // Z=0 页面内容独立录制层：包含底色/壁纸背景与 3-Tab Pager，但不包含底部悬浮胶囊，
+                // 供长按上下文菜单截帧时排除底栏光斑；尺寸与位置保持根 Box 全屏一致（fillMaxSize）
+                Box(
                     modifier = Modifier
                         .fillMaxSize()
-                        .graphicsLayer {
-                            alpha = tabCrossfadeAlpha.value
-                            scaleX = tabCrossfadeScale.value
-                            scaleY = tabCrossfadeScale.value
-                        },
-                ) { page ->
+                        .drawWithContent {
+                            contentCaptureLayer.record {
+                                this@drawWithContent.drawContent()
+                            }
+                            drawLayer(contentCaptureLayer)
+                        }
+                        .background(colors.paper),
+                ) {
+                    // 3 个主 Tab 全量常驻（beyondViewportPageCount = 2），切「设置」或回「今日」零建树、零销毁嵌套 Pager
+                    HorizontalPager(
+                        state = tabPagerState,
+                        userScrollEnabled = canSwipeToSchedule,
+                        beyondViewportPageCount = 2,
+                        key = { it },
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .graphicsLayer {
+                                alpha = tabCrossfadeAlpha.value
+                                scaleX = tabCrossfadeScale.value
+                                scaleY = tabCrossfadeScale.value
+                            },
+                    ) { page ->
                     CompositionLocalProvider(LocalMotionTabIndex provides page) {
                         Box(modifier = Modifier.fillMaxSize()) {
                             when (page) {
@@ -844,8 +1268,11 @@ fun CadenceRoot(
                                 swaps = uiState.swaps,
                                 getDayCourses = getDayCourses,
                                 layoutStyle = uiState.preferences.todayLayoutStyle,
+                                requestedDate = todayTargetDateRequest,
+                                onRequestedDateConsumed = { todayTargetDateRequest = null },
                                 onAddCourse = stableAddCourseFromToday,
                                 onOpenCourseDetail = stableOpenCourseDetailFromToday,
+                                onRequestCourseMenu = requestCourseMenu,
                             )
 
                             TAB_SCHEDULE -> WeekScheduleScreen(
@@ -858,6 +1285,7 @@ fun CadenceRoot(
                                 onJumpToTodayTab = stableJumpToTodayTab,
                                 onAddCourse = stableAddCourseFromWeek,
                                 onOpenCourseDetail = stableOpenCourseDetailFromWeek,
+                                onRequestCourseMenu = requestCourseMenu,
                                 onSwitchScheduleHint = stableOpenScheduleSheet,
                             )
 
@@ -877,6 +1305,7 @@ fun CadenceRoot(
                             )
                             }
                         }
+                    }
                     }
                 }
 
@@ -914,14 +1343,15 @@ fun CadenceRoot(
                                 primaryController.effectiveDepthProgress,
                                 editorController.effectiveDepthProgress,
                             )
+                            val menuVisibility = courseMenuDockAlphaState.value
                             if (colors.isDark) {
                                 // 深色 Dock 激活囊已恢复高辨识度珍珠白，容器过渡时顺滑下沉淡出避免暗底模糊层残留亮斑
                                 translationY = 18.dp.toPx() * depth
-                                alpha = (1f - depth * 1.15f).coerceIn(0f, 1f)
+                                alpha = (1f - depth * 1.15f).coerceIn(0f, 1f) * menuVisibility
                             } else {
                                 // 浅色模式让底栏留在奶油模糊层内，仅做轻微景深跟随
                                 translationY = 8.dp.toPx() * depth
-                                alpha = (1f - depth * 0.25f).coerceIn(0.75f, 1f)
+                                alpha = (1f - depth * 0.25f).coerceIn(0.75f, 1f) * menuVisibility
                             }
                         },
                 )
@@ -952,7 +1382,7 @@ fun CadenceRoot(
             val activeSchedule = uiState.activeSchedule
             ContainerTransformHost(
                 controller = primaryController,
-                predictiveBackEnabled = !editorController.isVisible && pendingDeleteItem == null && !showNotificationGuide,
+                predictiveBackEnabled = !editorController.isVisible && pendingDeleteItem == null && courseActionMenuTarget == null && !showNotificationGuide,
                 blockTouches = editorController.shouldBlockUnderlyingTouches,
                 modifier = Modifier
                     .fillMaxSize()
@@ -1139,7 +1569,7 @@ fun CadenceRoot(
             // Z=2 第二层容器变形浮层：承载全屏课程新建 / 编辑页（支持从顶栏 `+` 原位展开或从详情页双层叠加推入）
             ContainerTransformHost(
                 controller = editorController,
-                predictiveBackEnabled = pendingDeleteItem == null && !showNotificationGuide,
+                predictiveBackEnabled = pendingDeleteItem == null && courseActionMenuTarget == null && !showNotificationGuide,
                 modifier = Modifier
                     .fillMaxSize()
                     .zIndex(2f),
@@ -1188,6 +1618,61 @@ fun CadenceRoot(
                 onDismiss = { showQuickScheduleSheet = false },
             )
 
+        // 长按课程卡/课块：一次性模糊背景快照 + 冷雾玻璃动作菜单（低于模态对话框与 Toast 层级）
+        CourseGlassActionMenuOverlay(
+            target = courseActionMenuTarget,
+            swipeState = glassMenuSwipeState,
+            onDismiss = {
+                courseMenuRequestJob?.cancel()
+                courseActionMenuTarget = null
+            },
+            onOpenDetail = { group, sourceTag ->
+                val fromToday = sourceTag.startsWith("today")
+                val ownerTab = if (fromToday) TAB_TODAY else TAB_SCHEDULE
+                val fallbackCorner = if (fromToday) 20f else 12f
+                if (canStartMotionForTab(ownerTab)) {
+                    openWithSettledTabPager {
+                        val primary = group.primary
+                        primaryController.open(
+                            payload = PrimaryOverlayRoute.CourseDetail(group, sourceTag = sourceTag),
+                            anchorKey = SharedMotionKeys.courseCard(
+                                source = sourceTag,
+                                courseId = primary.course.id,
+                                dayOfWeek = primary.node.dayOfWeek,
+                                startSection = primary.startNode,
+                            ),
+                            fallbackCornerDp = fallbackCorner,
+                            ownerTab = ownerTab,
+                            scene = if (sourceTag.startsWith("today")) {
+                                ContainerTransformScene.SCENE_A_WIDE
+                            } else {
+                                ContainerTransformScene.SCENE_B_COMPACT
+                            },
+                        )
+                    }
+                }
+            },
+            onEdit = { courseId, sourceTag ->
+                val found = uiState.courses.firstOrNull { it.course.id == courseId }
+                if (found != null) {
+                    val ownerTab = if (sourceTag.startsWith("today")) TAB_TODAY else TAB_SCHEDULE
+                    editorController.open(
+                        payload = CourseEditorTarget(editingCourse = found),
+                        anchorKey = null,
+                        fallbackCornerDp = 20f,
+                        ownerTab = ownerTab,
+                    )
+                }
+            },
+            onCopyRoom = { room ->
+                context.getSystemService(ClipboardManager::class.java)
+                    ?.setPrimaryClip(ClipData.newPlainText("教室", room))
+                showToast("已复制教室：$room", false)
+            },
+            onDelete = { primary -> pendingDeleteItem = primary },
+            modifier = Modifier.zIndex(9f),
+        )
+
         // 删除课程确认模态对话框
         val targetDelete = pendingDeleteItem
         val targetCourseNodeCount = remember(targetDelete, uiState.courses) {
@@ -1198,6 +1683,7 @@ fun CadenceRoot(
             visible = targetDelete != null,
             onDismissRequest = { pendingDeleteItem = null },
             title = if (targetDelete != null) "删除「${targetDelete.course.name}」" else "",
+            modifier = Modifier.zIndex(10f),
             dismissButton = {
                 LinenSecondaryButton(
                     text = "取消",
@@ -1224,34 +1710,21 @@ fun CadenceRoot(
                 )
             },
         ) {
-            if (targetDelete != null) {
+            if (targetDelete != null && targetCourseNodeCount > 1) {
                 val slotDesc = "${WeekRangeFormatter.dayOfWeekFullLabel(targetDelete.node.dayOfWeek)} 第 ${targetDelete.startNode}-${targetDelete.endNode} 节"
-                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Text(
-                        text = if (targetCourseNodeCount > 1) {
-                            "该课程共有 $targetCourseNodeCount 个上课时段。你可以仅删除当前时段（$slotDesc），或直接删除整门课程。"
-                        } else {
-                            "确认要删除「${targetDelete.course.name}」（$slotDesc）吗？此操作无法撤销。"
-                        },
-                        color = colors.secondary,
-                        style = LinenCobaltTypography.body,
-                    )
-                    if (targetCourseNodeCount > 1) {
-                        LinenSecondaryButton(
-                            text = "仅删除当前时段（$slotDesc）",
-                            onClick = {
-                                haptics.confirm()
-                                pendingDeleteItem = null
-                                primaryController.invalidateAnchor()
-                                onDeleteCourseNode(targetDelete.course.id, targetDelete.node.id) {
-                                    primaryController.dismiss()
-                                    showToast("已删除该上课时段", false)
-                                }
-                            },
-                            modifier = Modifier.fillMaxWidth(),
-                        )
-                    }
-                }
+                LinenSecondaryButton(
+                    text = "仅删除当前时段（$slotDesc）",
+                    onClick = {
+                        haptics.confirm()
+                        pendingDeleteItem = null
+                        primaryController.invalidateAnchor()
+                        onDeleteCourseNode(targetDelete.course.id, targetDelete.node.id) {
+                            primaryController.dismiss()
+                            showToast("已删除该上课时段", false)
+                        }
+                    },
+                    modifier = Modifier.fillMaxWidth(),
+                )
             }
         }
 
@@ -1263,6 +1736,7 @@ fun CadenceRoot(
                 onNotificationGuideCompleted()
             },
             title = "开启流体云上课提醒",
+            modifier = Modifier.zIndex(10f),
             dismissButton = {
                 LinenSecondaryButton(
                     text = "暂不开启",
@@ -1301,12 +1775,7 @@ fun CadenceRoot(
                 )
             },
         ) {
-            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                Text(
-                    text = "允许通知后，Cadence 将在课前与上课中通过顶部流体云胶囊展示教室、下课时间与连堂进度；纯本地零轮询，不额外耗电。",
-                    color = colors.secondary,
-                    style = LinenCobaltTypography.body,
-                )
+            Column {
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -1327,7 +1796,11 @@ fun CadenceRoot(
                         )
                         LinenStatusBadge(
                             text = if (guideNotifGranted) "已开启" else "待开启",
-                            isSuccess = guideNotifGranted,
+                            tone = if (guideNotifGranted) {
+                                LinenStatusBadgeTone.SUCCESS
+                            } else {
+                                LinenStatusBadgeTone.NEUTRAL
+                            },
                         )
                     }
                     if (liveUpdateSupported) {
@@ -1343,7 +1816,11 @@ fun CadenceRoot(
                             )
                             LinenStatusBadge(
                                 text = if (guidePromotedGranted) "已开启" else "待开启",
-                                isSuccess = guidePromotedGranted,
+                                tone = if (guidePromotedGranted) {
+                                    LinenStatusBadgeTone.SUCCESS
+                                } else {
+                                    LinenStatusBadgeTone.NEUTRAL
+                                },
                             )
                         }
                     }
@@ -1370,8 +1847,22 @@ fun CadenceRoot(
                     else -> LinenCobaltSpacing.bottomNavHeight +
                         LinenCobaltSpacing.floatingDockBottomMargin + 12.dp
                 },
-                modifier = Modifier.align(Alignment.BottomCenter),
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .zIndex(12f),
             )
+
+            // 冷启动课程深链首帧遮罩：详情尚未落位前保持纸面纯色，绝不露出底层课表 / 今日页
+            val awaitingCourseDeepLink = deepLinkRequest?.courseId != null &&
+                !primaryController.isVisible && !editorController.isVisible
+            if (awaitingCourseDeepLink) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .zIndex(10f)
+                        .background(colors.paper),
+                )
+            }
         }
     }
 }
@@ -1505,6 +1996,29 @@ private fun SettingsTab(
         LinenThemeMode.DARK -> "深色"
     }
     val appearanceSummary = "$themeShortLabel · ${uiState.preferences.colorScheme.label}"
+    // 分组卡片首/末行真实圆角：仅上圆角 / 仅下圆角 / 中间行直角，避免过渡起止变成四角悬浮胶囊
+    val settingsCardRadiusDp = LinenCobaltRadius.card.value
+    val settingsTopCorners = CornerRadiiDp(
+        topStartDp = settingsCardRadiusDp,
+        topEndDp = settingsCardRadiusDp,
+        bottomEndDp = 0f,
+        bottomStartDp = 0f,
+    )
+    val settingsBottomCorners = CornerRadiiDp(
+        topStartDp = 0f,
+        topEndDp = 0f,
+        bottomEndDp = settingsCardRadiusDp,
+        bottomStartDp = settingsCardRadiusDp,
+    )
+    val settingsSquareCorners = CornerRadiiDp.all(0f)
+    val settingsTopRowClipShape = ContinuousRoundedCornerShape(
+        topStart = settingsCardRadiusDp.dp,
+        topEnd = settingsCardRadiusDp.dp,
+    )
+    val settingsBottomRowClipShape = ContinuousRoundedCornerShape(
+        bottomStart = settingsCardRadiusDp.dp,
+        bottomEnd = settingsCardRadiusDp.dp,
+    )
 
     Box(
         modifier = Modifier
@@ -1524,7 +2038,7 @@ private fun SettingsTab(
                 .linenEdgeArrivalHaptics(scrollState)
                 .verticalScroll(scrollState)
                 .statusBarsPadding()
-                // 大标题（top 16dp + 高度 34dp = 50dp）下方留 10dp 呼吸间距，确保首屏完整露出底部「动画速度」四档胶囊
+                // 大标题（top 16dp + 高度 34dp = 50dp）下方留 10dp 呼吸间距，确保首屏完整露出底部「动画速度」三档胶囊
                 .padding(top = 60.dp, start = LinenCobaltSpacing.margin, end = LinenCobaltSpacing.margin),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
@@ -1532,6 +2046,7 @@ private fun SettingsTab(
                 // 分组 1：课表
                 LinenRuledSectionHead(title = "课表")
                 LinenGroupedCard {
+                    Spacer(Modifier.height(LinenCobaltSpacing.cardListVerticalPadding))
                     LinenListRow(
                         icon = CadenceLineIcons.CalendarGrid,
                         label = "课表管理",
@@ -1544,10 +2059,10 @@ private fun SettingsTab(
                             surfaceColor = colors.card.copy(alpha = 1f),
                             viewportClipProvider = settingsViewportProvider,
                             respectBottomOccludingBar = true,
+                            cornerRadii = settingsTopCorners,
                         )
                         .motionPressScale(),
                     )
-                    LinenInsetDivider()
                     LinenListRow(
                         icon = CadenceLineIcons.Clock,
                         label = "作息时间",
@@ -1560,10 +2075,10 @@ private fun SettingsTab(
                             surfaceColor = colors.card.copy(alpha = 1f),
                             viewportClipProvider = settingsViewportProvider,
                             respectBottomOccludingBar = true,
+                            cornerRadii = settingsSquareCorners,
                         )
                         .motionPressScale(),
                     )
-                    LinenInsetDivider()
                     LinenListRow(
                         icon = CadenceLineIcons.CalendarClock,
                         label = "调休与放假",
@@ -1576,10 +2091,10 @@ private fun SettingsTab(
                             surfaceColor = colors.card.copy(alpha = 1f),
                             viewportClipProvider = settingsViewportProvider,
                             respectBottomOccludingBar = true,
+                            cornerRadii = settingsSquareCorners,
                         )
                         .motionPressScale(),
                     )
-                    LinenInsetDivider()
                     LinenListRow(
                         icon = CadenceLineIcons.ArrowsSwap,
                         label = "导入与备份",
@@ -1592,16 +2107,19 @@ private fun SettingsTab(
                             surfaceColor = colors.card.copy(alpha = 1f),
                             viewportClipProvider = settingsViewportProvider,
                             respectBottomOccludingBar = true,
+                            cornerRadii = settingsBottomCorners,
                         )
                         .motionPressScale(),
                     )
+                    Spacer(Modifier.height(LinenCobaltSpacing.cardListVerticalPadding))
                 }
 
                 Spacer(Modifier.height(16.dp))
 
                 // 分组 2：显示与组件
                 LinenRuledSectionHead(title = "显示与组件")
-                LinenGroupedCard {
+                LinenGroupedCard(clipContent = false) {
+                    Spacer(Modifier.height(LinenCobaltSpacing.cardListVerticalPadding))
                     LinenListRow(
                         icon = CadenceLineIcons.Palette,
                         label = "外观与主题",
@@ -1614,10 +2132,12 @@ private fun SettingsTab(
                             surfaceColor = colors.card.copy(alpha = 1f),
                             viewportClipProvider = settingsViewportProvider,
                             respectBottomOccludingBar = true,
+                            cornerRadii = settingsTopCorners,
                         )
-                        .motionPressScale(),
+                        .motionPressScale()
+                        .clip(settingsTopRowClipShape),
                     )
-                    LinenInsetDivider()
+                    Spacer(Modifier.height(LinenCobaltSpacing.cardSectionLabelGap))
                     val todayLayoutOptions = remember { TodayLayoutStyle.entries }
                     val todayLayoutLabels = remember { todayLayoutOptions.map { it.label } }
                     val selectedTodayLayoutIndex = todayLayoutOptions
@@ -1660,15 +2180,7 @@ private fun SettingsTab(
                             selectedIndex = selectedTodayLayoutIndex,
                             onSelect = { idx -> onTodayLayoutStyleChange(todayLayoutOptions[idx]) },
                         )
-                        Spacer(Modifier.height(7.dp))
-                        Text(
-                            text = uiState.preferences.todayLayoutStyle.description,
-                            color = colors.tertiary,
-                            style = LinenCobaltTypography.caption,
-                            modifier = Modifier.padding(start = 2.dp),
-                        )
                     }
-                    LinenInsetDivider()
                     LinenListRow(
                         icon = CadenceLineIcons.Widgets,
                         label = "桌面小组件",
@@ -1681,16 +2193,20 @@ private fun SettingsTab(
                             surfaceColor = colors.card.copy(alpha = 1f),
                             viewportClipProvider = settingsViewportProvider,
                             respectBottomOccludingBar = true,
+                            cornerRadii = settingsBottomCorners,
                         )
-                        .motionPressScale(),
+                        .motionPressScale()
+                        .clip(settingsBottomRowClipShape),
                     )
+                    Spacer(Modifier.height(LinenCobaltSpacing.cardListVerticalPadding))
                 }
 
                 Spacer(Modifier.height(16.dp))
 
                 // 分组 3：提醒与交互
                 LinenRuledSectionHead(title = "提醒与交互")
-                LinenGroupedCard {
+                LinenGroupedCard(clipContent = false) {
+                    Spacer(Modifier.height(LinenCobaltSpacing.cardListVerticalPadding))
                     LinenListRow(
                         icon = CadenceLineIcons.Bell,
                         label = "流体云上课提醒",
@@ -1708,10 +2224,11 @@ private fun SettingsTab(
                             surfaceColor = colors.card.copy(alpha = 1f),
                             viewportClipProvider = settingsViewportProvider,
                             respectBottomOccludingBar = true,
+                            cornerRadii = settingsTopCorners,
                         )
-                        .motionPressScale(),
+                        .motionPressScale()
+                        .clip(settingsTopRowClipShape),
                     )
-                    LinenInsetDivider()
                     LinenSwitchRow(
                         icon = CadenceLineIcons.Haptics,
                         label = "触感反馈",
@@ -1719,7 +2236,6 @@ private fun SettingsTab(
                         minHeight = LinenCobaltSpacing.rowHeightCompact,
                         onCheckedChange = onHapticsEnabledChange,
                     )
-                    LinenInsetDivider()
                     val motionPresets = remember { MotionSpeedPreset.entries }
                     val motionLabels = remember { motionPresets.map { it.label } }
                     val selectedMotionIndex = motionPresets.indexOf(uiState.preferences.motionSpeed).coerceAtLeast(0)
@@ -1757,6 +2273,7 @@ private fun SettingsTab(
                             onSelect = { idx -> onMotionSpeedChange(motionPresets[idx]) },
                         )
                     }
+                    Spacer(Modifier.height(LinenCobaltSpacing.cardListVerticalPadding))
                 }
 
                 Spacer(Modifier.height(20.dp))

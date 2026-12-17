@@ -29,6 +29,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -37,11 +38,13 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.zIndex
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -57,15 +60,17 @@ import app.cadence.android.reminder.UpcomingClassReminder
 import app.cadence.android.ui.components.CadenceLineIcons
 import app.cadence.android.ui.components.LinenBackButton
 import app.cadence.android.ui.components.LinenGroupedCard
-import app.cadence.android.ui.components.LinenInsetDivider
 import app.cadence.android.ui.components.LinenListRow
 import app.cadence.android.ui.components.LinenRuledSectionHead
 import app.cadence.android.ui.components.LinenSecondaryButton
+import app.cadence.android.ui.components.LinenSecondaryTopBar
 import app.cadence.android.ui.components.LinenSegmentedPillRow
 import app.cadence.android.ui.components.LinenStatusBadge
+import app.cadence.android.ui.components.LinenStatusBadgeTone
 import app.cadence.android.ui.components.LinenSwitchRow
 import app.cadence.android.ui.components.linenEdgeArrivalHaptics
 import app.cadence.android.ui.haptics.LocalLinenHaptics
+import app.cadence.android.ui.theme.ContinuousRoundedCornerShape
 import app.cadence.android.ui.theme.DisplayFontFamily
 import app.cadence.android.ui.theme.LinenCobaltSpacing
 import app.cadence.android.ui.theme.LinenCobaltStroke
@@ -113,7 +118,10 @@ fun ReminderSettingsScreen(
     val lifecycleOwner = LocalLifecycleOwner.current
     val scope = rememberCoroutineScope()
     val scrollState = rememberScrollState()
-    val topHairline = colors.hairline
+    val topDividerThresholdPx = with(LocalDensity.current) { 6.dp.toPx() }
+    val showTopDivider by remember(scrollState, topDividerThresholdPx) {
+        derivedStateOf { scrollState.value > topDividerThresholdPx }
+    }
     val liveUpdateSupported = remember { ReminderScheduler.isLiveUpdateSupported() }
 
     var notifGranted by remember { mutableStateOf(ReminderScheduler.hasNotificationPermission(context)) }
@@ -201,29 +209,11 @@ fun ReminderSettingsScreen(
             .fillMaxSize()
             .background(colors.paper),
     ) {
-        // 顶部栏
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .zIndex(4f)
-                .drawBehind {
-                    drawRect(colors.paper)
-                    val lineH = LinenCobaltStroke.hairline.toPx()
-                    drawRect(topHairline, Offset(0f, size.height - lineH), Size(size.width, lineH))
-                }
-                .statusBarsPadding()
-                .padding(horizontal = LinenCobaltSpacing.margin, vertical = 10.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            LinenBackButton(onClick = onBack)
-            Spacer(Modifier.width(12.dp))
-            Text(
-                text = "流体云上课提醒",
-                color = colors.ink,
-                style = LinenCobaltTypography.sectionHead,
-                modifier = Modifier.weight(1f),
-            )
-        }
+        LinenSecondaryTopBar(
+            title = "流体云上课提醒",
+            onBack = onBack,
+            showDivider = showTopDivider,
+        )
 
         Column(
             modifier = Modifier
@@ -237,11 +227,14 @@ fun ReminderSettingsScreen(
             Column(modifier = Modifier.widthIn(max = 560.dp).fillMaxWidth()) {
                 // 1. 流体云提醒开关与精简分段提前量选择（0/5/10/15/20/30 分）
                 LinenRuledSectionHead(title = "流体云提醒")
-                LinenGroupedCard {
+                LinenGroupedCard(clipContent = false) {
                     LinenSwitchRow(
                         icon = CadenceLineIcons.LivePulse,
                         label = "开启流体云提醒",
                         checked = schedule.reminderEnabled,
+                        modifier = Modifier.clip(
+                            ContinuousRoundedCornerShape(topStart = 24.dp, topEnd = 24.dp),
+                        ),
                         onCheckedChange = { enabled ->
                             if (enabled) {
                                 if (!notifGranted && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
@@ -264,11 +257,11 @@ fun ReminderSettingsScreen(
                             }
                         },
                     )
-                    LinenInsetDivider(startIndent = 16.dp)
+                    Spacer(Modifier.height(LinenCobaltSpacing.cardBlockGap))
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = 16.dp, vertical = 12.dp),
+                            .padding(start = 16.dp, end = 16.dp, bottom = 12.dp),
                     ) {
                         Row(
                             modifier = Modifier.fillMaxWidth(),
@@ -322,11 +315,11 @@ fun ReminderSettingsScreen(
                                 modifier = Modifier.weight(1f),
                             )
                             if (schedule.reminderEnabled && upcoming != null) {
-                                LinenStatusBadge(text = "已预约", isSuccess = true)
+                                LinenStatusBadge(text = "已预约", tone = LinenStatusBadgeTone.SUCCESS)
                             }
                         }
-                        Spacer(Modifier.height(6.dp))
                         if (schedule.reminderEnabled && upcoming != null) {
+                            Spacer(Modifier.height(6.dp))
                             val dayStr = WeekRangeFormatter.dayOfWeekFullLabel(upcoming.classStartDateTime.dayOfWeek.value)
                             val (firstLine, secondLine) = CourseCardFormatter.formatNextReminderLines(
                                 triggerDateLabel = upcoming.triggerDateTime.format(triggerDateFmt),
@@ -347,12 +340,6 @@ fun ReminderSettingsScreen(
                                 color = colors.secondary,
                                 style = LinenCobaltTypography.rowSub,
                             )
-                        } else {
-                            Text(
-                                text = "零轮询省电模式：仅在课前与上课整点/小节边界按需唤醒，下课自动收回胶囊，重启手机后自动恢复。",
-                                color = colors.secondary,
-                                style = LinenCobaltTypography.rowSub,
-                            )
                         }
                     }
                 }
@@ -362,6 +349,7 @@ fun ReminderSettingsScreen(
                 // 3. 系统权限状态（统一 1.75dp 圆头线性图标 + 翠绿/暖橙就绪态区分）
                 LinenRuledSectionHead(title = "系统权限")
                 LinenGroupedCard {
+                    Spacer(Modifier.height(LinenCobaltSpacing.cardListVerticalPadding))
                     LinenListRow(
                         icon = CadenceLineIcons.Bell,
                         label = "通知权限",
@@ -377,7 +365,6 @@ fun ReminderSettingsScreen(
                         },
                     )
                     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.BAKLAVA) {
-                        LinenInsetDivider()
                         LinenListRow(
                             icon = CadenceLineIcons.BellRing,
                             label = "流体云 / 实况通知权限",
@@ -388,7 +375,6 @@ fun ReminderSettingsScreen(
                         )
                     }
                     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                        LinenInsetDivider()
                         LinenListRow(
                             icon = CadenceLineIcons.AlarmClock,
                             label = "精确闹钟权限",
@@ -403,6 +389,7 @@ fun ReminderSettingsScreen(
                             },
                         )
                     }
+                    Spacer(Modifier.height(LinenCobaltSpacing.cardListVerticalPadding))
                 }
 
                 Spacer(Modifier.height(14.dp))

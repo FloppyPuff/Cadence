@@ -10,23 +10,30 @@ import android.os.VibrationEffect
 import android.os.Vibrator
 import android.os.VibratorManager
 import android.provider.Settings
+import android.view.HapticFeedbackConstants
+import android.view.View
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
 
 enum class LinenHapticType {
     TICK,
+    SEGMENT,
     CLICK,
     CONFIRM,
     REJECT,
+    MENU_OPEN,
+    HOVER_TICK,
 }
 
 @Immutable
 class LinenHapticController internal constructor(
     private val context: Context?,
     private val enabled: Boolean,
+    private val view: View? = null,
 ) {
     fun perform(type: LinenHapticType) {
         if (enabled && context != null) {
@@ -38,6 +45,23 @@ class LinenHapticController internal constructor(
     fun click() = perform(LinenHapticType.CLICK)
     fun confirm() = perform(LinenHapticType.CONFIRM)
     fun reject() = perform(LinenHapticType.REJECT)
+
+    /** 分段滑块每次切换时的清脆刻度反馈（走统一 Vibrator 通道，确保各家 ROM 稳定可感知）。 */
+    fun segmentTick() = perform(LinenHapticType.SEGMENT)
+
+    /** 长按课程菜单弹出时的确认级 Pop 触感：高版本优先系统 CONFIRM，低版本回退 LONG_PRESS。 */
+    fun menuOpen() {
+        if (enabled && context != null) {
+            LinenHaptics.triggerMenuOpen(context, view)
+        }
+    }
+
+    /** 一指扫选切换菜单行时的极轻线性马达刻度触感（LOW_TICK/TICK 优先，系统 CLOCK_TICK 兜底）。 */
+    fun hoverTick() {
+        if (enabled && context != null) {
+            LinenHaptics.triggerHoverTick(context, view)
+        }
+    }
 }
 
 val LocalLinenHaptics = staticCompositionLocalOf {
@@ -47,8 +71,9 @@ val LocalLinenHaptics = staticCompositionLocalOf {
 @Composable
 fun rememberLinenHapticController(enabled: Boolean = true): LinenHapticController {
     val appContext = LocalContext.current.applicationContext
-    return remember(appContext, enabled) {
-        LinenHapticController(context = appContext, enabled = enabled)
+    val view = LocalView.current
+    return remember(appContext, enabled, view) {
+        LinenHapticController(context = appContext, enabled = enabled, view = view)
     }
 }
 
@@ -93,10 +118,80 @@ object LinenHaptics {
     fun trigger(context: Context, type: LinenHapticType) {
         val appContext = context.applicationContext ?: context
         if (!isSystemTouchHapticAllowed(appContext)) return
+        vibrate(appContext, type)
+    }
+
+    /**
+     * 菜单弹出 Pop：API 30+ 优先系统 CONFIRM，低版本回退 LONG_PRESS；
+     * 当前 View 无法派发系统触感时回退到统一 Vibrator 的 MENU_OPEN 波形，保证 ColorOS 等 ROM 可感知。
+     */
+    fun triggerMenuOpen(context: Context, view: View?) {
+        val appContext = context.applicationContext ?: context
+        if (!isSystemTouchHapticAllowed(appContext)) return
+        val constant = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            HapticFeedbackConstants.CONFIRM
+        } else {
+            HapticFeedbackConstants.LONG_PRESS
+        }
+        val dispatched = view != null && runCatching {
+            view.performHapticFeedback(
+                constant,
+                HapticFeedbackConstants.FLAG_IGNORE_VIEW_SETTING,
+            )
+        }.getOrDefault(false)
+        if (!dispatched) {
+            vibrate(appContext, LinenHapticType.MENU_OPEN)
+        }
+    }
+
+    /**
+     * 扫选切行 Micro Tick：
+     * - 优先直接驱动 Vibrator 的 API 30+ 线性马达 Primitive：LOW_TICK@0.72f，不支持时 TICK@0.45f；
+     * - 设备不支持 Primitive / 无 Vibrator 时回退 View 系统触感（API 27+ TEXT_HANDLE_MOVE，否则 CLOCK_TICK），
+     *   使用 FLAG_IGNORE_VIEW_SETTING 避免 Compose 容器 View 默认值误拦（仍遵守系统全局与 App 内开关）；
+     * - 最终兜底统一 Vibrator HOVER_TICK 波形。
+     */
+    fun triggerHoverTick(context: Context, view: View?) {
+        val appContext = context.applicationContext ?: context
+        if (!isSystemTouchHapticAllowed(appContext)) return
+
+        val vibrator = resolveVibratorCached(appContext)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
+            vibrator != null &&
+            cachedHasVibrator
+        ) {
+            val primitiveEffect = buildHoverTickPrimitiveEffect(vibrator)
+            if (primitiveEffect != null) {
+                vibrateEffect(vibrator, primitiveEffect)
+                return
+            }
+        }
+
+        val constant = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1) {
+            HapticFeedbackConstants.TEXT_HANDLE_MOVE
+        } else {
+            HapticFeedbackConstants.CLOCK_TICK
+        }
+        val dispatched = view != null && runCatching {
+            view.performHapticFeedback(
+                constant,
+                HapticFeedbackConstants.FLAG_IGNORE_VIEW_SETTING,
+            )
+        }.getOrDefault(false)
+        if (!dispatched) {
+            vibrate(appContext, LinenHapticType.HOVER_TICK)
+        }
+    }
+
+    private fun vibrate(appContext: Context, type: LinenHapticType) {
         val vibrator = resolveVibratorCached(appContext) ?: return
         if (!cachedHasVibrator) return
 
         val effect = resolveEffectCached(vibrator, type)
+        vibrateEffect(vibrator, effect)
+    }
+
+    private fun vibrateEffect(vibrator: Vibrator, effect: VibrationEffect) {
         runCatching {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
                 vibrator.vibrate(effect, cachedVibrationAttrs as VibrationAttributes)
@@ -105,6 +200,21 @@ object LinenHaptics {
                 vibrator.vibrate(effect, cachedVibrationAttrs as AudioAttributes)
             }
         }
+    }
+
+    private fun buildHoverTickPrimitiveEffect(vibrator: Vibrator): VibrationEffect? {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return null
+        if (vibrator.areAllPrimitivesSupported(VibrationEffect.Composition.PRIMITIVE_LOW_TICK)) {
+            return VibrationEffect.startComposition()
+                .addPrimitive(VibrationEffect.Composition.PRIMITIVE_LOW_TICK, 0.72f)
+                .compose()
+        }
+        if (vibrator.areAllPrimitivesSupported(VibrationEffect.Composition.PRIMITIVE_TICK)) {
+            return VibrationEffect.startComposition()
+                .addPrimitive(VibrationEffect.Composition.PRIMITIVE_TICK, 0.45f)
+                .compose()
+        }
+        return null
     }
 
     private fun isSystemTouchHapticAllowed(context: Context): Boolean {
@@ -165,10 +275,60 @@ object LinenHaptics {
     private fun buildEffect(vibrator: Vibrator, type: LinenHapticType): VibrationEffect {
         return when (type) {
             LinenHapticType.TICK -> buildTickEffect(vibrator)
+            LinenHapticType.SEGMENT -> buildSegmentTickEffect(vibrator)
             LinenHapticType.CLICK -> buildClickEffect(vibrator)
             LinenHapticType.CONFIRM -> buildConfirmEffect(vibrator)
             LinenHapticType.REJECT -> buildRejectEffect(vibrator)
+            LinenHapticType.MENU_OPEN -> buildMenuOpenEffect(vibrator)
+            LinenHapticType.HOVER_TICK -> buildHoverTickEffect(vibrator)
         }
+    }
+
+    private fun buildMenuOpenEffect(vibrator: Vibrator): VibrationEffect {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R &&
+            vibrator.areAllPrimitivesSupported(
+                VibrationEffect.Composition.PRIMITIVE_TICK,
+                VibrationEffect.Composition.PRIMITIVE_CLICK,
+            )
+        ) {
+            return VibrationEffect.startComposition()
+                .addPrimitive(VibrationEffect.Composition.PRIMITIVE_TICK, 0.65f)
+                .addPrimitive(VibrationEffect.Composition.PRIMITIVE_CLICK, 0.95f, 45)
+                .compose()
+        }
+        return createWaveformSafe(
+            vibrator = vibrator,
+            timings = longArrayOf(0L, 12L, 45L, 18L),
+            amplitudes = intArrayOf(0, 90, 0, 170),
+        )
+    }
+
+    private fun buildHoverTickEffect(vibrator: Vibrator): VibrationEffect {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
+            vibrator.areAllPrimitivesSupported(VibrationEffect.Composition.PRIMITIVE_LOW_TICK)
+        ) {
+            return VibrationEffect.startComposition()
+                .addPrimitive(VibrationEffect.Composition.PRIMITIVE_LOW_TICK, 0.42f)
+                .compose()
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            return VibrationEffect.createPredefined(VibrationEffect.EFFECT_TICK)
+        }
+        return createOneShotSafe(vibrator, durationMs = 6L, amplitude = 48)
+    }
+
+    private fun buildSegmentTickEffect(vibrator: Vibrator): VibrationEffect {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
+            vibrator.areAllPrimitivesSupported(VibrationEffect.Composition.PRIMITIVE_TICK)
+        ) {
+            return VibrationEffect.startComposition()
+                .addPrimitive(VibrationEffect.Composition.PRIMITIVE_TICK, 0.82f)
+                .compose()
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            return VibrationEffect.createPredefined(VibrationEffect.EFFECT_TICK)
+        }
+        return createOneShotSafe(vibrator, durationMs = 10L, amplitude = 90)
     }
 
     private fun buildTickEffect(vibrator: Vibrator): VibrationEffect {

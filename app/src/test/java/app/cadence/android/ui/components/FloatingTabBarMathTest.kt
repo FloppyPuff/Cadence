@@ -3,6 +3,7 @@ package app.cadence.android.ui.components
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import kotlin.math.tanh
 
 class FloatingTabBarMathTest {
 
@@ -168,10 +169,14 @@ class FloatingTabBarMathTest {
     }
 
     @Test
-    fun rubberBand_decaysOvershootToQuarter() {
-        assertEquals(-0.1f, FloatingTabBarMath.rubberBand(-0.4f, 0f, 2f, 0.25f), 1e-5f)
-        assertEquals(2.1f, FloatingTabBarMath.rubberBand(2.4f, 0f, 2f, 0.25f), 1e-5f)
-        assertEquals(0.5f, FloatingTabBarMath.rubberBand(0.5f, 0f, 2f, 0.25f), 1e-5f)
+    fun rubberBand_decaysOvershootWithTanhAsymptote() {
+        val limit = 0.25f
+        val expectedOvershoot = limit * tanh((0.4f / limit).toDouble()).toFloat()
+        assertEquals(-expectedOvershoot, FloatingTabBarMath.rubberBand(-0.4f, 0f, 2f, limit), 1e-5f)
+        assertEquals(2f + expectedOvershoot, FloatingTabBarMath.rubberBand(2.4f, 0f, 2f, limit), 1e-5f)
+        assertEquals(0.5f, FloatingTabBarMath.rubberBand(0.5f, 0f, 2f, limit), 1e-5f)
+        val huge = FloatingTabBarMath.rubberBand(200f, 0f, 2f, limit)
+        assertTrue(huge > 2f && huge <= 2f + limit)
     }
 
     @Test
@@ -186,13 +191,15 @@ class FloatingTabBarMathTest {
             FloatingTabBarMath.dragProgressFromDelta(0.5f, wUnselected, wUnselected, 2),
             1e-5f,
         )
+        val maxOverscroll = FloatingTabBarMath.DRAG_MAX_OVERSCROLL_SLOTS
+        val endOvershoot = maxOverscroll * tanh((0.4f / maxOverscroll).toDouble()).toFloat()
         assertEquals(
-            2.1f,
+            2f + endOvershoot,
             FloatingTabBarMath.dragProgressFromDelta(2f, 0.4f * wUnselected, wUnselected, 2),
             1e-5f,
         )
         assertEquals(
-            -0.1f,
+            -endOvershoot,
             FloatingTabBarMath.dragProgressFromDelta(0f, -0.4f * wUnselected, wUnselected, 2),
             1e-5f,
         )

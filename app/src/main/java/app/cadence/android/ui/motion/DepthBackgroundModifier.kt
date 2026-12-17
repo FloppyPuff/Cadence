@@ -51,8 +51,8 @@ private class DepthBlurCache {
 
 /**
  * 根级母页与悬浮底栏同步景深退场修饰符（120Hz 零重组，仅负责缩放 + 实时高斯模糊）：
- * - 压暗遮罩已剥离至独立 100% 全屏 [DepthScrimOverlay]，杜绝底层缩至 0.95f 时四周露白边与硬边矩形灰块；
- * - Android 12+（API 31+）在浅色/深色双模式下均启用 `0..16dp`（`0.5dp` 量化）实时高斯模糊 + `TileMode.Clamp`；
+ * - 压暗遮罩已剥离至独立 100% 全屏 [DepthScrimOverlay]，杜绝底层缩放时四周露白边与硬边矩形灰块；
+ * - Android 12+（API 31+）在浅色/深色双模式下均启用 `0..18dp`（`0.25dp` 量化）实时高斯模糊 + `TileMode.Clamp`；
  * - 静止态（`p <= 0.001f`）、减弱动态效果或上层完全静止遮蔽期严格置 `renderEffect = null`，零常驻离屏开销。
  */
 @Composable
@@ -64,7 +64,7 @@ fun Modifier.depthBackgroundTransition(
     val blurCache = remember { DepthBlurCache() }
     return this.graphicsLayer {
         val p = depthProgressProvider().coerceIn(0f, 1f)
-        if (p <= 0.001f || reducedMotion) {
+        if (p <= 0.001f || reducedMotion || isOccludedProvider()) {
             scaleX = 1f
             scaleY = 1f
             blurCache.clear()
@@ -75,7 +75,7 @@ fun Modifier.depthBackgroundTransition(
         scaleX = scale
         scaleY = scale
 
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && !isOccludedProvider()) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
             val blurDp = ContainerMotionTokens.computeDepthBlurDp(p)
             val blurPx = blurDp * density
             renderEffect = blurCache.resolve(blurPx)
@@ -88,7 +88,7 @@ fun Modifier.depthBackgroundTransition(
 
 /**
  * 100% 铺满全屏的独立景深压暗层（零缩放、零触摸拦截、零重组）：
- * - 放置于 Z=0 与 Z=1 之间及 Z=1 与 Z=2 之间，确保压暗层始终覆盖整屏，绝不随底层 0.95f 缩放露出白边；
+ * - 放置于 Z=0 与 Z=1 之间及 Z=1 与 Z=2 之间，确保压暗层始终覆盖整屏，绝不随底层深度缩放露出白边；
  * - `p <= 0.001f`、`reducedMotion` 或上层全屏静止遮蔽时直接跳过绘制，零过度绘制开销。
  */
 @Composable

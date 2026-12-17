@@ -4,8 +4,11 @@ import android.content.Context
 import android.content.res.Configuration
 import android.os.Build
 import androidx.annotation.DrawableRes
+import androidx.compose.runtime.Immutable
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.lerp
+import androidx.glance.color.ColorProvider as DayNightColorProvider
+import androidx.glance.unit.ColorProvider
 import app.cadence.android.R
 import app.cadence.android.ui.theme.LinenCoursePalette
 
@@ -38,6 +41,70 @@ data class WidgetCourseColors(
     val subtitleColor: Color,
 )
 
+/**
+ * 日间 / 夜间双色票：
+ * - 通过 Glance `DayNightColorProvider` 输出颜色，在 Android 12+ 由 RemoteViews 原生 day/night 色值
+ *   跟随系统切换，无需依赖应用进程存活或广播唤醒；
+ * - 显式浅色 / 极夜深色模式下 day 与 night 完全相等，自动退化为固定色，不随系统变化。
+ */
+@Immutable
+data class WidgetPalettePair(
+    val day: ResolvedWidgetPalette,
+    val night: ResolvedWidgetPalette,
+) {
+    val followsSystemTheme: Boolean get() = day != night
+    val edgeDrawableRes: Int get() = day.edgeDrawableRes
+
+    /** 2×2 内卡片边缘资源：与外壳描边同源切换浅/暗/自动/玻璃 */
+    val innerCardEdgeDrawableRes: Int
+        get() = when (day.edgeDrawableRes) {
+            R.drawable.widget_edge_auto -> R.drawable.widget_inner_card_auto
+            R.drawable.widget_edge_glass -> R.drawable.widget_inner_card_glass
+            R.drawable.widget_edge_dark -> R.drawable.widget_inner_card_dark
+            else -> R.drawable.widget_inner_card_light
+        }
+
+    fun color(selector: (ResolvedWidgetPalette) -> Color): ColorProvider =
+        if (day == night) {
+            ColorProvider(selector(day))
+        } else {
+            DayNightColorProvider(day = selector(day), night = selector(night))
+        }
+
+    val background: ColorProvider get() = color { it.background }
+    val border: ColorProvider get() = color { it.border }
+    val textPrimary: ColorProvider get() = color { it.textPrimary }
+    val textSecondary: ColorProvider get() = color { it.textSecondary }
+    val divider: ColorProvider get() = color { it.divider }
+    val pillBackground: ColorProvider get() = color { it.pillBackground }
+    val accent: ColorProvider get() = color { it.accent }
+    val accentSoft: ColorProvider get() = color { it.accentSoft }
+    val onAccent: ColorProvider get() = color { it.onAccent }
+    val todayColumnBg: ColorProvider get() = color { it.todayColumnBg }
+    val success: ColorProvider get() = color { it.success }
+    val successSoft: ColorProvider get() = color { it.successSoft }
+    val swapAccent: ColorProvider get() = color { it.swapAccent }
+    val swapSoft: ColorProvider get() = color { it.swapSoft }
+}
+
+@Immutable
+data class WidgetCourseColorsPair(
+    val day: WidgetCourseColors,
+    val night: WidgetCourseColors,
+) {
+    private fun color(selector: (WidgetCourseColors) -> Color): ColorProvider =
+        if (day == night) {
+            ColorProvider(selector(day))
+        } else {
+            DayNightColorProvider(day = selector(day), night = selector(night))
+        }
+
+    val barColor: ColorProvider get() = color { it.barColor }
+    val cardBackground: ColorProvider get() = color { it.cardBackground }
+    val titleColor: ColorProvider get() = color { it.titleColor }
+    val subtitleColor: ColorProvider get() = color { it.subtitleColor }
+}
+
 object WidgetThemeResolver {
 
     fun resolve(
@@ -49,7 +116,24 @@ object WidgetThemeResolver {
             (context.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) ==
                 Configuration.UI_MODE_NIGHT_YES
             )
+        return resolveForSystemDark(context, config, systemDark)
+    }
 
+    /** 解析日间 / 夜间双色票，供 Glance 组件用 `DayNightColorProvider` 自动跟随系统深浅切换 */
+    fun resolvePair(
+        context: Context,
+        config: WidgetInstanceConfig,
+    ): WidgetPalettePair {
+        val day = resolveForSystemDark(context, config, systemDark = false)
+        val night = resolveForSystemDark(context, config, systemDark = true)
+        return WidgetPalettePair(day = day, night = night)
+    }
+
+    private fun resolveForSystemDark(
+        context: Context,
+        config: WidgetInstanceConfig,
+        systemDark: Boolean,
+    ): ResolvedWidgetPalette {
         val useDarkBase = when (config.themeMode) {
             WidgetThemeMode.PAPER_LIGHT -> false
             WidgetThemeMode.OBSIDIAN_DARK -> true
@@ -115,8 +199,19 @@ object WidgetThemeResolver {
             lightTextEffective -> Color(0x1CFFFFFF)
             else -> Color(0x1218181B)
         }
+        val systemAdaptiveMode = when (config.themeMode) {
+            WidgetThemeMode.FOLLOW_SYSTEM,
+            WidgetThemeMode.CUSTOM_ALPHA,
+            WidgetThemeMode.MATERIAL_YOU,
+            -> true
+            WidgetThemeMode.PAPER_LIGHT,
+            WidgetThemeMode.OBSIDIAN_DARK,
+            -> false
+        }
         val edgeDrawableRes = when {
             isTranslucent -> R.drawable.widget_edge_glass
+            systemAdaptiveMode && config.textColorMode == WidgetTextColorMode.AUTO ->
+                R.drawable.widget_edge_auto
             lightTextEffective -> R.drawable.widget_edge_dark
             else -> R.drawable.widget_edge_light
         }
@@ -142,6 +237,17 @@ object WidgetThemeResolver {
             swapSoft = if (lightTextEffective) Color(0x36FB923C) else Color(0x24EA580C),
         )
     }
+
+    /** 双色票版课程列表配色（日/夜各自按 palette.isDark 计算，并交由 DayNightColorProvider 自动切换） */
+    fun resolveListCourseColors(
+        colorHex: String,
+        palette: WidgetPalettePair,
+        isInProgress: Boolean,
+        isFinished: Boolean,
+    ): WidgetCourseColorsPair = WidgetCourseColorsPair(
+        day = resolveListCourseColors(colorHex, palette.day, isInProgress, isFinished),
+        night = resolveListCourseColors(colorHex, palette.night, isInProgress, isFinished),
+    )
 
     /**
      * 列表类小组件（2×2、4×2、双列）：左侧色条 + 10%/16% 莫兰迪柔底，绝不铺满高饱和纯色。
@@ -175,6 +281,16 @@ object WidgetThemeResolver {
             subtitleColor = palette.textSecondary,
         )
     }
+
+    /** 双色票版整周网格配色 */
+    fun resolveGridCourseColors(
+        colorHex: String,
+        palette: WidgetPalettePair,
+        isCurrentWeek: Boolean,
+    ): WidgetCourseColorsPair = WidgetCourseColorsPair(
+        day = resolveGridCourseColors(colorHex, palette.day, isCurrentWeek),
+        night = resolveGridCourseColors(colorHex, palette.night, isCurrentWeek),
+    )
 
     /**
      * 4×4 整周网格色块：低饱和浅/暗双套色块 + 同色系高对比文字。

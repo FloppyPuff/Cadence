@@ -72,6 +72,7 @@ adb shell am broadcast -a app.cadence.harness.SEED -n app.cadence.android.harnes
 - 发版只跑 `.\gradlew.bat assembleRelease`，不要串跑 `assembleDebug`；若本轮只运行了 `compileDebugKotlin` / `testDebugUnitTest` 而未重建 release，先补 `assembleRelease`，再分发；不要分享过期 APK。
 - 平时可用 `-x lintVitalAnalyzeRelease -x lintVitalRelease` 缩短内部 Release；但每个里程碑 / 正式验收轮次必须跑一次完整 `assembleRelease`（含 lintVital）后再分发。
 - 复用现有临时分享服务：`%TEMP%\opencode\cadence-lan-share`（端口 `8080`，页面 token `hlutnrn3qi`，绑定 `0.0.0.0`）。重启服务以加载新 APK，并回报下载页、直链和 SHA-256。
+- **版本号必须递增（持久规则）**：每次发版到局域网前，必须同时递增 `app/build.gradle.kts` 中的用户可见语义版本 `versionName`（严禁继续固定为 `1.0.0`）与 `versionCode`（至少 +1），并在重启分享服务时传入相同的 `--version` / `--version-code`，确保 APK 清单、下载页标题、APK 文件名与回报完全一致。升幅由执行者按改动幅度决定：常规修复升 patch（如 `1.1.0 → 1.1.1`），功能里程碑升 minor（如 `1.1.0 → 1.2.0`），大版本升 major。回报时写明 `versionName`、`versionCode`、下载页、直链与 SHA-256。
 - 分享脚本、页面与 APK 副本只放临时目录，不写入仓库；不得提交 token、临时产物或个人课表导出。
 
 ---
@@ -128,9 +129,9 @@ adb shell am broadcast -a app.cadence.harness.SEED -n app.cadence.android.harnes
 - **按钮与对比度铁律**：
   - 浅色模式 `colors.paper` 顶栏严禁直接使用 `colors.well` 作圆形按钮底色（色差过小易融底）；全应用顶栏返回与图标按钮统一使用 `LinenBackButton` / `LinenTopBarIconButton`（`CircleShape`、浅色白底 + `0.75dp` 描边、去脏阴影）。
   - 深色模式保持已收口对比度：景深压暗遮罩 `0.32f`、飞行/浮窗态 `0.65dp` 冰白顶光微描边、提亮危险「删除」胶囊（`#FFB4BE` / `#2EFB7185`）。
-- **四档触感与动画速度**：
+- **四档触感与三档动画速度**：
   - 全应用触感统一经由 `LocalLinenHaptics.current`（`TICK / CLICK / CONFIRM / REJECT`）。
-  - 动画速度由 `MotionSpeedPreset`（`ELEGANT / SMOOTH(默认) / SNAPPY / OFF`）统一控制，并自动联动系统「移除动画 / 减弱动态效果」降级为纯淡入淡出（跳过撒花）。
+  - 动画速度由 `MotionSpeedPreset`（`ELEGANT / SMOOTH(默认) / SNAPPY`）统一控制，并自动联动系统「移除动画 / 减弱动态效果」降级为纯淡入淡出（跳过撒花）；不再提供用户可选「关闭」档。
 - **严禁破坏的已验收 UI 资产**：
   - 7 列课表居中排版、紧凑房号无截断（含「外观与主题」7 天实时预览卡片 `2dp` 列距与 `compactPadding` 零 `3A2...` 截断）、非本周虚线框、冲突 `+1` 角标；
   - 去浊减法无脏阴影按钮体系（`CircleShape` 卡片/顶栏胶囊、收敛渐变 `LinenPrimaryButton`、无框纯色危险胶囊）；
@@ -172,4 +173,4 @@ adb shell am broadcast -a app.cadence.harness.SEED -n app.cadence.android.harnes
 
 - 常用真机：**PMW110**（Android 17 / ColorOS / Vulkan / 物理分辨率 `1272×2768`）；`adb shell input tap/swipe` 坐标使用物理像素。
 - 120Hz 流畅度验收：静置数秒待 CPU 回落低频后执行 `adb shell dumpsys gfxinfo app.cadence.android framestats`，基线要求每帧均值 `<= 8.3ms`、`Janky frames (legacy)` `<= 10%`。
-- 动效与视觉变更须同时检查浅色/深色双模式、系统「移除动画」降级及 4 档动画速度预设。
+- 动效与视觉变更须同时检查浅色/深色双模式、系统「移除动画」降级及 3 档动画速度预设。

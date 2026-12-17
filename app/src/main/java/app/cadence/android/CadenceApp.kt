@@ -74,7 +74,7 @@ class CadenceApp : Application() {
         val last = prefs.getInt(KEY_LAST_NIGHT_MODE, -1)
         if (last == night) return
         prefs.edit().putInt(KEY_LAST_NIGHT_MODE, night).apply()
-        if (last == -1) return // 首次安装无需刷新
+        // 首次安装也刷新一次，修复升级前已放置但仍停留在旧配色的实例
         WidgetRefreshHelper.refreshAll(this@CadenceApp)
     }
 

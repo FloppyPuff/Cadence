@@ -25,28 +25,63 @@ class SpringPhysicsVerificationTest {
 
     @Test
     fun `smooth benchmark parameters strictly match target table`() {
-        assertEquals(0.192f, CadenceMotion.Spatial.Interactive.baseResponse, 0.0001f)
-        assertEquals(0.86f, CadenceMotion.Spatial.Interactive.baseDamping, 0.0001f)
+        assertEquals(0.18f, CadenceMotion.Spatial.Interactive.baseResponse, 0.0001f)
+        assertEquals(0.88f, CadenceMotion.Spatial.Interactive.baseDamping, 0.0001f)
         assertEquals(0.15f, CadenceMotion.PRESS_DOWN_BASE_RESPONSE, 0.0001f)
         assertEquals(0.95f, CadenceMotion.PRESS_DOWN_BASE_DAMPING, 0.0001f)
 
-        assertEquals(0.26f, CadenceMotion.Spatial.Micro.baseResponse, 0.0001f)
-        assertEquals(0.78f, CadenceMotion.Spatial.Micro.baseDamping, 0.0001f)
+        assertEquals(0.24f, CadenceMotion.Spatial.Micro.baseResponse, 0.0001f)
+        assertEquals(0.84f, CadenceMotion.Spatial.Micro.baseDamping, 0.0001f)
 
-        assertEquals(0.34f, CadenceMotion.Spatial.Compact.baseResponse, 0.0001f)
-        assertEquals(0.82f, CadenceMotion.Spatial.Compact.baseDamping, 0.0001f)
+        assertEquals(0.31f, CadenceMotion.Spatial.Compact.baseResponse, 0.0001f)
+        assertEquals(0.86f, CadenceMotion.Spatial.Compact.baseDamping, 0.0001f)
 
-        assertEquals(0.36f, CadenceMotion.Spatial.PagerSnap.baseResponse, 0.0001f)
+        assertEquals(0.33f, CadenceMotion.Spatial.PagerSnap.baseResponse, 0.0001f)
         assertEquals(0.98f, CadenceMotion.Spatial.PagerSnap.baseDamping, 0.0001f)
 
-        assertEquals(0.39f, CadenceMotion.Spatial.Surface.baseResponse, 0.0001f)
-        assertEquals(0.94f, CadenceMotion.Spatial.Surface.baseDamping, 0.0001f)
+        assertEquals(0.36f, CadenceMotion.Spatial.Surface.baseResponse, 0.0001f)
+        assertEquals(0.95f, CadenceMotion.Spatial.Surface.baseDamping, 0.0001f)
 
-        assertEquals(0.39f, CadenceMotion.Spatial.ContainerEnter.baseResponse, 0.0001f)
-        assertEquals(0.96f, CadenceMotion.Spatial.ContainerEnter.baseDamping, 0.0001f)
+        assertEquals(0.285f, CadenceMotion.Spatial.ContainerEnter.baseResponse, 0.0001f)
+        assertEquals(1.00f, CadenceMotion.Spatial.ContainerEnter.baseDamping, 0.0001f)
 
-        assertEquals(0.34f, CadenceMotion.Spatial.ContainerExit.baseResponse, 0.0001f)
-        assertEquals(0.98f, CadenceMotion.Spatial.ContainerExit.baseDamping, 0.0001f)
+        assertEquals(0.335f, CadenceMotion.Spatial.ContainerExit.baseResponse, 0.0001f)
+        assertEquals(1.00f, CadenceMotion.Spatial.ContainerExit.baseDamping, 0.0001f)
+    }
+
+    @Test
+    fun `critical container springs stay responsive with zero overshoot and retain soft landing tail`() {
+        activePresets.forEach { preset ->
+            val profile = ContainerMotionTokens.profileFor(preset)
+            listOf(profile.boundsSpring, profile.closeSpring).forEach { spring ->
+                assertEquals("container damping must stay critically clamped", 1f, spring.dampingRatio, 0.0001f)
+                val isEnter = spring === profile.boundsSpring
+                val omega = sqrt(spring.stiffness)
+                val v0 = if (isEnter) profile.openInitialVelocity else 0f
+                val t = 0.1f
+                val progress = 1f - (1f + (omega - v0) * t) * exp(-omega * t)
+                val minProgress100 = when {
+                    preset == MotionSpeedPreset.SNAPPY -> 0.60f
+                    preset == MotionSpeedPreset.SMOOTH -> if (isEnter) 0.60f else 0.50f
+                    else -> 0.45f // ELEGANT 更舒缓从容
+                }
+                assertTrue(
+                    "$preset spring should pass ${minProgress100 * 100}% at 100ms (got $progress)",
+                    progress >= minProgress100,
+                )
+                val peak = analyticPeak(spring.stiffness, spring.dampingRatio, v0)
+                assertTrue("$preset spring must have zero overshoot (peak=$peak)", peak <= 1.002f)
+            }
+        }
+        assertTrue(CadenceMotion.responseToStiffness(0.285f) in 460f..520f)
+        assertTrue(CadenceMotion.responseToStiffness(0.335f) in 340f..365f)
+        val elegantExitPeriod = CadenceMotion.effectiveResponse(
+            CadenceMotion.Spatial.ContainerExit.baseResponse,
+            MotionSpeedPreset.ELEGANT,
+        )
+        assertEquals(0.3953f, elegantExitPeriod, 0.001f)
+        assertTrue(CadenceMotion.responseToStiffness(elegantExitPeriod) in 245f..260f)
+        assertEquals(0.003f, ContainerMotionTokens.CLOSE_VISIBILITY_THRESHOLD, 0.00001f)
     }
 
     @Test
@@ -132,18 +167,21 @@ class SpringPhysicsVerificationTest {
 
     @Test
     fun `snappy short springs never degenerate into hard cuts and elegant surface matches legacy smooth`() {
-        // ELEGANT Surface ≈ 0.484s（承接旧版 SMOOTH 的 0.4864s 舒缓手感）
+        // ELEGANT Surface = 0.36s × 1.18 ≈ 0.425s，比 SMOOTH 更舒缓但仍紧致
         val elegantSurfacePeriod = CadenceMotion.effectiveResponse(
             CadenceMotion.Spatial.Surface.baseResponse,
             MotionSpeedPreset.ELEGANT,
         )
-        assertEquals(0.4836f, elegantSurfacePeriod, 0.001f)
+        assertEquals(0.4248f, elegantSurfacePeriod, 0.001f)
 
-        // 进慢出快：ContainerExit 刚度严格大于 ContainerEnter
+        // 收起周期较展开更长（刚度更低），保留 ColorOS 柔和落地余韵
         activePresets.forEach { preset ->
             val enter = CadenceMotion.spatialSpring(CadenceMotion.Spatial.ContainerEnter, preset)
             val exit = CadenceMotion.spatialSpring(CadenceMotion.Spatial.ContainerExit, preset)
-            assertTrue("ContainerExit must be snappier than ContainerEnter for $preset", exit.stiffness > enter.stiffness)
+            assertTrue(
+                "ContainerExit should retain a softer landing tail than ContainerEnter for $preset",
+                exit.stiffness < enter.stiffness,
+            )
         }
 
         // SNAPPY 档下 Interactive 与 ContainerExit 不会过短看成硬切
@@ -179,6 +217,25 @@ class SpringPhysicsVerificationTest {
         val settleSeconds: Float,
     ) {
         val settleFrames120Hz: Float get() = settleSeconds * 120f
+    }
+
+    /** 临界/欠阻尼解析峰值快速计算：用于零过冲断言 */
+    private fun analyticPeak(stiffness: Float, dampingRatio: Float, initialVelocity: Float): Float {
+        val omega = sqrt(stiffness)
+        val zeta = dampingRatio
+        if (zeta >= 1f) {
+            // 临界阻尼 x(0)=0 -> 1: x(t)=1-(1+(omega-v0)t)e^{-omega t}
+            val b = omega - initialVelocity
+            if (b >= 0f) return 1f
+            val tPeak = -initialVelocity / (omega * b)
+            if (tPeak <= 0f) return 1f
+            return 1f - (1f + b * tPeak) * exp(-omega * tPeak)
+        }
+        val omegaD = omega * sqrt(1f - zeta * zeta)
+        val a = 1f
+        val bTerm = (initialVelocity + zeta * omega * a) / omegaD
+        val tPeak = kotlin.math.atan(bTerm / a) / omegaD
+        return 1f - exp(-zeta * omega * tPeak) * (a * cos(omegaD * tPeak) + bTerm * sin(omegaD * tPeak))
     }
 
     /**

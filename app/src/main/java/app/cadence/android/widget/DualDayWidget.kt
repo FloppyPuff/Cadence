@@ -45,7 +45,7 @@ class DualDayWidget : GlanceAppWidget() {
     override suspend fun provideGlance(context: Context, id: GlanceId) {
         val prefs = getAppWidgetState(context, PreferencesGlanceStateDefinition, id)
         val config = WidgetInstanceConfig.fromPreferences(prefs)
-        val palette = WidgetThemeResolver.resolve(context, config)
+        val palette = WidgetThemeResolver.resolvePair(context, config)
         val source = WidgetDataLoader.loadForConfig(context, config)
         val mapper = WidgetDataLoader.entryPoint(context).widgetDataMapper()
         val projection = source.schedule?.let { schedule ->
@@ -76,7 +76,7 @@ class DualDayWidgetReceiver : GlanceAppWidgetReceiver() {
 @Composable
 private fun DualDayContent(
     context: Context,
-    palette: ResolvedWidgetPalette,
+    palette: WidgetPalettePair,
     config: WidgetInstanceConfig,
     projection: WidgetDualDayProjection?,
 ) {
@@ -102,7 +102,7 @@ private fun DualDayContent(
             ) {
                 Text(
                     text = "点击创建课表",
-                    style = TextStyle(color = ColorProvider(palette.textSecondary), fontSize = 13.sp),
+                    style = TextStyle(color = palette.textSecondary, fontSize = 13.sp),
                 )
             }
         } else {
@@ -121,7 +121,7 @@ private fun DualDayContent(
                     modifier = GlanceModifier
                         .width(0.75.dp)
                         .fillMaxHeight()
-                        .background(ColorProvider(palette.divider)),
+                        .background(palette.divider),
                 ) {}
                 Spacer(GlanceModifier.width(8.dp))
                 DualDayColumn(
@@ -143,7 +143,7 @@ private fun DualDayColumn(
     context: Context,
     prefix: String,
     dayProj: WidgetDayProjection,
-    palette: ResolvedWidgetPalette,
+    palette: WidgetPalettePair,
     maxVisible: Int,
     fontDelta: Int,
     modifier: ModifierAlias = GlanceModifier,
@@ -153,7 +153,7 @@ private fun DualDayColumn(
     val todayHasActiveOrUpcoming = dayProj.visibleCourses.any {
         it.status == WidgetCourseStatus.IN_PROGRESS || it.status == WidgetCourseStatus.UPCOMING
     }
-    val titleColor = when {
+    val titleColor: ColorProvider = when {
         prefix == "今日" && !dayProj.isDayOff && todayHasActiveOrUpcoming -> palette.accent
         prefix == "今日" -> palette.textSecondary
         else -> palette.textPrimary
@@ -170,7 +170,7 @@ private fun DualDayColumn(
             Text(
                 text = "$prefix · $weekday",
                 style = TextStyle(
-                    color = ColorProvider(titleColor),
+                    color = titleColor,
                     fontSize = (11.5f + fontDelta).sp,
                     fontWeight = FontWeight.Bold,
                 ),
@@ -180,7 +180,7 @@ private fun DualDayColumn(
             Text(
                 text = if (dayProj.isDayOff) "休" else "${dayProj.totalCount}节",
                 style = TextStyle(
-                    color = ColorProvider(if (dayProj.isDayOff) palette.swapAccent else palette.textSecondary),
+                    color = if (dayProj.isDayOff) palette.swapAccent else palette.textSecondary,
                     fontSize = (10 + fontDelta).coerceAtLeast(9).sp,
                     fontWeight = FontWeight.Medium,
                 ),
@@ -192,7 +192,7 @@ private fun DualDayColumn(
             modifier = GlanceModifier
                 .fillMaxWidth()
                 .height(0.75.dp)
-                .background(ColorProvider(palette.divider)),
+                .background(palette.divider),
         ) {}
         Spacer(GlanceModifier.height(5.dp))
 
@@ -209,7 +209,7 @@ private fun DualDayColumn(
                         Text(
                             text = "✓ ",
                             style = TextStyle(
-                                color = ColorProvider(palette.success),
+                                color = palette.success,
                                 fontSize = (11 + fontDelta).coerceAtLeast(9).sp,
                                 fontWeight = FontWeight.Bold,
                             ),
@@ -218,7 +218,7 @@ private fun DualDayColumn(
                         Text(
                             text = "今日课程已完",
                             style = TextStyle(
-                                color = ColorProvider(palette.textSecondary),
+                                color = palette.textSecondary,
                                 fontSize = (11 + fontDelta).coerceAtLeast(9).sp,
                                 fontWeight = FontWeight.Medium,
                             ),
@@ -229,7 +229,7 @@ private fun DualDayColumn(
                     Text(
                         text = "已完成 ${dayProj.totalCount} 节",
                         style = TextStyle(
-                            color = ColorProvider(palette.textSecondary.copy(alpha = 0.85f)),
+                            color = palette.color { it.textSecondary.copy(alpha = 0.85f) },
                             fontSize = (9.5f + fontDelta).coerceAtLeast(8f).sp,
                         ),
                         maxLines = 1,
@@ -243,7 +243,7 @@ private fun DualDayColumn(
                     Text(
                         text = mainTitle,
                         style = TextStyle(
-                            color = ColorProvider(palette.textSecondary),
+                            color = palette.textSecondary,
                             fontSize = (11 + fontDelta).coerceAtLeast(9).sp,
                             fontWeight = FontWeight.Medium,
                         ),
@@ -255,7 +255,7 @@ private fun DualDayColumn(
                         Text(
                             text = "下节：$weekdayLabel ${next.startTimeText}",
                             style = TextStyle(
-                                color = ColorProvider(palette.textSecondary.copy(alpha = 0.85f)),
+                                color = palette.color { it.textSecondary.copy(alpha = 0.85f) },
                                 fontSize = (9.5f + fontDelta).coerceAtLeast(8f).sp,
                             ),
                             maxLines = 1,
@@ -280,8 +280,8 @@ private fun DualDayColumn(
                     modifier = GlanceModifier
                         .fillMaxWidth()
                         .cornerRadius(8.dp)
-                        .background(ColorProvider(c.cardBackground))
-                        .clickable(WidgetDeepLinks.openCourseAction(context, dayProj.scheduleId, item.courseId, item.nodeId))
+                        .background(c.cardBackground)
+                        .clickable(WidgetDeepLinks.openCourseAction(context, dayProj.scheduleId, item.courseId, item.nodeId, dayProj.targetDate))
                         .padding(horizontal = 6.dp, vertical = 5.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
@@ -290,14 +290,14 @@ private fun DualDayColumn(
                             .width(2.5.dp)
                             .height(22.dp)
                             .cornerRadius(2.dp)
-                            .background(ColorProvider(c.barColor)),
+                            .background(c.barColor),
                     ) {}
                     Spacer(GlanceModifier.width(5.dp))
                     Column(modifier = GlanceModifier.defaultWeight()) {
                         Text(
                             text = "${item.startTimeText} ${item.name}",
                             style = TextStyle(
-                                color = ColorProvider(c.titleColor),
+                                color = c.titleColor,
                                 fontSize = (10.5f + fontDelta).coerceAtLeast(8.5f).sp,
                                 fontWeight = FontWeight.Bold,
                             ),
@@ -307,7 +307,7 @@ private fun DualDayColumn(
                             Text(
                                 text = "@${item.room}",
                                 style = TextStyle(
-                                    color = ColorProvider(c.subtitleColor),
+                                    color = c.subtitleColor,
                                     fontSize = (9.5f + fontDelta).coerceAtLeast(8f).sp,
                                 ),
                                 maxLines = 1,
@@ -323,7 +323,7 @@ private fun DualDayColumn(
                 Text(
                     text = "+$hiddenCount 节更多",
                     style = TextStyle(
-                        color = ColorProvider(palette.accent),
+                        color = palette.accent,
                         fontSize = (10 + fontDelta).coerceAtLeast(8).sp,
                         fontWeight = FontWeight.Medium,
                     ),

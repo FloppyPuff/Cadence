@@ -304,6 +304,81 @@ class MotionConcurrencyPolicyTest {
         assertEquals(640f, targets.lastKnownOffset(1), 0.01f)
     }
 
+    @Test
+    fun `multi session policy keeps A closing and B opening hidden keys and max depth`() {
+        data class FakeSession(
+            val id: String,
+            val closing: Boolean,
+            val hiddenKey: String?,
+            val depth: Float,
+        )
+        val aClosing = FakeSession("A", closing = true, hiddenKey = "course:week:1", depth = 0.72f)
+        val bOpening = FakeSession("B", closing = false, hiddenKey = "course:today:2", depth = 0.38f)
+        val sessions = listOf(aClosing, bOpening)
+
+        assertEquals(
+            setOf("course:week:1", "course:today:2"),
+            ContainerSessionPolicy.hiddenAnchorKeys(sessions) { it.hiddenKey },
+        )
+        assertEquals(0.72f, ContainerSessionPolicy.maxDepthProgress(sessions) { it.depth }, 0.0001f)
+        assertTrue(
+            ContainerSessionPolicy.shouldBlockUnderlyingTouches(
+                hasSession = true,
+                topSessionClosing = bOpening.closing,
+            ),
+        )
+        // A 一进入收起立即放行底层触摸；只有顶部活跃 !isClosing Session 拦截
+        assertFalse(
+            ContainerSessionPolicy.shouldBlockUnderlyingTouches(
+                hasSession = true,
+                topSessionClosing = aClosing.closing,
+            ),
+        )
+        assertFalse(
+            ContainerSessionPolicy.shouldBlockUnderlyingTouches(
+                hasSession = false,
+                topSessionClosing = false,
+            ),
+        )
+    }
+
+    @Test
+    fun `multi session policy evicts oldest closing sessions beyond three and preserves order`() {
+        data class FakeSession(val id: String, val closing: Boolean)
+        val active = FakeSession("active", closing = false)
+        val closing = (1..4).map { FakeSession("close$it", closing = true) }
+        val sessions = listOf(closing[0], closing[1], active, closing[2], closing[3])
+        // 3 个并发收尾时无需淘汰
+        assertEquals(
+            emptyList<FakeSession>(),
+            ContainerSessionPolicy.closingSessionsToEvict(
+                sessions = listOf(closing[0], closing[1], active),
+                isClosing = { it.closing },
+            ),
+        )
+        // 第 4 个收尾 Session 出现时淘汰最旧的收尾（close1），不触碰活跃 Session
+        val evict = ContainerSessionPolicy.closingSessionsToEvict(
+            sessions = sessions,
+            isClosing = { it.closing },
+        )
+        assertEquals(listOf(closing[0]), evict)
+        assertEquals(3, ContainerSessionPolicy.MAX_CLOSING_SESSIONS)
+    }
+
+    @Test
+    fun `motion anchor registry hides all active session keys and exposes zero source alpha`() {
+        val registry = MotionAnchorRegistry()
+        registry.bindHiddenKeysProvider { setOf("course:a", "setting:b") }
+        assertTrue(registry.isHidden("course:a"))
+        assertTrue(registry.isHidden("setting:b"))
+        assertFalse(registry.isHidden("course:c"))
+        assertEquals(0f, registry.sourceAlpha("course:a"), 0.0001f)
+        assertEquals(0f, registry.sourceAlpha("setting:b"), 0.0001f)
+        assertEquals(1f, registry.sourceAlpha("course:c"), 0.0001f)
+        registry.bindSourceAlphaProvider { key -> if (key == "course:c") 0.25f else 1f }
+        assertEquals(0.25f, registry.sourceAlpha("course:c"), 0.0001f)
+    }
+
     private class FakeLayoutCoordinates(var bounds: Rect) : LayoutCoordinates {
         override val isAttached: Boolean = true
         override val size: IntSize get() = IntSize(bounds.width.toInt(), bounds.height.toInt())

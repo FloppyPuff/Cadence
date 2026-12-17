@@ -1,11 +1,14 @@
 package app.cadence.android.reminder
 
+import android.app.Notification
 import android.app.Service
 import android.content.Context
 import android.content.Intent
 import android.content.pm.ServiceInfo
 import android.os.Build
+import android.os.Handler
 import android.os.IBinder
+import android.os.Looper
 import android.util.Log
 import androidx.core.content.ContextCompat
 import kotlinx.coroutines.CoroutineScope
@@ -31,11 +34,37 @@ class LiveReminderTaskGuardService : Service() {
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        val notification = ReminderScheduler.currentLiveUpdateNotification()
-        if (!ReminderScheduler.hasActiveLiveWindow(this) || notification == null) {
+        if (!ReminderScheduler.hasActiveLiveWindow(this)) {
             stopSelf()
             return START_NOT_STICKY
         }
+        val notification = ReminderScheduler.currentLiveUpdateNotification()
+        if (notification == null) {
+            // 进程被系统回收 / 划掉后由 START_STICKY 重新拉起：后台静默恢复实况通知并重新进入前台
+            scope.launch {
+                runCatching {
+                    ReminderScheduler.syncInProgressLiveUpdateIfNeeded(
+                        context = applicationContext,
+                        forceRestore = true,
+                    )
+                }
+                val restored = ReminderScheduler.currentLiveUpdateNotification()
+                if (restored != null) {
+                    Handler(Looper.getMainLooper()).post {
+                        promoteToForeground(restored)
+                    }
+                } else {
+                    stopSelf()
+                }
+            }
+            return START_STICKY
+        }
+        promoteToForeground(notification)
+        Log.i(TAG, "guard foreground started activeUntil-driven")
+        return START_STICKY
+    }
+
+    private fun promoteToForeground(notification: Notification) {
         val notificationId = ReminderScheduler.NOTIFICATION_ID_LIVE_UPDATE
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
             startForeground(
@@ -46,8 +75,6 @@ class LiveReminderTaskGuardService : Service() {
         } else {
             startForeground(notificationId, notification)
         }
-        Log.i(TAG, "guard foreground started activeUntil-driven")
-        return START_NOT_STICKY
     }
 
     override fun onTaskRemoved(rootIntent: Intent?) {

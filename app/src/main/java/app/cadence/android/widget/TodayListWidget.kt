@@ -34,6 +34,7 @@ import androidx.glance.text.TextStyle
 import androidx.glance.unit.ColorProvider
 import app.cadence.android.domain.model.TermPhase
 import app.cadence.android.domain.util.WeekRangeFormatter
+import java.time.LocalDate
 
 /**
  * 4×2 / 4×3 主力今日日程列表小组件：今日无课或全部上完后自动切换展示明日课程。
@@ -50,7 +51,7 @@ class TodayListWidget : GlanceAppWidget() {
             viewDayOffset = 0,
             suppressAutoTomorrowDate = null,
         )
-        val palette = WidgetThemeResolver.resolve(context, config)
+        val palette = WidgetThemeResolver.resolvePair(context, config)
         val source = WidgetDataLoader.loadForConfig(context, config)
         val mapper = WidgetDataLoader.entryPoint(context).widgetDataMapper()
         val projection = source.schedule?.let { schedule ->
@@ -81,7 +82,7 @@ class TodayListWidgetReceiver : GlanceAppWidgetReceiver() {
 @Composable
 private fun TodayListContent(
     context: Context,
-    palette: ResolvedWidgetPalette,
+    palette: WidgetPalettePair,
     config: WidgetInstanceConfig,
     projection: WidgetDayProjection?,
 ) {
@@ -103,7 +104,7 @@ private fun TodayListContent(
                     Text(
                         text = "点击创建第一个课表",
                         style = TextStyle(
-                            color = ColorProvider(palette.textSecondary),
+                            color = palette.textSecondary,
                             fontSize = (13 + fontDelta).sp,
                         ),
                     )
@@ -132,9 +133,7 @@ private fun TodayListContent(
                         Text(
                             text = "明日$dayLabel",
                             style = TextStyle(
-                                color = ColorProvider(
-                                    if (projection.autoSwitchedToTomorrow) palette.accent else palette.textPrimary,
-                                ),
+                                color = if (projection.autoSwitchedToTomorrow) palette.accent else palette.textPrimary,
                                 fontSize = (12 + fontDelta).sp,
                                 fontWeight = FontWeight.Bold,
                             ),
@@ -143,7 +142,7 @@ private fun TodayListContent(
                         Text(
                             text = " · $monthDayText",
                             style = TextStyle(
-                                color = ColorProvider(palette.textPrimary),
+                                color = palette.textPrimary,
                                 fontSize = (12 + fontDelta).sp,
                                 fontWeight = FontWeight.Bold,
                             ),
@@ -153,7 +152,7 @@ private fun TodayListContent(
                         Text(
                             text = "$dayLabel · $monthDayText",
                             style = TextStyle(
-                                color = ColorProvider(palette.textPrimary),
+                                color = palette.textPrimary,
                                 fontSize = (12 + fontDelta).sp,
                                 fontWeight = FontWeight.Bold,
                             ),
@@ -164,7 +163,7 @@ private fun TodayListContent(
                     Text(
                         text = "第${projection.weekNumber}周",
                         style = TextStyle(
-                            color = ColorProvider(palette.textSecondary),
+                            color = palette.textSecondary,
                             fontSize = (11 + fontDelta).coerceAtLeast(9).sp,
                         ),
                         maxLines = 1,
@@ -174,13 +173,13 @@ private fun TodayListContent(
                         Box(
                             modifier = GlanceModifier
                                 .cornerRadius(5.dp)
-                                .background(ColorProvider(palette.swapSoft))
+                                .background(palette.swapSoft)
                                 .padding(horizontal = 4.dp, vertical = 1.dp),
                         ) {
                             Text(
                                 text = badge,
                                 style = TextStyle(
-                                    color = ColorProvider(palette.swapAccent),
+                                    color = palette.swapAccent,
                                     fontSize = 9.sp,
                                     fontWeight = FontWeight.Bold,
                                 ),
@@ -195,7 +194,7 @@ private fun TodayListContent(
                 Text(
                     text = if (highlightCount) "共${projection.totalCount}节" else "${projection.totalCount}节",
                     style = TextStyle(
-                        color = ColorProvider(if (highlightCount) palette.accent else palette.textSecondary),
+                        color = if (highlightCount) palette.accent else palette.textSecondary,
                         fontSize = (10.5f + fontDelta).coerceAtLeast(9f).sp,
                         fontWeight = if (highlightCount) FontWeight.Bold else FontWeight.Medium,
                     ),
@@ -208,7 +207,7 @@ private fun TodayListContent(
                 modifier = GlanceModifier
                     .fillMaxWidth()
                     .height(1.dp)
-                    .background(ColorProvider(palette.divider)),
+                    .background(palette.divider),
             ) {}
             Spacer(GlanceModifier.height(7.dp))
 
@@ -232,9 +231,7 @@ private fun TodayListContent(
                     Text(
                         text = emptyMain,
                         style = TextStyle(
-                            color = ColorProvider(
-                                if (projection.isTodayFinishedHidden) palette.success else palette.textPrimary,
-                            ),
+                            color = if (projection.isTodayFinishedHidden) palette.success else palette.textPrimary,
                             fontSize = (13 + fontDelta).sp,
                             fontWeight = FontWeight.Bold,
                         ),
@@ -245,7 +242,7 @@ private fun TodayListContent(
                         Text(
                             text = "已完成 ${projection.totalCount} 节",
                             style = TextStyle(
-                                color = ColorProvider(palette.textSecondary),
+                                color = palette.textSecondary,
                                 fontSize = (11 + fontDelta).coerceAtLeast(9).sp,
                             ),
                             maxLines = 1,
@@ -256,7 +253,7 @@ private fun TodayListContent(
                             Text(
                                 text = "下节课：${next.dayLabel} ${next.startTimeText} ${next.courseName}",
                                 style = TextStyle(
-                                    color = ColorProvider(palette.textSecondary),
+                                    color = palette.textSecondary,
                                     fontSize = (11 + fontDelta).coerceAtLeast(9).sp,
                                 ),
                                 maxLines = 1,
@@ -272,6 +269,7 @@ private fun TodayListContent(
                                 context = context,
                                 scheduleId = projection.scheduleId,
                                 item = item,
+                                date = projection.targetDate,
                                 palette = palette,
                                 fontDelta = fontDelta,
                             )
@@ -289,7 +287,8 @@ private fun TodayCourseRow(
     context: Context,
     scheduleId: Long,
     item: WidgetCourseRowModel,
-    palette: ResolvedWidgetPalette,
+    date: LocalDate,
+    palette: WidgetPalettePair,
     fontDelta: Int,
 ) {
     val isInProgress = item.status == WidgetCourseStatus.IN_PROGRESS
@@ -305,8 +304,8 @@ private fun TodayCourseRow(
         modifier = GlanceModifier
             .fillMaxWidth()
             .cornerRadius(10.dp)
-            .background(ColorProvider(rowColors.cardBackground))
-            .clickable(WidgetDeepLinks.openCourseAction(context, scheduleId, item.courseId, item.nodeId))
+            .background(rowColors.cardBackground)
+            .clickable(WidgetDeepLinks.openCourseAction(context, scheduleId, item.courseId, item.nodeId, date))
             .padding(horizontal = 8.dp, vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -316,7 +315,7 @@ private fun TodayCourseRow(
                 .width(3.dp)
                 .height(28.dp)
                 .cornerRadius(2.dp)
-                .background(ColorProvider(rowColors.barColor)),
+                .background(rowColors.barColor),
         ) {}
         Spacer(GlanceModifier.width(8.dp))
 
@@ -325,7 +324,7 @@ private fun TodayCourseRow(
             Text(
                 text = item.startTimeText,
                 style = TextStyle(
-                    color = ColorProvider(rowColors.titleColor),
+                    color = rowColors.titleColor,
                     fontSize = (11 + fontDelta).coerceAtLeast(9).sp,
                     fontWeight = FontWeight.Bold,
                 ),
@@ -334,7 +333,7 @@ private fun TodayCourseRow(
             Text(
                 text = item.endTimeText,
                 style = TextStyle(
-                    color = ColorProvider(rowColors.subtitleColor),
+                    color = rowColors.subtitleColor,
                     fontSize = (9.5f + fontDelta).coerceAtLeast(8f).sp,
                 ),
                 maxLines = 1,
@@ -348,7 +347,7 @@ private fun TodayCourseRow(
                 Text(
                     text = item.name,
                     style = TextStyle(
-                        color = ColorProvider(rowColors.titleColor),
+                        color = rowColors.titleColor,
                         fontSize = (12.5f + fontDelta).sp,
                         fontWeight = FontWeight.Bold,
                     ),
@@ -360,13 +359,13 @@ private fun TodayCourseRow(
                     Box(
                         modifier = GlanceModifier
                             .cornerRadius(4.dp)
-                            .background(ColorProvider(palette.success))
+                            .background(palette.success)
                             .padding(horizontal = 4.dp, vertical = 1.dp),
                     ) {
                         Text(
                             text = "进行中",
                             style = TextStyle(
-                                color = ColorProvider(palette.onAccent),
+                                color = palette.onAccent,
                                 fontSize = 9.sp,
                                 fontWeight = FontWeight.Bold,
                             ),
@@ -383,7 +382,7 @@ private fun TodayCourseRow(
             Text(
                 text = metaLine,
                 style = TextStyle(
-                    color = ColorProvider(rowColors.subtitleColor),
+                    color = rowColors.subtitleColor,
                     fontSize = (10 + fontDelta).coerceAtLeast(8).sp,
                 ),
                 maxLines = 1,
@@ -396,7 +395,7 @@ private fun TodayCourseRow(
             Text(
                 text = "@${item.room}",
                 style = TextStyle(
-                    color = ColorProvider(rowColors.subtitleColor),
+                    color = rowColors.subtitleColor,
                     fontSize = (11 + fontDelta).coerceAtLeast(9).sp,
                     fontWeight = FontWeight.Medium,
                 ),

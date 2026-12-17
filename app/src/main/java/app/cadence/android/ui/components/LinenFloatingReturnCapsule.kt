@@ -32,6 +32,7 @@ import app.cadence.android.ui.motion.rememberEffectiveMotionSpeed
 import app.cadence.android.ui.theme.CadenceMotion
 import app.cadence.android.ui.theme.LinenCobaltTypography
 import app.cadence.android.ui.theme.LocalLinenColors
+import app.cadence.android.ui.theme.rememberReducedMotion
 
 /**
  * 悬浮返回胶囊共享组件（「回到今日」/「回到本周」同一套样式与出入场）：
@@ -50,7 +51,7 @@ fun LinenFloatingReturnCapsule(
 ) {
     val colors = LocalLinenColors.current
     val effectiveSpeed = rememberEffectiveMotionSpeed()
-    val motionOff = !CadenceMotion.isMotionEnabled(effectiveSpeed)
+    val motionOff = rememberReducedMotion()
     val density = LocalDensity.current
     val driftPx = with(density) { 8.dp.roundToPx() }
     val fabShape = CircleShape

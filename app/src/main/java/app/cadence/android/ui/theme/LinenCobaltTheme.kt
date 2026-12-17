@@ -6,6 +6,7 @@ import android.os.Build
 import androidx.compose.foundation.LocalOverscrollFactory
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Shapes
 import androidx.compose.material3.Typography
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
@@ -15,6 +16,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.unit.dp
 import androidx.core.view.WindowCompat
 import app.cadence.android.ui.haptics.LocalLinenHaptics
 import app.cadence.android.ui.haptics.rememberLinenHapticController
@@ -38,6 +40,18 @@ private val LinenMaterialTypography = Typography(
     labelLarge = LinenCobaltTypography.action,
     labelMedium = LinenCobaltTypography.countPill,
     labelSmall = LinenCobaltTypography.caption,
+)
+
+/**
+ * 将 Material3 默认 Shape 阶梯统一映射到 Linen 连续圆角体系，
+ * 兜底原生 Material3 组件，避免出现默认标准圆角残留。
+ */
+private val LinenMaterialShapes = Shapes(
+    extraSmall = ContinuousRoundedCornerShape(8.dp),
+    small = LinenCobaltRadius.ControlShape,
+    medium = ContinuousRoundedCornerShape(16.dp),
+    large = ContinuousRoundedCornerShape(20.dp),
+    extraLarge = LinenCobaltRadius.DialogShape,
 )
 
 @Composable
@@ -126,6 +140,7 @@ fun LinenCobaltTheme(
         MaterialTheme(
             colorScheme = materialColorScheme,
             typography = LinenMaterialTypography,
+            shapes = LinenMaterialShapes,
             content = content,
         )
     }

@@ -2,6 +2,7 @@ package app.cadence.android.ui.components
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.updateTransition
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -17,6 +18,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.material3.Text
@@ -32,18 +34,26 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.layer.drawLayer
+import androidx.compose.ui.graphics.rememberGraphicsLayer
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.paneTitle
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.zIndex
 import app.cadence.android.ui.motion.rememberEffectiveMotionSpeed
 import app.cadence.android.ui.theme.CadenceMotion
 import app.cadence.android.ui.theme.LinenCobaltRadius
 import app.cadence.android.ui.theme.LinenCobaltTypography
 import app.cadence.android.ui.theme.LocalLinenColors
+import app.cadence.android.ui.theme.rememberReducedMotion
 
 /**
  * Linen Cobalt 通用模态对话框。
@@ -51,13 +61,14 @@ import app.cadence.android.ui.theme.LocalLinenColors
  * 动效与质感（双轨 CadenceMotion）：
  * - 打开时卡片以 [CadenceMotion.Spatial.Micro] 从 0.93x + 10dp 位移自然落位，遮罩/透明度走 [CadenceMotion.Effects]；
  * - 关闭时空间以 [CadenceMotion.Spatial.ContainerExit] 干脆收起，遮罩与内容在 35%–45% 周期内提前淡净；
- * - OFF / 系统移除动画全量退化为 `snap()`，即刻显隐不卡半透明。
+ * - 系统移除动画全量退化为 `snap()`，即刻显隐不卡半透明。
  */
 @Composable
 fun LinenModalDialog(
     visible: Boolean,
     onDismissRequest: () -> Unit,
     title: String,
+    modifier: Modifier = Modifier,
     dismissOnBackAndOutside: Boolean = true,
     dismissButton: (@Composable () -> Unit)? = null,
     confirmButton: @Composable () -> Unit,
@@ -72,12 +83,14 @@ fun LinenModalDialog(
 
     val colors = LocalLinenColors.current
     val effectiveSpeed = rememberEffectiveMotionSpeed()
-    val motionOff = !CadenceMotion.isMotionEnabled(effectiveSpeed)
+    val motionOff = rememberReducedMotion()
     val transition = updateTransition(targetState = visible, label = "linenModalDialog")
 
     val scrimAlphaState = transition.animateFloat(
         transitionSpec = {
-            if (targetState) {
+            if (motionOff) {
+                snap()
+            } else if (targetState) {
                 CadenceMotion.Effects.enterSpec(
                     preset = effectiveSpeed,
                     spatial = CadenceMotion.Spatial.Micro,
@@ -96,7 +109,9 @@ fun LinenModalDialog(
 
     val cardScaleState = transition.animateFloat(
         transitionSpec = {
-            if (targetState) {
+            if (motionOff) {
+                snap()
+            } else if (targetState) {
                 CadenceMotion.spatialSpec(CadenceMotion.Spatial.Micro, effectiveSpeed)
             } else {
                 CadenceMotion.spatialSpec(CadenceMotion.Spatial.ContainerExit, effectiveSpeed)
@@ -107,7 +122,9 @@ fun LinenModalDialog(
 
     val cardOffsetDpState = transition.animateFloat(
         transitionSpec = {
-            if (targetState) {
+            if (motionOff) {
+                snap()
+            } else if (targetState) {
                 CadenceMotion.spatialSpec(
                     token = CadenceMotion.Spatial.Micro,
                     preset = effectiveSpeed,
@@ -126,7 +143,9 @@ fun LinenModalDialog(
 
     val cardAlphaState = transition.animateFloat(
         transitionSpec = {
-            if (targetState) {
+            if (motionOff) {
+                snap()
+            } else if (targetState) {
                 CadenceMotion.Effects.enterSpec(
                     preset = effectiveSpeed,
                     spatial = CadenceMotion.Spatial.Micro,
@@ -145,7 +164,9 @@ fun LinenModalDialog(
 
     val bodyAlphaState = transition.animateFloat(
         transitionSpec = {
-            if (targetState) {
+            if (motionOff) {
+                snap()
+            } else if (targetState) {
                 CadenceMotion.Effects.enterSpec(
                     preset = effectiveSpeed,
                     spatial = CadenceMotion.Spatial.Micro,
@@ -169,6 +190,9 @@ fun LinenModalDialog(
     if (!shouldMount) return
 
     val titleFocusRequester = remember { FocusRequester() }
+    val cardSnapshotLayer = rememberGraphicsLayer()
+    var cardSnapshotSize by remember { mutableStateOf(IntSize.Zero) }
+    val density = LocalDensity.current
     LaunchedEffect(visible) {
         if (visible) {
             runCatching { titleFocusRequester.requestFocus() }
@@ -185,71 +209,108 @@ fun LinenModalDialog(
     val dialogContainerColor = colors.card
 
     Box(
-        modifier = Modifier
+        modifier = modifier
             .fillMaxSize()
+            // 高于共享 BottomSheet 的 zIndex(40f)，确保从抽屉内打开的弹窗始终浮在最上层
+            .zIndex(50f)
             .drawBehind {
                 drawRect(Color.Black.copy(alpha = maxScrimOpacity * scrimAlphaState.value))
-            }
-            .clickable(
-                interactionSource = remember { MutableInteractionSource() },
-                indication = null,
-                onClick = { if (dismissOnBackAndOutside) onDismissRequest() },
-            )
-            .padding(horizontal = 24.dp),
-        contentAlignment = Alignment.Center,
+            },
     ) {
-        Column(
+        Box(
             modifier = Modifier
-                .widthIn(min = 280.dp, max = 340.dp)
-                .fillMaxWidth()
-                .graphicsLayer {
-                    val s = cardScaleState.value
-                    scaleX = s
-                    scaleY = s
-                    translationY = cardOffsetDpState.value.dp.toPx()
-                    alpha = cardAlphaState.value
-                }
-                .clip(LinenCobaltRadius.DialogShape)
-                .background(dialogContainerColor)
-                .clickable(
-                    interactionSource = remember { MutableInteractionSource() },
-                    indication = null,
-                    onClick = {},
+                .fillMaxSize()
+                .then(
+                    if (visible) {
+                        Modifier.clickable(
+                            interactionSource = remember { MutableInteractionSource() },
+                            indication = null,
+                            onClick = { if (dismissOnBackAndOutside) onDismissRequest() },
+                        )
+                    } else {
+                        Modifier
+                    },
                 )
-                .semantics { paneTitle = title }
-                .padding(24.dp),
+                .padding(horizontal = 24.dp),
+            contentAlignment = Alignment.Center,
         ) {
-            Text(
-                text = title,
-                color = colors.ink,
-                style = LinenCobaltTypography.cardTitle,
-                modifier = Modifier
-                    .focusRequester(titleFocusRequester)
-                    .focusable(),
-            )
-            Spacer(Modifier.height(14.dp))
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .graphicsLayer { alpha = bodyAlphaState.value },
-            ) {
-                content()
-            }
-            Spacer(Modifier.height(20.dp))
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .graphicsLayer { alpha = bodyAlphaState.value },
-                horizontalArrangement = Arrangement.End,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                CompositionLocalProvider(LocalOnCardSurface provides true) {
-                    if (dismissButton != null) {
-                        dismissButton()
-                        Spacer(Modifier.width(8.dp))
+            if (visible) {
+                Column(
+                    modifier = Modifier
+                        .widthIn(min = 280.dp, max = 340.dp)
+                        .fillMaxWidth()
+                        .graphicsLayer {
+                            val s = cardScaleState.value
+                            scaleX = s
+                            scaleY = s
+                            translationY = cardOffsetDpState.value.dp.toPx()
+                            alpha = cardAlphaState.value
+                        }
+                        .onSizeChanged { cardSnapshotSize = it }
+                        .drawWithContent {
+                            cardSnapshotLayer.record {
+                                this@drawWithContent.drawContent()
+                            }
+                            drawLayer(cardSnapshotLayer)
+                        }
+                        .clip(LinenCobaltRadius.DialogShape)
+                        .background(dialogContainerColor)
+                        .clickable(
+                            interactionSource = remember { MutableInteractionSource() },
+                            indication = null,
+                            onClick = {},
+                        )
+                        .semantics { paneTitle = title }
+                        .padding(24.dp),
+                ) {
+                    Text(
+                        text = title,
+                        color = colors.ink,
+                        style = LinenCobaltTypography.cardTitle,
+                        modifier = Modifier
+                            .focusRequester(titleFocusRequester)
+                            .focusable(),
+                    )
+                    Spacer(Modifier.height(14.dp))
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .graphicsLayer { alpha = bodyAlphaState.value },
+                    ) {
+                        content()
                     }
-                    confirmButton()
+                    Spacer(Modifier.height(20.dp))
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .graphicsLayer { alpha = bodyAlphaState.value },
+                        horizontalArrangement = Arrangement.End,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        CompositionLocalProvider(LocalOnCardSurface provides true) {
+                            if (dismissButton != null) {
+                                dismissButton()
+                                Spacer(Modifier.width(8.dp))
+                            }
+                            confirmButton()
+                        }
+                    }
                 }
+            } else if (cardSnapshotSize.width > 0 && cardSnapshotSize.height > 0) {
+                val cardWidthDp = with(density) { cardSnapshotSize.width.toDp() }
+                val cardHeightDp = with(density) { cardSnapshotSize.height.toDp() }
+                Box(
+                    modifier = Modifier
+                        .size(cardWidthDp, cardHeightDp)
+                        .graphicsLayer {
+                            val s = cardScaleState.value
+                            scaleX = s
+                            scaleY = s
+                            translationY = cardOffsetDpState.value.dp.toPx()
+                            alpha = cardAlphaState.value
+                        }
+                        .drawBehind { drawLayer(cardSnapshotLayer) },
+                )
             }
         }
     }

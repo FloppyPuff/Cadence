@@ -42,9 +42,9 @@ internal class WeekBadgePulseState {
 
 /**
  * 周视图跨周跳转的节奏参数。
- * - 相邻周：柔和纸页弹簧，基准「丝滑」档 `Surface (T = 0.39s, d = 0.94, k ≈ 260)`；
+ * - 相邻周：柔和纸页弹簧，基准「丝滑」档 `Surface (T = 0.36s, d = 0.95, k ≈ 305)`；
  * - 跨多周：旧周定向轻退至近乎透明（0.05）→ 静默切页 → 目标周从 18% 可见度快速淡入（38% Surface 周期）并顺滑落位；
- * - OFF 返回 null，直接 `scrollToPage`。
+ * - 系统「移除动画」由调用方走轻量淡出分支，不进入本折跃规格。
  */
 internal data class WeekJumpMotionSpec(
     val exitMs: Int,
@@ -76,8 +76,7 @@ internal data class WeekJumpMotionSpec(
         private const val EXIT_SCALE = 0.984f
         private const val ENTER_SCALE = 0.986f
 
-        fun forPreset(preset: MotionSpeedPreset): WeekJumpMotionSpec? {
-            if (!CadenceMotion.isMotionEnabled(preset)) return null
+        fun forPreset(preset: MotionSpeedPreset): WeekJumpMotionSpec {
             val effectsScale = CadenceMotion.effectiveEffectsScale(preset)
             val surfaceSpring = CadenceMotion.spatialSpring(CadenceMotion.Spatial.Surface, preset)
             return WeekJumpMotionSpec(
@@ -153,10 +152,8 @@ internal class WeekJumpAnimator(private val density: Density) {
                 when {
                     systemReducedMotion -> runReducedFade(pagerState, targetPage)
 
-                    speed == MotionSpeedPreset.OFF -> pagerState.scrollToPage(targetPage)
-
                     abs(targetPage - pagerState.currentPage) <= 1 -> {
-                        val spec = WeekJumpMotionSpec.forPreset(speed) ?: return@launch
+                        val spec = WeekJumpMotionSpec.forPreset(speed)
                         pagerState.animateScrollToPage(
                             page = targetPage,
                             animationSpec = spec.adjacentSpring,
@@ -167,7 +164,7 @@ internal class WeekJumpAnimator(private val density: Density) {
                     }
 
                     else -> {
-                        val spec = WeekJumpMotionSpec.forPreset(speed) ?: return@launch
+                        val spec = WeekJumpMotionSpec.forPreset(speed)
                         runFoldJump(
                             scope = scope,
                             pagerState = pagerState,
