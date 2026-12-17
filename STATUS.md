@@ -1,18 +1,18 @@
 # Cadence 项目状态
 
-> 更新：2026-12-17 · 分支 `feat/ui-polish` · `HEAD = 9ebdf51`
+> 更新：2026-12-17 · 分支 `feat/ui-polish` · 工作区干净
 
 ## 交接快照
 
-- **仓库**：https://github.com/FloppyPuff/Cadence（Public，默认 `main`）；当前分支 `feat/ui-polish`，`main` / `origin/main` / `origin/feat/ui-polish` 均位于 `9ebdf51`。
-- **工作区**：存在大量未提交改动（多 Session 容器变换、上下文菜单真毛玻璃、弹窗快照退场、小组件日/夜双色、作息模板与分段滑块等）。接手后**严禁** `git reset --hard` / `git clean` / `checkout` 丢弃；先执行 `git status --short` 与 `git diff --stat`，提交前由用户确认拆分或整体提交。
+- **仓库**：https://github.com/FloppyPuff/Cadence（Public，默认 `main`）；当前开发分支 `feat/ui-polish`，本地 `main`、`origin/main` 与 `feat/ui-polish` 均位于 `d50f2f4`；`origin/feat/ui-polish` 位于旧提交 `9ebdf51`（本地领先主改动 + 交接文档提交，发布前按需推送）。
+- **工作区**：干净。此前 87 个文件的 UI / 动效 / 上下文菜单 / 连体卡片重构已整体提交到 `d50f2f4`，并已快进合入且推送到 `origin/main`。**严禁**对 `main` 强推、`git reset --hard` 或丢弃历史。
 - **技术矩阵**：AGP `9.1.1` · Kotlin `2.4.10` · Compose BOM `2026.09.00`（解析 `compose.ui 1.12.1` / `material3 1.4.0`）· `minSdk 26` / `targetSdk 35` / `compileSdk 37` · Java 17。
 - **最新验证**：`testDebugUnitTest` **35 个测试类 / 225 tests / 0 failures / 0 errors**；`compileDebugKotlin` 与 `assembleRelease`（含 `lintVital`）**BUILD SUCCESSFUL**（2026-12-17 为长按聚光主体升级双层同心描边后）。
 - **APK**：`app/build/outputs/apk/release/app-release.apk`（9,509,593 bytes / 9.07 MiB；`versionName = 1.3.2`、`versionCode = 49`）。
 - **局域网分享**：`http://10.33.3.248:8080/hlutnrn3qi/`（当前版本 **1.3.2** / versionCode **49**，服务位于 `%TEMP%\opencode\cadence-lan-share`，监听 `0.0.0.0:8080`，token `hlutnrn3qi`）；直链 `http://10.33.3.248:8080/hlutnrn3qi/Cadence-1.3.2-release.apk`；SHA-256 `ADCC91C5E3EB69E2A01665B04E997F8DD8D15FA972B6ACED7940E44C36F6B059`。
 - **真机状态**：PMW110 无线 ADB 当前离线；最新改动尚未真机回归（重点：长按聚光主体 1.25dp 主亮边 + 洞外柔光晕、11 页统一 `LinenSecondaryTopBar` 滚动触发 hairline、18dp 连续圆角内缩按压高亮、卡片无横线留白体系、Settings/Preview 四色主题、上下文菜单毛玻璃、底栏 Dock、课程卡 3D 微倾斜、四入口容器变换、浅/深 + 3 档速度 + 移除动画矩阵、`gfxinfo`）。
 
-### 关键新增文件（未提交工作区）
+### 关键新增文件（已合入 d50f2f4）
 
 - 源码：`ui/components/LinenDatePickerDialog.kt`、`LinenGlassSurface.kt`、`CourseContextGlassSurface.kt`、`WindowBlurBackdrop.kt`、`ui/schedule/CourseGlassActionMenu.kt`、`ui/theme/ContinuousRoundedCornerShape.kt`。
 - 资源：`res/drawable/widget_inner_card_{light,dark,glass,auto}.xml`、`widget_edge_auto.xml`。
@@ -50,11 +50,11 @@
 
 ## 下一步
 
-1. **审阅并提交未提交工作区（优先）**：按「弹窗与触控修复」「作息模板 / 分段滑块」「字体 / 徽标 / 组件」「小组件与日期选择器」「容器变换与上下文菜单」拆分，或由用户确认整体提交。
-2. **PMW110 真机验收**：果冻跟手（四档 spec、释放速度映射、多指/滚动让位）、上下文菜单玻璃跟手拖拽与世界锁定、底栏 Dock 联动形变、分段滑块平滑按压、课程卡 3D 微倾斜、四入口容器变换、多 Session 抢占、预测性返回、弹窗四条关闭路径与中途打断、4 款小组件浅/深切换；浅/深 + 3 档速度 + 移除动画矩阵；静置后 `gfxinfo` 均值 `<= 8.3ms`、Janky `<= 10%`。
-3. 真机通过后把结论追加到本文件，并按需重打 `assembleDebug` / `assembleHarness`。
-4. 补 README 截图（今日 / 课表 / 设置 / 课程详情 / 小组件），替换占位说明。
-5. 可选优化：用 `CadenceLineIcons` 替换剩余 `material-icons-extended` 图标，降低 Debug dex 与 APK 体积。
+1. **PMW110 真机验收（优先）**：长按课程卡聚光主体 `1.25dp` 主亮边 + 洞外柔光晕、11 页 `LinenSecondaryTopBar` 滚动触发 hairline、18dp 连续圆角内缩按压高亮、卡片无横线留白体系、果冻跟手（四档 spec、释放速度映射、多指/滚动让位）、上下文菜单玻璃跟手拖拽与世界锁定、底栏 Dock 联动形变、分段滑块平滑按压、课程卡 3D 微倾斜、四入口容器变换、多 Session 抢占、预测性返回、弹窗四条关闭路径与中途打断、4 款小组件浅/深切换；浅/深 + 3 档速度 + 移除动画矩阵；静置后 `gfxinfo` 均值 `<= 8.3ms`、Janky `<= 10%`。
+2. 真机通过后把结论追加到本文件，并按需重打 `assembleDebug` / `assembleHarness`。
+3. 补 README 截图（今日 / 课表 / 设置 / 课程详情 / 小组件），替换占位说明。
+4. 可选优化：用 `CadenceLineIcons` 替换剩余 `material-icons-extended` 图标，降低 Debug dex 与 APK 体积。
+5. 如需要远端同步功能分支，执行 `git push origin feat/ui-polish`（当前仅落后本地，不影响开发或 `main`）。
 
 ## 锁定决策
 
@@ -94,4 +94,4 @@ adb install -r app\build\outputs\apk\release\app-release.apk
 - **2026-12-13**：顶光卵石材质、顶栏聚合胶囊、方案 A Dock、高反差主视觉与明暗细节收口；GitHub 仓库发布、README / GPL-3.0 / OFL、AGENTS 分场景构建流程。
 - **2026-12-15**：跨 Agent 主题 / 动效 / 2×2 小组件刷新合入 `9ebdf51`；深链冷启动直达与返程收起对齐；流体云自愈验收通过。
 - **2026-12-16**：连续圆角 / 日期选择器 / 2×2 小组件重做；Space Grotesk、分段滑块物理与 `SEGMENT` 触感；作息模板列表与编辑弹窗对齐；弹窗退场快照化修复触控空窗；Release v34。
-- **2026-12-17**：容器变换多 Session 并行、临界阻尼弹簧（Enter `0.285s` / Exit `0.335s`，ELEGANT `1.18x`）、预测性返回边缘重影修复；4 款小组件日/夜双色自动跟随系统；长按上下文菜单无底栏截帧 + `CourseContextGlassSurface` 真毛玻璃重构；系统级按压/滑动跟手物理体系重构（`JellyPhysics/JellyTouch`、菜单世界锁定橡皮筋拖拽、底栏 tanh 橡皮筋与 Dock 联动形变、分段滑块零逐帧协程、`motionPressScale` 3D 微倾斜与 consumed 取消）；`225 tests / 35 classes`/ 0 failures，Release **1.1.1 / versionCode 45**（未提交工作区）。
+- **2026-12-17**：容器变换多 Session 并行、临界阻尼弹簧（Enter `0.285s` / Exit `0.335s`，ELEGANT `1.18x`）、预测性返回边缘重影修复；4 款小组件日/夜双色自动跟随系统；长按上下文菜单无底栏截帧 + `CourseContextGlassSurface` 真毛玻璃重构；系统级按压/滑动跟手物理体系重构（`JellyPhysics/JellyTouch`、菜单世界锁定橡皮筋拖拽、底栏 tanh 橡皮筋与 Dock 联动形变、分段滑块零逐帧协程、`motionPressScale` 3D 微倾斜与 consumed 取消）；三阶段「连体卡片 + 无横线 + 滚动触发顶栏边界」重构（11 页 `LinenSecondaryTopBar`、无横线留白 Token、同心圆角内缩按压高亮）；长按聚光主体双层描边（`1.25dp` 主亮边 + 洞外柔光晕）；全部改动合入提交 `d50f2f4` 并快进推送 `main`；Release **1.3.2 / versionCode 49**，`225 tests / 35 classes` / 0 failures。
