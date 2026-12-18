@@ -1,14 +1,15 @@
 # Cadence 项目状态
 
-> 更新：2026-12-18 · 分支 `feat/ui-polish` · 工作区干净
+> 更新：2026-12-18 · 分支 `main` · 工作区干净 · 本地与远端同步
 
 ## 交接快照
 
 - **仓库**：https://github.com/FloppyPuff/Cadence（Public，默认 `main`）。
 - **分支状态**：
-  - `main` / `origin/main`：`d50f2f4`（已包含连体卡片重构、上下文菜单与动效刷新）。
-  - `feat/ui-polish`（当前开发）：代码基线 `2f6e4ba` + 交接文档刷新 + 零描边与交互收口提交；领先 `origin/feat/ui-polish`（`9ebdf51`）7 个提交，尚未推送远端。
-  - 其他 worktree：`cross_agent_handoff` 位于 `bbedd5f`。
+  - `main` / `origin/main`：`203ebfe`（当前所在分支，已同步；已包含连体卡片重构、上下文菜单与动效刷新、课程详情精修、字体切换、零描边与交互收口）。
+  - `origin/feat/ui-polish`：`203ebfe`（与 `main` 一致；本地分支已清理，可从远端恢复）。
+  - `feat/ui-design-optimization`（本地）：`203ebfe`，关联 worktree `C:/Users/fjh28/orca/workspaces/Schedule/archerfish`；工作区干净，尚未设置上游远端。
+  - worktree：`D:/DesktopFolder/Code/Schedule`（`main`）、`C:/Users/fjh28/orca/workspaces/Schedule/archerfish`（`feat/ui-design-optimization`）。
 - **当前分支新增**：课程详情页精修与收口、主题切换退出容器残影修复、三 Tab `PagerSnap` 统一、Space Grotesk / Google Sans Flex 运行时字体切换、今日页双版式精修、暗色 Chronos Hero 零描边重构、课程详情删除圆钮去描边；**最新收口**：新建课程全量去描边（色板选中态改柔和底色、周次格去边、卡片预览去边）、课表课程块零描边 + 顶部柔光 + 引导条随圆角自适应、课表滚动顶部柔和渐隐、长按聚光选中态右下角圆头白色角标、时空折叠已完成时段独立胶囊行重排。
 - **技术矩阵**：AGP `9.1.1` · Kotlin `2.4.10` · Compose BOM `2026.09.00`（`compose.ui 1.12.1` / `material3 1.4.0`）· `minSdk 26` / `targetSdk 35` / `compileSdk 37` · Java 17。
 - **最新验证**：`compileDebugKotlin` **BUILD SUCCESSFUL**；`testDebugUnitTest` **35 个测试类 / 227 tests / 0 failures / 0 errors**；`assembleRelease`（含 `lintVital`）**BUILD SUCCESSFUL**。
@@ -61,7 +62,7 @@
    - 课程详情：无描边删除圆钮浅/暗对比度、主题切换后退出容器无残影、周次光谱动态刻度。
    - 全局：三 Tab PagerSnap 统一、果冻跟手、上下文菜单玻璃拖拽、底栏 Dock、分段滑块、3D 倾斜、四入口容器变换、多 Session 抢占、预测性返回、弹窗退场、4 款小组件浅/深切换；浅/深 + 3 档速度 + 移除动画矩阵；静置后 `gfxinfo` 均值 `<= 8.3ms`、Janky `<= 10%`。
 2. 真机通过后把结论追加到本文件，并按需重打 `assembleDebug` / `assembleHarness`。
-3. 如需同步远端功能分支：`git push origin feat/ui-polish`。
+3. 跨 Agent 协作：先确认各自 worktree / 分支与共同基线；开始前执行 `git fetch origin` 并核对 `git status -sb`，合入前先同步基线；未经确认不 push、不将历史写入 `main`、不重置他人分支。
 4. 补 README 截图（今日 / 课表 / 设置 / 课程详情 / 小组件），替换占位说明。
 5. 可选优化：用 `CadenceLineIcons` 替换剩余 `material-icons-extended` 图标，降低 Debug dex 与 APK 体积。
 
