@@ -233,60 +233,62 @@ private fun TodayChronosPastCollapsed(
         label = "chronosPastChevron",
     )
 
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .linenBentoCardSurface(
-                shape = TodayCourseShape,
-                elevation = 12.dp,
-            ),
-    ) {
-        Row(
+    Column(modifier = Modifier.fillMaxWidth()) {
+        Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .linenPressScale(interaction, pressedScale = 0.99f)
-                .clickable(
-                    interactionSource = interaction,
-                    indication = null,
-                    role = Role.Button,
-                ) {
-                    haptics.tick()
-                    expanded = !expanded
-                }
-                .padding(horizontal = 14.dp, vertical = 10.dp),
-            verticalAlignment = Alignment.CenterVertically,
+                .linenBentoCardSurface(
+                    shape = TodayCourseShape,
+                    elevation = 12.dp,
+                ),
         ) {
-            Box(
+            Row(
                 modifier = Modifier
-                    .size(18.dp)
-                    .background(colors.well, CircleShape),
-                contentAlignment = Alignment.Center,
+                    .fillMaxWidth()
+                    .linenPressScale(interaction, pressedScale = 0.99f)
+                    .clickable(
+                        interactionSource = interaction,
+                        indication = null,
+                        role = Role.Button,
+                    ) {
+                        haptics.tick()
+                        expanded = !expanded
+                    }
+                    .padding(horizontal = 14.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
             ) {
+                Box(
+                    modifier = Modifier
+                        .size(18.dp)
+                        .background(colors.well, CircleShape),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        imageVector = CadenceLineIcons.Check,
+                        contentDescription = null,
+                        tint = colors.secondary,
+                        modifier = Modifier.size(11.dp),
+                    )
+                }
+                Spacer(Modifier.width(8.dp))
+                Text(
+                    text = "已完成 ${doneCourses.size} 个时段",
+                    color = colors.secondary,
+                    style = LinenCobaltTypography.rowSub.copy(fontWeight = FontWeight.SemiBold),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f),
+                )
+                Spacer(Modifier.width(6.dp))
                 Icon(
-                    imageVector = CadenceLineIcons.Check,
-                    contentDescription = null,
-                    tint = colors.secondary,
-                    modifier = Modifier.size(11.dp),
+                    imageVector = CadenceLineIcons.ChevronDown,
+                    contentDescription = if (expanded) "收起已完成课程" else "展开已完成课程",
+                    tint = colors.tertiary,
+                    modifier = Modifier
+                        .size(14.dp)
+                        .graphicsLayer { rotationZ = chevronRotation },
                 )
             }
-            Spacer(Modifier.width(8.dp))
-            Text(
-                text = "已完成 ${doneCourses.size} 个时段",
-                color = colors.secondary,
-                style = LinenCobaltTypography.rowSub.copy(fontWeight = FontWeight.SemiBold),
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f),
-            )
-            Spacer(Modifier.width(6.dp))
-            Icon(
-                imageVector = CadenceLineIcons.ChevronDown,
-                contentDescription = if (expanded) "收起已完成课程" else "展开已完成课程",
-                tint = colors.tertiary,
-                modifier = Modifier
-                    .size(14.dp)
-                    .graphicsLayer { rotationZ = chevronRotation },
-            )
         }
         AnimatedVisibility(
             visible = expanded,
@@ -321,76 +323,110 @@ private fun TodayChronosPastCollapsed(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(top = 10.dp, bottom = 8.dp),
+                    .padding(top = 8.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 doneCourses.forEach { course ->
-                    val rowInteraction = remember(course.courseId, course.startNode) {
-                        MutableInteractionSource()
-                    }
-                    val anchorKey = course.anchorKey(sourceTag)
-                    val isMenuFocused = LocalActiveContextMenuAnchorKey.current == anchorKey
-                    val courseAccent = remember(course.item.course.colorHex, colors.isDark) {
-                        LinenCoursePalette.resolveCardStyle(
-                            colorHex = course.item.course.colorHex,
-                            isDark = colors.isDark,
-                            cardAlpha = 1f,
-                        ).accentBar
-                    }
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .motionAnchor(
-                                key = anchorKey,
-                                cornerRadiusDp = LinenCobaltRadius.card.value,
-                                surfaceColor = colors.card,
-                                accentColor = Color.Transparent,
-                                viewportClipProvider = viewportClipProvider,
-                                respectBottomOccludingBar = true,
-                            )
-                            .motionPressScale(suppressPressed = isMenuFocused)
-                            .combinedClickable(
-                                interactionSource = rowInteraction,
-                                indication = null,
-                                role = Role.Button,
-                                onClick = { onOpenDetail(course) },
-                                onLongClick = { onRequestMenu(course) },
-                            )
-                            .padding(horizontal = 14.dp, vertical = 8.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .size(7.dp)
-                                .background(courseAccent, CircleShape),
-                        )
-                        Spacer(Modifier.width(8.dp))
-                        Text(
-                            text = course.timeRangeText ?: "--:--",
-                            color = colors.secondary,
-                            style = LinenCobaltTypography.monoSmall.copy(fontSize = 11.5.sp),
-                            maxLines = 1,
-                        )
-                        Spacer(Modifier.width(8.dp))
-                        Text(
-                            text = course.name,
-                            color = colors.ink,
-                            style = LinenCobaltTypography.rowSub.copy(fontSize = 13.sp),
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.weight(1f),
-                        )
-                        if (course.room.isNotBlank()) {
-                            Spacer(Modifier.width(8.dp))
-                            Text(
-                                text = course.room,
-                                color = colors.secondary,
-                                style = LinenCobaltTypography.caption,
-                                maxLines = 1,
-                            )
-                        }
-                    }
+                    TodayCompletedCourseRow(
+                        course = course,
+                        sourceTag = sourceTag,
+                        viewportClipProvider = viewportClipProvider,
+                        onOpenDetail = onOpenDetail,
+                        onRequestMenu = onRequestMenu,
+                    )
                 }
             }
+        }
+    }
+}
+
+/** 已完成时段统一胶囊行：独立柔浮卡片 + 课程色点 + en-dash 时间区间 + 课程名 + 教室。 */
+@Composable
+private fun TodayCompletedCourseRow(
+    course: TodayCourseUi,
+    sourceTag: String,
+    viewportClipProvider: () -> Rect?,
+    onOpenDetail: (TodayCourseUi) -> Unit,
+    onRequestMenu: (TodayCourseUi) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val colors = LocalLinenColors.current
+    val rowInteraction = remember(course.courseId, course.startNode) {
+        MutableInteractionSource()
+    }
+    val anchorKey = course.anchorKey(sourceTag)
+    val isMenuFocused = LocalActiveContextMenuAnchorKey.current == anchorKey
+    val courseAccent = remember(course.item.course.colorHex, colors.isDark) {
+        LinenCoursePalette.resolveCardStyle(
+            colorHex = course.item.course.colorHex,
+            isDark = colors.isDark,
+            cardAlpha = 1f,
+        ).accentBar
+    }
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .motionAnchor(
+                key = anchorKey,
+                cornerRadiusDp = 20f,
+                surfaceColor = colors.card,
+                accentColor = Color.Transparent,
+                viewportClipProvider = viewportClipProvider,
+                respectBottomOccludingBar = true,
+            )
+            .motionPressScale(suppressPressed = isMenuFocused)
+            .linenBentoCardSurface(
+                shape = TodayCourseShape,
+                elevation = 8.dp,
+            )
+            .combinedClickable(
+                interactionSource = rowInteraction,
+                indication = null,
+                role = Role.Button,
+                onClick = { onOpenDetail(course) },
+                onLongClick = { onRequestMenu(course) },
+            )
+            .padding(horizontal = 14.dp, vertical = 11.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(
+            modifier = Modifier
+                .size(7.dp)
+                .background(courseAccent.copy(alpha = 0.86f), CircleShape),
+        )
+        Spacer(Modifier.width(8.dp))
+        Text(
+            text = course.timeRangeText ?: "--:--",
+            color = colors.secondary,
+            style = LinenCobaltTypography.monoSmall.copy(
+                fontSize = 11.5.sp,
+                fontWeight = FontWeight.Medium,
+            ),
+            maxLines = 1,
+        )
+        Spacer(Modifier.width(10.dp))
+        Text(
+            text = course.name,
+            color = colors.ink,
+            style = LinenCobaltTypography.rowSub.copy(
+                fontSize = 13.sp,
+                fontWeight = FontWeight.Medium,
+            ),
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f),
+        )
+        if (course.room.isNotBlank()) {
+            Spacer(Modifier.width(8.dp))
+            Text(
+                text = course.room,
+                color = colors.secondary,
+                style = LinenCobaltTypography.rowSub.copy(
+                    fontSize = 11.5.sp,
+                    fontWeight = FontWeight.Medium,
+                ),
+                maxLines = 1,
+            )
         }
     }
 }
@@ -902,108 +938,52 @@ private fun TodayChronosAllDone(
                     .graphicsLayer { rotationZ = chevronRotation },
             )
         }
-        AnimatedVisibility(
-            visible = reviewExpanded,
-            enter = if (motionOff) {
-                EnterTransition.None
-            } else {
-                expandVertically(
-                    CadenceMotion.spatialSpecIntSize(CadenceMotion.Spatial.Surface, effectiveSpeed),
-                ) + fadeIn(
-                    CadenceMotion.Effects.enterSpec(
-                        preset = effectiveSpeed,
-                        spatial = CadenceMotion.Spatial.Surface,
-                        ratio = 0.40f,
-                        delayMillis = 50,
-                    ),
-                )
-            },
-            exit = if (motionOff) {
-                ExitTransition.None
-            } else {
-                shrinkVertically(
-                    CadenceMotion.spatialSpecIntSize(CadenceMotion.Spatial.ContainerExit, effectiveSpeed),
-                ) + fadeOut(
-                    CadenceMotion.Effects.exitSpec(
-                        preset = effectiveSpeed,
-                        spatial = CadenceMotion.Spatial.ContainerExit,
-                        ratio = 0.35f,
-                    ),
-                )
-            },
+    }
+
+    AnimatedVisibility(
+        visible = reviewExpanded,
+        enter = if (motionOff) {
+            EnterTransition.None
+        } else {
+            expandVertically(
+                CadenceMotion.spatialSpecIntSize(CadenceMotion.Spatial.Surface, effectiveSpeed),
+            ) + fadeIn(
+                CadenceMotion.Effects.enterSpec(
+                    preset = effectiveSpeed,
+                    spatial = CadenceMotion.Spatial.Surface,
+                    ratio = 0.40f,
+                    delayMillis = 50,
+                ),
+            )
+        },
+        exit = if (motionOff) {
+            ExitTransition.None
+        } else {
+            shrinkVertically(
+                CadenceMotion.spatialSpecIntSize(CadenceMotion.Spatial.ContainerExit, effectiveSpeed),
+            ) + fadeOut(
+                CadenceMotion.Effects.exitSpec(
+                    preset = effectiveSpeed,
+                    spatial = CadenceMotion.Spatial.ContainerExit,
+                    ratio = 0.35f,
+                ),
+            )
+        },
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(top = 8.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(top = 12.dp, bottom = 4.dp),
-            ) {
-                courses.forEach { course ->
-                    val rowInteraction = remember(course.courseId, course.startNode) {
-                        MutableInteractionSource()
-                    }
-                    val anchorKey = course.anchorKey(sourceTag)
-                    val isMenuFocused = LocalActiveContextMenuAnchorKey.current == anchorKey
-                    val courseAccent = remember(course.item.course.colorHex, colors.isDark) {
-                        LinenCoursePalette.resolveCardStyle(
-                            colorHex = course.item.course.colorHex,
-                            isDark = colors.isDark,
-                            cardAlpha = 1f,
-                        ).accentBar
-                    }
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .motionAnchor(
-                                key = anchorKey,
-                                cornerRadiusDp = LinenCobaltRadius.card.value,
-                                surfaceColor = colors.card,
-                                accentColor = Color.Transparent,
-                                viewportClipProvider = viewportClipProvider,
-                                respectBottomOccludingBar = true,
-                            )
-                            .motionPressScale(suppressPressed = isMenuFocused)
-                            .combinedClickable(
-                                interactionSource = rowInteraction,
-                                indication = null,
-                                role = Role.Button,
-                                onClick = { openDetail(course) },
-                                onLongClick = { onRequestMenu(course) },
-                            )
-                            .padding(vertical = 8.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .size(7.dp)
-                                .background(courseAccent, CircleShape),
-                        )
-                        Spacer(Modifier.width(8.dp))
-                        Text(
-                            text = course.timeRangeText ?: "--:--",
-                            color = colors.secondary,
-                            style = LinenCobaltTypography.monoSmall.copy(fontSize = 11.5.sp),
-                            maxLines = 1,
-                        )
-                        Spacer(Modifier.width(8.dp))
-                        Text(
-                            text = course.name,
-                            color = colors.ink,
-                            style = LinenCobaltTypography.rowSub.copy(fontSize = 13.sp),
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.weight(1f),
-                        )
-                        if (course.room.isNotBlank()) {
-                            Spacer(Modifier.width(8.dp))
-                            Text(
-                                text = course.room,
-                                color = colors.secondary,
-                                style = LinenCobaltTypography.caption,
-                                maxLines = 1,
-                            )
-                        }
-                    }
-                }
+            courses.forEach { course ->
+                TodayCompletedCourseRow(
+                    course = course,
+                    sourceTag = sourceTag,
+                    viewportClipProvider = viewportClipProvider,
+                    onOpenDetail = openDetail,
+                    onRequestMenu = onRequestMenu,
+                )
             }
         }
     }

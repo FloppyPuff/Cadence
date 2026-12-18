@@ -3,7 +3,6 @@ package app.cadence.android.ui.editor
 import androidx.activity.compose.BackHandler
 import app.cadence.android.ui.motion.LocalContainerHandlesBack
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
@@ -408,13 +407,15 @@ private fun CourseColorPalettePicker(
                             .linenPressScale(interaction, pressedScale = 0.88f)
                             .then(
                                 if (selected) {
-                                    Modifier
-                                        .border(2.dp, colors.cobalt, CircleShape)
-                                        .padding(3.dp)
+                                    Modifier.background(
+                                        colors.cobalt.copy(alpha = if (colors.isDark) 0.18f else 0.12f),
+                                        CircleShape,
+                                    )
                                 } else {
-                                    Modifier.padding(2.dp)
+                                    Modifier
                                 }
                             )
+                            .padding(4.dp)
                             .background(swatchColor, CircleShape)
                             .clickable(
                                 interactionSource = interaction,
@@ -456,7 +457,6 @@ private fun CourseColorPalettePicker(
                     .weight(0.55f)
                     .height(42.dp)
                     .background(previewStyle.container, LinenCobaltRadius.FieldShape)
-                    .border(1.dp, previewStyle.border, LinenCobaltRadius.FieldShape)
                     .padding(horizontal = 10.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
@@ -720,17 +720,6 @@ private fun TimeNodeEditorCard(
                                     .background(
                                         color = if (selected) selectedFill else unselectedFill,
                                         shape = weekShape,
-                                    )
-                                    .then(
-                                        if (selected) {
-                                            Modifier.border(
-                                                width = 0.75.dp,
-                                                color = colors.lavenderPeak.copy(alpha = if (colors.isDark) 0.28f else 0.18f),
-                                                shape = weekShape,
-                                            )
-                                        } else {
-                                            Modifier
-                                        },
                                     )
                                     .clickable(
                                         interactionSource = interaction,

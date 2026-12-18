@@ -1022,22 +1022,26 @@ private fun WeekGridPage(
                     ?: gridViewportHolder[0]
             }
         }
-        Column(
+        Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .weight(1f)
-                .onGloballyPositioned { coords ->
-                    if (coords.isAttached) {
-                        gridViewportCoordsHolder[0] = coords
-                        if (anchorRegistry?.isUpdatesFrozen != true) {
-                            gridViewportHolder[0] = coords.boundsInRoot()
+                .weight(1f),
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .onGloballyPositioned { coords ->
+                        if (coords.isAttached) {
+                            gridViewportCoordsHolder[0] = coords
+                            if (anchorRegistry?.isUpdatesFrozen != true) {
+                                gridViewportHolder[0] = coords.boundsInRoot()
+                            }
                         }
                     }
-                }
-                .linenEdgeArrivalHaptics(scrollState)
-                .verticalScroll(scrollState),
-        ) {
-            Row(
+                    .linenEdgeArrivalHaptics(scrollState)
+                    .verticalScroll(scrollState),
+            ) {
+                Row(
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(totalGridHeight)
@@ -1506,8 +1510,33 @@ private fun WeekGridPage(
                 }
             }
 
-            // 底部安全留白（确保最末节晚课滑到底时完全露出在悬浮胶囊底栏与渐隐遮罩之上）
-            LinenBottomDockContentSpacer()
+                // 底部安全留白（确保最末节晚课滑到底时完全露出在悬浮胶囊底栏与渐隐遮罩之上）
+                LinenBottomDockContentSpacer()
+            }
+            // 滚动触发顶部柔和渐隐：内容滑入星期表头下方时逐渐融入画布色，消除硬裁切感
+            Box(
+                modifier = Modifier
+                    .align(Alignment.TopCenter)
+                    .fillMaxWidth()
+                    .height(26.dp)
+                    .drawBehind {
+                        val baseAlpha = headerBgColor.alpha *
+                            (scrollState.value / 16.dp.toPx()).coerceIn(0f, 1f)
+                        if (baseAlpha > 0.001f) {
+                            drawRect(
+                                brush = Brush.verticalGradient(
+                                    colorStops = arrayOf(
+                                        0f to headerBgColor.copy(alpha = baseAlpha),
+                                        0.52f to headerBgColor.copy(alpha = baseAlpha * 0.68f),
+                                        1f to headerBgColor.copy(alpha = 0f),
+                                    ),
+                                    startY = 0f,
+                                    endY = size.height,
+                                ),
+                            )
+                        }
+                    },
+            )
         }
     }
 }

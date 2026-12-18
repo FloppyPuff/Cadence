@@ -54,6 +54,7 @@ import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathFillType
+import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.asAndroidPath
@@ -109,6 +110,11 @@ private const val MENU_EFFECT_ENTER_BASE_MS = 180
 private const val MENU_DRAG_MAX_STRETCH = 0.024f
 private const val SPOTLIGHT_RIM_WIDTH_DP = 1.25f
 private const val SPOTLIGHT_HALO_WIDTH_DP = 4f
+private const val SPOTLIGHT_CORNER_MARK_WIDTH_DP = 3f
+private const val SPOTLIGHT_CORNER_MARK_OFFSET_DP = 2.5f
+private const val SPOTLIGHT_CORNER_MARK_REACH_DP = 20f
+private const val SPOTLIGHT_CORNER_MARK_MIN_REACH_DP = 8f
+private const val SPOTLIGHT_CORNER_MARK_REACH_RATIO = 0.22f
 
 /** 长按菜单当前激活锚点 key：供今日 Bento 已完成卡片在聚光聚焦态临时恢复对比度 */
 val LocalActiveContextMenuAnchorKey = compositionLocalOf<String?> { null }
@@ -365,6 +371,12 @@ internal fun CourseGlassActionMenuOverlay(
     } else {
         colors.ink.copy(alpha = 0.08f)
     }
+    // 选区右下角白色圆头角标：浅色取卡片白，暗色取高对比浅白
+    val spotlightCornerMarkColor = if (colors.isDark) {
+        colors.ink.copy(alpha = 0.96f)
+    } else {
+        colors.card
+    }
     val bodyShadowAlpha = if (colors.isDark) 0.38f else 0.14f
 
     val safeTopBasePx = WindowInsets.statusBars.getTop(density)
@@ -480,6 +492,48 @@ internal fun CourseGlassActionMenuOverlay(
                         width = SPOTLIGHT_HALO_WIDTH_DP.dp.toPx(),
                         join = StrokeJoin.Round,
                     )
+                    val spotlightCornerMarkStroke = Stroke(
+                        width = SPOTLIGHT_CORNER_MARK_WIDTH_DP.dp.toPx(),
+                        cap = StrokeCap.Round,
+                        join = StrokeJoin.Round,
+                    )
+                    val spotlightCornerMarkPath = Path()
+                    if (activeSpotlight != null) {
+                        val markOffset = SPOTLIGHT_CORNER_MARK_OFFSET_DP.dp.toPx()
+                        val minSide = minOf(activeSpotlight.width, activeSpotlight.height)
+                        val markReach = (minSide * SPOTLIGHT_CORNER_MARK_REACH_RATIO).coerceIn(
+                            SPOTLIGHT_CORNER_MARK_MIN_REACH_DP.dp.toPx(),
+                            SPOTLIGHT_CORNER_MARK_REACH_DP.dp.toPx(),
+                        )
+                        val outerRight = activeSpotlight.right + markOffset
+                        val outerBottom = activeSpotlight.bottom + markOffset
+                        val outerCorner = (bodyCornerPx + markOffset).coerceAtLeast(0f)
+                        val outerLeftLimit = activeSpotlight.left - markOffset
+                        val outerTopLimit = activeSpotlight.top - markOffset
+                        val cornerCenterX = outerRight - outerCorner
+                        val cornerCenterY = outerBottom - outerCorner
+                        val startY = (cornerCenterY - markReach).coerceAtLeast(outerTopLimit)
+                        val endX = (cornerCenterX - markReach).coerceAtLeast(outerLeftLimit)
+                        spotlightCornerMarkPath.moveTo(outerRight, startY)
+                        if (outerCorner > 0.5f) {
+                            spotlightCornerMarkPath.lineTo(outerRight, cornerCenterY)
+                            spotlightCornerMarkPath.arcTo(
+                                rect = Rect(
+                                    left = cornerCenterX - outerCorner,
+                                    top = cornerCenterY - outerCorner,
+                                    right = cornerCenterX + outerCorner,
+                                    bottom = cornerCenterY + outerCorner,
+                                ),
+                                startAngleDegrees = 0f,
+                                sweepAngleDegrees = 90f,
+                                forceMoveTo = false,
+                            )
+                            spotlightCornerMarkPath.lineTo(endX, outerBottom)
+                        } else {
+                            spotlightCornerMarkPath.lineTo(outerRight, outerBottom)
+                            spotlightCornerMarkPath.lineTo(endX, outerBottom)
+                        }
+                    }
 
                     onDrawBehind {
                         if (activeSpotlight != null) {
@@ -523,6 +577,12 @@ internal fun CourseGlassActionMenuOverlay(
                                 path = spotlightBodyPath,
                                 color = spotlightRimColor,
                                 style = spotlightRimStroke,
+                            )
+                            // 选中态右下角圆头白色角标（呼应系统桌面长按选中视觉）
+                            drawPath(
+                                path = spotlightCornerMarkPath,
+                                color = spotlightCornerMarkColor,
+                                style = spotlightCornerMarkStroke,
                             )
                         } else {
                             if (backdrop != null) {

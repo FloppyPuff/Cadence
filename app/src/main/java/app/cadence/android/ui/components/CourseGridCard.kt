@@ -27,6 +27,8 @@ import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.Shape
@@ -64,6 +66,7 @@ import app.cadence.android.ui.theme.LocalReducedMotion
 import app.cadence.android.ui.theme.buildContinuousRoundedRectPath
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
+import kotlin.math.sqrt
 
 private val ConflictBadgeTextStyle: TextStyle
     @Composable
@@ -227,31 +230,43 @@ fun CourseGridCard(
             )
             .drawWithCache {
                 val cardOutline = shape.createOutline(size, layoutDirection, this)
-                val borderStroke = Stroke(width = 0.75.dp.toPx())
                 if (isCurrentWeek) {
-                    // 内收圆头胶囊强调色条：宽 2.5dp、距左 2dp、距上下各内收 7dp（为 7 列窄卡回收宝贵水平宽度）
+                    // 零描边柔色块：仅保留课程色底板 + 极轻顶部柔光 + 左侧圆头强调色引导条
                     val barWidth = (if (compactPadding) 2.dp else 2.5.dp).toPx()
                     val leftInset = (if (compactPadding) 1.5.dp else 2.dp).toPx()
-                    val desiredVInset = (if (compactPadding) 4.dp else 7.dp).toPx()
+                    val baseVInset = (if (compactPadding) 4.dp else 7.dp).toPx()
+                    // 引导条上下端点随卡片圆角自适应内收，确保大圆角下不会探出卡片曲线外侧
+                    val cornerPx = cardCornerRadius.toPx().coerceAtLeast(0f)
+                    val curveTopPx = if (leftInset < cornerPx) {
+                        val dx = cornerPx - leftInset
+                        cornerPx - sqrt((cornerPx * cornerPx - dx * dx).coerceAtLeast(0f))
+                    } else {
+                        0f
+                    }
+                    val desiredVInset = maxOf(baseVInset, curveTopPx + 2.dp.toPx())
                     val maxAllowedInset = ((size.height - 6.dp.toPx()).coerceAtLeast(0f)) / 2f
                     val vInset = desiredVInset.coerceAtMost(maxAllowedInset)
                     val barH = (size.height - vInset * 2f).coerceAtLeast(4.dp.toPx())
                     val barTopLeft = Offset(leftInset, (size.height - barH) / 2f)
                     val barSize = Size(barWidth, barH)
                     val barRadius = CornerRadius(barWidth / 2f, barWidth / 2f)
-                    val accentColor = style.accentBar.copy(alpha = if (colors.isDark) 0.88f else 0.86f)
+                    val accentColor = style.accentBar.copy(alpha = if (colors.isDark) 0.92f else 0.90f)
+                    val sheenBrush = Brush.verticalGradient(
+                        colorStops = arrayOf(
+                            0f to Color.White.copy(alpha = if (colors.isDark) 0.055f else 0.30f),
+                            0.42f to Color.White.copy(alpha = if (colors.isDark) 0.015f else 0.08f),
+                            0.78f to Color.Transparent,
+                            1f to Color.Transparent,
+                        ),
+                        startY = 0f,
+                        endY = size.height,
+                    )
                     onDrawBehind {
-                        // 抓拍源快照时跳过卡片自身底板与描边，由外层容器统一负责底色插值与圆角裁切，
+                        // 抓拍源快照时跳过卡片自身底板与顶部柔光，由外层容器统一负责底色插值与圆角裁切，
                         // 避免半透明色二次叠加深浅跳变与「卡片套卡片」双框；仅保留内容与左侧强调竖条。
                         if (motionRegistry?.isRecordingSourceContent != true) {
                             drawOutline(outline = cardOutline, color = style.container)
-                            if (style.border.alpha > 0.001f) {
-                                drawOutline(
-                                    outline = cardOutline,
-                                    color = style.border,
-                                    style = borderStroke,
-                                )
-                            }
+                            drawOutline(outline = cardOutline, brush = sheenBrush)
                         }
                         drawRoundRect(
                             color = accentColor,

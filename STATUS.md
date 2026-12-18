@@ -1,20 +1,20 @@
 # Cadence 项目状态
 
-> 更新：2026-12-17 · 分支 `feat/ui-polish` · 工作区干净
+> 更新：2026-12-18 · 分支 `feat/ui-polish` · 工作区干净
 
 ## 交接快照
 
 - **仓库**：https://github.com/FloppyPuff/Cadence（Public，默认 `main`）。
 - **分支状态**：
   - `main` / `origin/main`：`d50f2f4`（已包含连体卡片重构、上下文菜单与动效刷新）。
-  - `feat/ui-polish`（当前开发）：代码基线 `2f6e4ba` + 交接文档刷新，领先 `origin/feat/ui-polish`（`9ebdf51`）6 个提交，尚未推送远端。
+  - `feat/ui-polish`（当前开发）：代码基线 `2f6e4ba` + 交接文档刷新 + 零描边与交互收口提交；领先 `origin/feat/ui-polish`（`9ebdf51`）7 个提交，尚未推送远端。
   - 其他 worktree：`cross_agent_handoff` 位于 `bbedd5f`。
-- **当前分支新增**：课程详情页精修与收口、主题切换退出容器残影修复、三 Tab `PagerSnap` 统一、Space Grotesk / Google Sans Flex 运行时字体切换、今日页双版式精修、暗色 Chronos Hero 零描边重构、课程详情删除圆钮去描边。
+- **当前分支新增**：课程详情页精修与收口、主题切换退出容器残影修复、三 Tab `PagerSnap` 统一、Space Grotesk / Google Sans Flex 运行时字体切换、今日页双版式精修、暗色 Chronos Hero 零描边重构、课程详情删除圆钮去描边；**最新收口**：新建课程全量去描边（色板选中态改柔和底色、周次格去边、卡片预览去边）、课表课程块零描边 + 顶部柔光 + 引导条随圆角自适应、课表滚动顶部柔和渐隐、长按聚光选中态右下角圆头白色角标、时空折叠已完成时段独立胶囊行重排。
 - **技术矩阵**：AGP `9.1.1` · Kotlin `2.4.10` · Compose BOM `2026.09.00`（`compose.ui 1.12.1` / `material3 1.4.0`）· `minSdk 26` / `targetSdk 35` / `compileSdk 37` · Java 17。
 - **最新验证**：`compileDebugKotlin` **BUILD SUCCESSFUL**；`testDebugUnitTest` **35 个测试类 / 227 tests / 0 failures / 0 errors**；`assembleRelease`（含 `lintVital`）**BUILD SUCCESSFUL**。
-- **APK**：`app/build/outputs/apk/release/app-release.apk`（11,318,889 bytes / 10.79 MiB；`versionName = 1.6.3`、`versionCode = 58`）。
-- **局域网分享**：`http://10.33.3.248:8080/hlutnrn3qi/`（当前版本 **1.6.3** / versionCode **58**；服务目录 `%TEMP%\opencode\cadence-lan-share`，监听 `0.0.0.0:8080`，token `hlutnrn3qi`）；直链 `http://10.33.3.248:8080/hlutnrn3qi/Cadence-1.6.3-release.apk`；SHA-256 `03820EF7FBC16186CB7DE376445A901044AD7292334DB40723665B6022E826F4`。
-- **真机状态**：PMW110 无线 ADB 当前离线；最新改动尚未真机回归。验收重点见下方「下一步」。
+- **APK**：`app/build/outputs/apk/release/app-release.apk`（11,318,889 bytes / 10.79 MiB；`versionName = 1.6.6`、`versionCode = 61`）。
+- **局域网分享**：`http://10.33.3.248:8080/hlutnrn3qi/`（当前版本 **1.6.6** / versionCode **61**；服务目录 `%TEMP%\opencode\cadence-lan-share`，监听 `0.0.0.0:8080`，token `hlutnrn3qi`）；直链 `http://10.33.3.248:8080/hlutnrn3qi/Cadence-1.6.6-release.apk`；SHA-256 `43D75C6561053558688C9ED52D87F10322D9A1AAFB0C6C66C6CF2CCA3CBD4D6A`。
+- **真机状态**：PMW110 无线 ADB 当前离线；最新改动尚未真机回归（重点：时空折叠已完成时段独立胶囊行、长按选中态右下角圆头白色角标、新建课程无描边组件、课表零描边课程卡与大圆角引导条、课表滚动顶部柔和渐隐；既有字体切换/暗色 Hero/删除圆钮；`gfxinfo`）。验收重点见下方「下一步」。
 
 ### 关键资源
 
@@ -104,4 +104,4 @@ adb install -r app\build\outputs\apk\release\app-release.apk
 - **2026-12-13**：顶光卵石材质、顶栏聚合胶囊、方案 A Dock、高反差主视觉与明暗细节收口；GitHub 仓库发布、README / GPL-3.0 / OFL、AGENTS 分场景构建流程。
 - **2026-12-15**：跨 Agent 主题 / 动效 / 2×2 小组件刷新合入 `9ebdf51`；深链冷启动直达与返程收起对齐；流体云自愈验收通过。
 - **2026-12-16**：连续圆角 / 日期选择器 / 2×2 小组件重做；Space Grotesk、分段滑块物理与 `SEGMENT` 触感；作息模板列表与编辑弹窗对齐；弹窗退场快照化修复触控空窗；Release v34。
-- **2026-12-17**：容器变换多 Session 并行、临界阻尼弹簧（Enter `0.285s` / Exit `0.335s`，ELEGANT `1.18x`）、预测性返回边缘重影修复；4 款小组件日/夜双色；上下文菜单无底栏截帧 + `CourseContextGlassSurface`；Jelly / 跟手物理与 `motionPressScale` 重构；三阶段连体卡片 / 无横线 / 滚动触发顶栏边界重构；长按聚光双层描边；上述改动合入 `d50f2f4` 并推送 `main`；课程详情页精修、像素收口与主题切换容器残影修复；三 Tab `PagerSnap` 统一；Space Grotesk / Google Sans Flex 字体切换；今日页双版式精修与暗色 Chronos Hero 零描边重构；课程详情删除圆钮去描边；Release **1.6.3 / versionCode 58**，`227 tests / 35 classes` / 0 failures。
+- **2026-12-17**：容器变换多 Session 并行、临界阻尼弹簧（Enter `0.285s` / Exit `0.335s`，ELEGANT `1.18x`）、预测性返回边缘重影修复；4 款小组件日/夜双色；上下文菜单无底栏截帧 + `CourseContextGlassSurface`；Jelly / 跟手物理与 `motionPressScale` 重构；三阶段连体卡片 / 无横线 / 滚动触发顶栏边界重构；长按聚光双层描边；上述改动合入 `d50f2f4` 并推送 `main`；课程详情页精修、像素收口与主题切换容器残影修复；三 Tab `PagerSnap` 统一；Space Grotesk / Google Sans Flex 字体切换；今日页双版式精修与暗色 Chronos Hero 零描边重构；课程详情删除圆钮去描边；新建课程去描边、课表课程块零描边重设计、大圆角引导条适配与滚动顶部柔和渐隐；长按选中态右下角圆头白色角标；时空折叠已完成时段独立胶囊行重排；Release **1.6.6 / versionCode 61**，`227 tests / 35 classes` / 0 failures。
