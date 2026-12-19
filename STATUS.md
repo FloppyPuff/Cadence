@@ -1,6 +1,6 @@
 # Cadence 项目状态
 
-> 更新：2026-12-19 · 分支 `feat/blur-ui-redesign`（基于 `main` `9289c8e`）· 当前版本 **1.9.10 / versionCode 86**（2×2 专注小组件窄卡底行防裁切修复，未推送、未合并）
+> 更新：2026-12-19 · 分支 `feat/blur-ui-redesign`（基于 `main` `9289c8e`）· 当前版本 **1.10.0 / versionCode 87**（2×2 专注小组件 v2 降噪重构：顶栏去胶囊/去重复微标/三段式骨架，未推送、未合并）
 
 ## 1. 当前快照
 
@@ -12,15 +12,15 @@
 | `feat/ui-design-optimization`（本地） | 关联 worktree `C:/Users/fjh28/orca/workspaces/Schedule/archerfish`，工作区干净，未设置上游 |
 | 工作区 | `D:/DesktopFolder/Code/Schedule`（当前分支）与上述 archerfish worktree |
 | 技术矩阵 | AGP `9.1.1` · Kotlin `2.4.10` · Compose BOM `2026.09.00`（`compose.ui 1.12.1` / `material3 1.4.0`）· `minSdk 26` / `targetSdk 35` / `compileSdk 37` · Java 17 |
-| 最新验证 | `testDebugUnitTest` **41 类 / 259 tests / 0 failures / 0 errors**；`assembleRelease`（含 `lintVitalRelease` + R8）**BUILD SUCCESSFUL**，零新增告警 |
-| APK | `app/build/outputs/apk/release/app-release.apk`（11,297,521 bytes / 10.77 MiB；`1.9.10` / `86`） |
+| 最新验证 | `testDebugUnitTest` **41 类 / 262 tests / 0 failures / 0 errors**；`assembleRelease`（含 `lintVitalRelease` + R8）**BUILD SUCCESSFUL**，零新增告警 |
+| APK | `app/build/outputs/apk/release/app-release.apk`（11,297,521 bytes / 10.77 MiB；`1.10.0` / `87`） |
 | 真机状态 | 1.9.2–1.9.4 已在 PMW110 部分验收：浅/深模式毛玻璃、滑块边界、今日页/回到今日、长按上下文菜单、周次底部抽屉、新建课程容器进出、移除动画降级、字体切换通过；Perfetto 系统轨迹确认 1.9.3 仅 1 帧 App Deadline Missed；小组件/其余交互动效待验收（见「下一步」） |
 
 ### 局域网分享
 
-- 下载页：http://10.33.3.248:8080/hlutnrn3qi/ （当前 **1.9.10** / `86`）
-- 直链：http://10.33.3.248:8080/hlutnrn3qi/Cadence-1.9.10-release.apk
-- SHA-256：`034E46CC6C4EC71D4889323AB15E0EC35F0D0CC42AB110659DEB1A9A4D9F12B8`
+- 下载页：http://10.33.3.248:8080/hlutnrn3qi/ （当前 **1.10.0** / `87`）
+- 直链：http://10.33.3.248:8080/hlutnrn3qi/Cadence-1.10.0-release.apk
+- SHA-256：`710122A6FEB5CF4E02AAF36B6F49151C83BEDA46F2A665FF3A09D3614FB05350`
 - 服务目录：`%TEMP%\opencode\cadence-lan-share`（监听 `0.0.0.0:8080`，token `hlutnrn3qi`，`--public-host 10.33.3.248`，过滤 `198.18.*` fake-ip）
 
 ### 交接文档与关键资源
@@ -30,7 +30,7 @@
 - 组件 / 资源：`CadenceGlassBackdrop`、`LinenGlassScaffold`、`ChristmasSnowOverlay`、`LinenFloatingTabBar`、`LinenSegmentedPillRow`、`LinenSlider`、`LinenDatePickerDialog`、`CourseContextGlassSurface`、`WindowBlurBackdrop`、`CourseGlassActionMenu`、`ContinuousRoundedCornerShape`、`widget_inner_card_*.xml`、`widget_edge_auto.xml`
 - 测试：`CadenceGlassBackdropTest`、`LinenSliderMathTest`、`LinenDatePickerDialogTest`、`TransitionRefactorMathTest`、`CourseGlassActionMenuGeometryTest`、`ContinuousRoundedCornerShapeTest`、`TypographyFontSystemTest`、`FocusWidgetTextFormatterTest`
 
-## 2. 当前版本变更（1.7.5 → 1.9.10）
+## 2. 当前版本变更（1.7.5 → 1.10.0）
 
 - **1.8.0–1.9.0 · 全局实时背景模糊 P1–P3**
   - **自研零依赖硬件毛玻璃引擎**（`CadenceGlassBackdrop`）：API 31+ 单通 GPU 链式高斯模糊（`24–34dp`）+ Vibrancy 提色（浅色 `1.42×` / 深色 `1.52×`）+ 邻域过采样防黑边 + 左上漫反射与 45° 镜面微描边；`localPositionOf` 坐标换算兼容 `0.95×` 景深缩放；严格兄弟采样 + `isRecordingSource` 防 Vulkan 自引用锁；`0.5×` 半分辨率全屏模态遮罩模糊 `cadenceGlassScrim`；API < 31 / 减弱动态效果 / 关闭开关零开销回退。
@@ -83,6 +83,12 @@
 - **1.9.10 · 2×2 专注小组件浅/深灰底胶囊右侧裁切修复**
   - `FocusEmptyCard` 新增窄卡判定（`width < 170dp`）与内边距收紧，底行改为教室胶囊 `defaultWeight()` 吃满剩余宽度 + 固定 4dp 间距 + 节次胶囊，节次灰底/暗底圆角完整落在内卡片安全区内，不再顶出右边界被裁切。
   - 窄卡下同步收紧教室/节次胶囊字号、水平内边距与房号截断预算；PMW110 真机浅色/深色双模式截图验收底行双胶囊圆角完整、右边距一致；`testDebugUnitTest` 41 类 / 259 tests；`assembleRelease` 通过。
+- **1.10.0 · 2×2 专注小组件 v2 降噪重构**
+  - **顶栏简化**：日期去掉圆角胶囊改为纯文字（13sp 等宽粗体 + 9.5sp 星期，左缩进 4dp），并新增 `WidgetFocusProjection.todayDate` 始终锚定今天（自动切明日时不再把顶栏日期跳成明天）；仅 `IN_PROGRESS` 保留强调色胶囊，`UPCOMING` 改主色纯文字，自动切明日改「明日首节」，`ENDED` 顶栏留空避免与内卡重复。
+  - **去重复微标与教师行**：删除 `FocusTypeBadge`（理论/实验文字徽标）与 Hero/预告教师行；实验课改用顶行 4.5dp 绿点 + 绿色楼栋前缀标识；Hero 节次上移顶行右侧，预告卡统一用 `nodeRangeText`（`1-2节` / `9节`，新增 `NextUpcomingSummary.nodeRangeText` 与 `sectionRangeToNodeText` 兜底）。
+  - **统一三段式骨架**：Hero 与下节预告共用「顶行元信息 → 课名 1–2 行 → 底部教室行」；删除预告卡双胶囊与「下节 ·」前缀，课名基准字号按长度 13–16.5sp 自适应；新增 `FocusV2RoomRow` 底对齐教室行（无胶囊外壳，长楼栋名完整保留并按前缀宽度收字号，前缀 pill 底部对齐），彻底消除两行长课名 + 有教室的底行溢出及长楼栋名截断。
+  - **特殊空态精简**：`NOT_STARTED` 改大号等宽数字「9 天」+「距开学」；`DAY_OFF` 主标题直写节日/事件名（`resolveDayOffFallbackCopy` 从 `swapReason` 提取主段并去「放假/停课」尾缀，仅调休补副标「调休」）；`ENDED` 仅内卡「本学期已结课」；未创建课表文案加重至 Bold。
+  - 扩充 `FocusWidgetTextFormatterTest`（状态文案 / 放假文案解析 / 节次文案 +3 用例）并补充 `WidgetDataMapperTest` 的 `todayDate`、`nodeRangeText` 断言；`testDebugUnitTest` 41 类 / 262 tests；PMW110 真机浅/深色验证新三段式预告卡排版；`assembleRelease` 通过。
 
 ## 3. 当前能力基线
 
@@ -169,4 +175,5 @@ adb install -r app\build\outputs\apk\release\app-release.apk
 - **2026-12-19（1.9.8）**：底栏拖拽实时齿轮咬合联动——`onDragProgressChanged` + `requestScrollToPage` 逐帧镜像驱动 Pager；新增 `mapContinuousProgressToPager` 与 `beginPagerSyncedSettlement`；松手末帧对齐并无缝交接 Pager 弹性吸附，越界橡皮筋仅底栏回弹；`259 tests / 41 classes`，Release **1.9.8 / versionCode 84**。
 - **2026-12-19（1.9.9）**：2×2 专注小组件空态/下节预告重排——色标+星期+开始时间顶行、按长度放大课名 + 教师、楼栋前缀 + 大号教室胶囊与节次胶囊撑满底行；`NextUpcomingSummary` 补 `endTimeText`/`teacher`；`259 tests / 41 classes`，Release **1.9.9 / versionCode 85**。
 - **2026-12-19（1.9.10）**：2×2 专注小组件窄卡底行权重分配与字号/内边距收紧，修复浅/深色下 `01-02` 灰底胶囊右侧被内卡片裁切问题；`259 tests / 41 classes`，Release **1.9.10 / versionCode 86**。
+- **2026-12-20（1.10.0）**：2×2 专注小组件 v2 降噪重构——顶栏去日期胶囊并锚定今天、仅保留 `● 进行中`；删除理论/实验文字徽标与教师行，改绿点 + 绿色楼栋前缀；Hero 与下节预告统一三段式骨架（时间/节次 → 课名 → 底对齐教室），预告去双胶囊并统一 `nodeRangeText`；未开学改大号 `9 天`、放假直写节日名、已结课顶栏留空；`262 tests / 41 classes`，Release **1.10.0 / versionCode 87**。
 - **2026-12-19**：全应用中文去 AI 味精简（`1.6.7`）；全站过渡动效补齐与周选择器迁移（`1.6.8`）；死代码清理与 `LinenCobaltComponents` 拆分减重 1,022 行（`1.6.9`）；`LinenSlider` 防误触横拖 + 步进微调、外观页三分栏与小组件样式页去壁纸重构（`1.6.10`）；顶部日期指示精修与今日页 7 日条指尖跟手拖选（`1.6.11–1.6.12`）；全局圣诞北欧冬日装扮、冬日课卡色族、4 款小组件联动与 120Hz 双层夹心预烘焙柔光飘雪层（含 10s 微风呼吸、切页扫风惯性与浅色课表顶栏轻雪幕，真机录屏验收通过）；Release **1.7.5 / versionCode 73**，`227 tests / 35 classes` / 0 failures；随后全局实时背景模糊 P1–P3（`1.8.0–1.9.0`）；玻璃层不透明托底 + 半分辨率修复锐利穿透与顶/底栏去白晕（`1.9.1`）；滑块增量累加钳位与拇指临界阻尼修复；纯函数抽取 + 边界加固（`1.9.2 / versionCode 78`，`242 tests / 37 classes`）。

@@ -45,4 +45,42 @@ class FocusWidgetTextFormatterTest {
         assertEquals(10, visualWidthUnits("形势与政策"))
         assertEquals(8, visualWidthUnits("形势B(V)"))
     }
+
+    @Test
+    fun focusStatusLabel_uses_v2_compact_copy() {
+        assertEquals("进行中", focusStatusLabel(FocusWidgetState.IN_PROGRESS, false))
+        assertEquals("下一节", focusStatusLabel(FocusWidgetState.UPCOMING, false))
+        assertEquals("明日首节", focusStatusLabel(FocusWidgetState.TODAY_FINISHED, true))
+        assertEquals("已上完", focusStatusLabel(FocusWidgetState.TODAY_FINISHED, false))
+        assertEquals("今日无课", focusStatusLabel(FocusWidgetState.TODAY_EMPTY, false))
+        assertEquals("放假", focusStatusLabel(FocusWidgetState.DAY_OFF, false))
+        assertEquals("未开学", focusStatusLabel(FocusWidgetState.NOT_STARTED, false))
+        assertEquals("", focusStatusLabel(FocusWidgetState.ENDED, false))
+    }
+
+    @Test
+    fun resolveDayOffFallbackCopy_extracts_primary_name_and_keeps_swap_note() {
+        val festival = resolveDayOffFallbackCopy("国庆节 · 法定节假日")
+        assertEquals("国庆节", festival.title)
+        assertEquals(null, festival.subtitle)
+
+        val swap = resolveDayOffFallbackCopy("五一调休")
+        assertEquals("五一", swap.title)
+        assertEquals("调休", swap.subtitle)
+
+        val sports = resolveDayOffFallbackCopy("运动会停课")
+        assertEquals("运动会", sports.title)
+        assertEquals(null, sports.subtitle)
+
+        val blank = resolveDayOffFallbackCopy("   ")
+        assertEquals("今日休息", blank.title)
+        assertEquals(null, blank.subtitle)
+    }
+
+    @Test
+    fun sectionRangeToNodeText_strips_zero_padding_and_appends_unit() {
+        assertEquals("1-2节", sectionRangeToNodeText("01-02"))
+        assertEquals("3节", sectionRangeToNodeText("03"))
+        assertEquals("", sectionRangeToNodeText(""))
+    }
 }

@@ -64,6 +64,8 @@ class WidgetDataMapperTest {
         val focused = focus.focusedCourse
         assertNotNull(focused)
         assertEquals(FocusWidgetState.IN_PROGRESS, focus.state)
+        assertEquals(java.time.LocalDate.of(2026, 3, 2), focus.todayDate)
+        assertEquals(focus.todayDate, focus.focusDate)
         assertEquals(WidgetCourseStatus.IN_PROGRESS, focused?.status)
         assertEquals(0.5f, focused?.progressFraction ?: 0f, 0.02f)
         assertEquals(50L, focused?.remainingMinutes)
@@ -172,6 +174,7 @@ class WidgetDataMapperTest {
         assertEquals("09:40", next?.endTimeText)
         assertEquals("周一", next?.dayLabel)
         assertEquals("01-02", next?.sectionRange)
+        assertEquals("1-2节", next?.nodeRangeText)
         assertEquals("北3A203", next?.room)
     }
 
@@ -202,6 +205,8 @@ class WidgetDataMapperTest {
         assertEquals(FocusWidgetState.TODAY_FINISHED, focusWithTomorrow.state)
         assertTrue(focusWithTomorrow.hasTomorrowClasses)
         assertEquals("操作系统A", focusWithTomorrow.focusedCourse?.name)
+        assertEquals(java.time.LocalDate.of(2026, 3, 2), focusWithTomorrow.todayDate)
+        assertEquals(java.time.LocalDate.of(2026, 3, 3), focusWithTomorrow.focusDate)
 
         // Tuesday evening (after 11:40): Wednesday has no classes -> TODAY_FINISHED + hasTomorrowClasses=false
         val tueEvening = LocalDateTime.of(2026, 3, 3, 18, 0)

@@ -70,6 +70,8 @@ data class NextUpcomingSummary(
     val isLab: Boolean = false,
     /** 节次范围，如 `01-02`；单节为 `03`。 */
     val sectionRange: String = "",
+    /** 与 Hero 统一的节次文案，如 `1-2节`；单节为 `9节`。 */
+    val nodeRangeText: String = "",
 )
 
 data class WidgetDayProjection(
@@ -99,6 +101,8 @@ data class WidgetFocusProjection(
     val weekBadge: String,
     val state: FocusWidgetState,
     val hasTomorrowClasses: Boolean,
+    /** 顶栏始终锚定今天；[focusDate] 仅供内卡/深链使用（自动切明日时指向明天）。 */
+    val todayDate: LocalDate,
     val focusDate: LocalDate,
     val isSwapped: Boolean,
     val termPhase: TermPhase,
@@ -276,6 +280,7 @@ class WidgetDataMapper @Inject constructor(
             weekBadge = "W${weekInfo.displayWeek}",
             state = state,
             hasTomorrowClasses = hasTomorrowClasses,
+            todayDate = today,
             focusDate = focusDate,
             isSwapped = isTodaySwapped,
             termPhase = weekInfo.phase,
@@ -397,6 +402,7 @@ class WidgetDataMapper @Inject constructor(
                 colorHex = next.colorHex,
                 isLab = CourseNoteFormatter.isLabCourseName(next.name),
                 sectionRange = formatWidgetSectionRange(next.startNode, next.endNode),
+                nodeRangeText = next.nodeRangeText,
             )
         }
         return null

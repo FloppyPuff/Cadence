@@ -146,8 +146,8 @@ private fun FocusNextContent(
                     text = "点击创建课表",
                     style = TextStyle(
                         color = palette.textSecondary,
-                        fontSize = (13 + fontDelta).sp,
-                        fontWeight = FontWeight.Medium,
+                        fontSize = (12.5f + fontDelta).coerceAtLeast(11f).sp,
+                        fontWeight = FontWeight.Bold,
                     ),
                 )
             }
@@ -168,7 +168,6 @@ private fun FocusNextContent(
             FocusHeadRow(
                 projection = projection,
                 palette = palette,
-                innerCardBg = innerCardBg,
                 fontDelta = fontDelta,
                 compact = compact,
             )
@@ -210,43 +209,37 @@ private fun FocusNextContent(
     }
 }
 
-/** 顶栏：左侧悬浮日期胶囊 + 右侧按状态分权重的状态标签。 */
+/** 顶栏：左侧纯文字日期（始终锚定今天），右侧仅「进行中」保留强调色胶囊。 */
 @Composable
 private fun FocusHeadRow(
     projection: WidgetFocusProjection,
     palette: WidgetPalettePair,
-    innerCardBg: ColorProvider,
     fontDelta: Int,
     compact: Boolean,
 ) {
-    val pillHeight = if (compact) 20.dp else 22.dp
-    val status = focusStatusLabel(projection)
+    val status = focusStatusLabel(projection.state, projection.hasTomorrowClasses)
+    val headHeight = if (compact) 20.dp else 22.dp
     Row(
-        modifier = GlanceModifier.fillMaxWidth(),
+        modifier = GlanceModifier
+            .fillMaxWidth()
+            .height(headHeight)
+            .padding(start = 4.dp, end = 1.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Row(
-            modifier = GlanceModifier
-                .height(pillHeight)
-                .cornerRadius(10.dp)
-                .background(innerCardBg)
-                .padding(horizontal = 7.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
+        Row(verticalAlignment = Alignment.Bottom) {
             Text(
-                text = projection.focusDate.dayOfMonth.toString(),
+                text = projection.todayDate.dayOfMonth.toString(),
                 style = TextStyle(
                     color = palette.textPrimary,
-                    fontSize = (12f + fontDelta).coerceAtLeast(10.5f).sp,
+                    fontSize = (13f + fontDelta).coerceAtLeast(11f).sp,
                     fontFamily = FontFamily.Monospace,
                     fontWeight = FontWeight.Bold,
                 ),
                 maxLines = 1,
             )
-            Spacer(GlanceModifier.width(4.dp))
+            Spacer(GlanceModifier.width(3.5.dp))
             Text(
-                text = "周${WeekRangeFormatter.dayOfWeekShortLabel(projection.focusDate.dayOfWeek.value)}",
-                modifier = GlanceModifier.padding(top = 1.dp),
+                text = "周${WeekRangeFormatter.dayOfWeekShortLabel(projection.todayDate.dayOfWeek.value)}",
                 style = TextStyle(
                     color = palette.textSecondary,
                     fontSize = (9.5f + fontDelta).coerceAtLeast(8.5f).sp,
@@ -256,14 +249,15 @@ private fun FocusHeadRow(
             )
         }
         Spacer(GlanceModifier.defaultWeight())
-        FocusStatusBadge(
-            state = projection.state,
-            label = status,
-            palette = palette,
-            innerCardBg = innerCardBg,
-            fontDelta = fontDelta,
-            compact = compact,
-        )
+        if (status.isNotBlank()) {
+            FocusStatusBadge(
+                state = projection.state,
+                label = status,
+                palette = palette,
+                fontDelta = fontDelta,
+                compact = compact,
+            )
+        }
     }
 }
 
@@ -272,88 +266,67 @@ private fun FocusStatusBadge(
     state: FocusWidgetState,
     label: String,
     palette: WidgetPalettePair,
-    innerCardBg: ColorProvider,
     fontDelta: Int,
     compact: Boolean,
 ) {
-    val pillHeight = if (compact) 20.dp else 22.dp
     val fontSize = (9.5f + fontDelta).coerceAtLeast(8.5f).sp
-    when (state) {
-        FocusWidgetState.IN_PROGRESS -> {
-            val accentBg: ColorProvider = palette.color { p ->
-                p.accent.copy(alpha = if (p.isDark) 0.22f else 0.14f)
-            }
-            Row(
-                modifier = GlanceModifier
-                    .height(pillHeight)
-                    .cornerRadius(10.dp)
-                    .background(accentBg)
-                    .padding(horizontal = 7.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text(
-                    text = "●",
-                    style = TextStyle(
-                        color = palette.accent,
-                        fontSize = 7.sp,
-                        fontWeight = FontWeight.Bold,
-                    ),
-                    maxLines = 1,
-                )
-                Spacer(GlanceModifier.width(3.dp))
-                Text(
-                    text = label,
-                    style = TextStyle(
-                        color = palette.accent,
-                        fontSize = fontSize,
-                        fontWeight = FontWeight.Bold,
-                    ),
-                    maxLines = 1,
-                )
-            }
+    if (state == FocusWidgetState.IN_PROGRESS) {
+        val badgeHeight = if (compact) 19.dp else 20.dp
+        val accentBg: ColorProvider = palette.color { p ->
+            p.accent.copy(alpha = if (p.isDark) 0.22f else 0.14f)
         }
-        FocusWidgetState.UPCOMING -> {
-            Row(
-                modifier = GlanceModifier
-                    .height(pillHeight)
-                    .cornerRadius(10.dp)
-                    .background(innerCardBg)
-                    .padding(horizontal = 7.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text(
-                    text = label,
-                    style = TextStyle(
-                        color = palette.color { it.textPrimary.copy(alpha = 0.85f) },
-                        fontSize = fontSize,
-                        fontWeight = FontWeight.Medium,
-                    ),
-                    maxLines = 1,
-                )
-            }
-        }
-        else -> {
+        Row(
+            modifier = GlanceModifier
+                .height(badgeHeight)
+                .cornerRadius(10.dp)
+                .background(accentBg)
+                .padding(horizontal = 6.5.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
             Box(
                 modifier = GlanceModifier
-                    .height(pillHeight)
-                    .padding(end = 6.dp),
-                contentAlignment = Alignment.CenterEnd,
-            ) {
-                Text(
-                    text = label,
-                    style = TextStyle(
-                        color = palette.textSecondary,
-                        fontSize = fontSize,
-                        fontWeight = FontWeight.Medium,
-                    ),
-                    maxLines = 1,
-                )
-            }
+                    .width(4.5.dp)
+                    .height(4.5.dp)
+                    .cornerRadius(2.25.dp)
+                    .background(palette.accent),
+            ) {}
+            Spacer(GlanceModifier.width(3.5.dp))
+            Text(
+                text = label,
+                style = TextStyle(
+                    color = palette.accent,
+                    fontSize = fontSize,
+                    fontWeight = FontWeight.Bold,
+                ),
+                maxLines = 1,
+            )
         }
+    } else if (state == FocusWidgetState.UPCOMING) {
+        Text(
+            text = label,
+            modifier = GlanceModifier.padding(end = 3.dp),
+            style = TextStyle(
+                color = palette.textPrimary,
+                fontSize = fontSize,
+                fontWeight = FontWeight.Bold,
+            ),
+            maxLines = 1,
+        )
+    } else {
+        Text(
+            text = label,
+            modifier = GlanceModifier.padding(end = 3.dp),
+            style = TextStyle(
+                color = palette.textSecondary,
+                fontSize = fontSize,
+                fontWeight = FontWeight.Medium,
+            ),
+            maxLines = 1,
+        )
     }
 }
 
-/** 同心圆角内卡片 Hero：顶部时间/类型 + 课名，底部教室 + 教师/节次，高度由权重撑满。 */
+/** 三段式 Hero 卡：顶行时间/节次，中部课名 1–2 行，底部底对齐教室行；无教师行与重复类型微标。 */
 @Composable
 private fun FocusHeroCard(
     course: WidgetCourseRowModel,
@@ -374,34 +347,22 @@ private fun FocusHeroCard(
     val split = splitRoom(room)
     val displayName = truncateByVisualWidth(
         text = normalizedName,
-        maxUnits = if (compact) HERO_NAME_COMPACT_MAX_UNITS else HERO_NAME_REGULAR_MAX_UNITS,
+        maxUnits = if (compact) 14 else 26,
     )
+    val len = normalizedName.length
     val baseNameSize = when {
-        !hasRoom -> 16.5f
-        normalizedName.length <= 7 -> 15.5f
-        normalizedName.length <= 10 -> 14f
-        normalizedName.length <= 13 -> 13f
-        else -> 12f
+        !hasRoom -> if (len <= 8) 16.5f else 15.5f
+        len <= 6 -> 16f
+        len <= 8 -> 15f
+        len <= 11 -> 14f
+        else -> 13f
     }
     val nameSize = (baseNameSize + fontDelta)
-        .let { if (compact) it.coerceAtMost(13.5f) else it }
+        .let { if (compact) it.coerceAtMost(14f) else it }
         .coerceAtLeast(11f)
     val nameMaxLines = if (compact) 1 else 2
-    val teacherFontSize = (9.5f + fontDelta).coerceAtLeast(8.5f)
-
-    val roomMain = split.second
-    val roomBaseSize = when {
-        roomMain.length <= 5 -> 22f
-        roomMain.length <= 7 -> 18.5f
-        roomMain.length <= 9 -> 15.5f
-        else -> 13.5f
-    }
-    val roomSize = (roomBaseSize + fontDelta)
-        .let { if (compact) it.coerceAtMost(18f) else it }
-        .coerceAtLeast(13f)
-    val displayRoomMain = truncateByVisualWidth(roomMain, ROOM_MAIN_MAX_UNITS)
-    val contentPaddingH = if (compact) 9.dp else 10.dp
-    val contentPaddingV = if (compact) 6.dp else 8.dp
+    val contentPadding = if (compact) 7.dp else 9.dp
+    val nodeColor: ColorProvider = palette.color { it.textSecondary.copy(alpha = 0.86f) }
 
     Box(
         modifier = modifier
@@ -411,34 +372,48 @@ private fun FocusHeroCard(
         Column(
             modifier = GlanceModifier
                 .fillMaxSize()
-                .padding(horizontal = contentPaddingH, vertical = contentPaddingV),
+                .padding(contentPadding),
         ) {
-            // 顶部块：时间眉标 + 类型微标
             Row(
-                modifier = GlanceModifier.fillMaxWidth(),
+                modifier = GlanceModifier
+                    .fillMaxWidth()
+                    .height(if (compact) 12.dp else 13.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
+                if (isLab) {
+                    Box(
+                        modifier = GlanceModifier
+                            .width(4.5.dp)
+                            .height(4.5.dp)
+                            .cornerRadius(2.25.dp)
+                            .background(labAccent),
+                    ) {}
+                    Spacer(GlanceModifier.width(4.dp))
+                }
                 Text(
                     text = "${course.startTimeText}–${course.endTimeText}",
                     style = TextStyle(
                         color = palette.textSecondary,
-                        fontSize = (10 + fontDelta).coerceAtLeast(9).sp,
+                        fontSize = (9.5f + fontDelta).coerceAtLeast(8.5f).sp,
                         fontFamily = FontFamily.Monospace,
                         fontWeight = FontWeight.Medium,
                     ),
                     maxLines = 1,
                 )
                 Spacer(GlanceModifier.defaultWeight())
-                FocusTypeBadge(
-                    isLab = isLab,
-                    palette = palette,
-                    labAccent = labAccent,
-                    labSoft = labSoft,
-                    fontDelta = fontDelta,
+                Text(
+                    text = course.nodeRangeText,
+                    style = TextStyle(
+                        color = nodeColor,
+                        fontSize = (9f + fontDelta).coerceAtLeast(8f).sp,
+                        fontFamily = FontFamily.Monospace,
+                        fontWeight = FontWeight.Medium,
+                    ),
+                    maxLines = 1,
                 )
             }
 
-            Spacer(GlanceModifier.height(if (compact) 2.dp else 3.dp))
+            Spacer(GlanceModifier.height(if (compact) 3.dp else 5.dp))
 
             Text(
                 text = displayName,
@@ -450,81 +425,19 @@ private fun FocusHeroCard(
                 maxLines = nameMaxLines,
             )
 
-            // 中间单一弹性区
             Spacer(GlanceModifier.defaultWeight())
 
-            // 底部块：楼栋前缀微标 + 大号教室号（额外顶部留白防两行长课名贴脸）
             if (hasRoom) {
-                Row(
-                    modifier = GlanceModifier
-                        .fillMaxWidth()
-                        .padding(top = if (compact) 2.dp else 4.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    if (split.first.isNotEmpty()) {
-                        Row(
-                            modifier = GlanceModifier
-                                .cornerRadius(4.dp)
-                                .background(capsuleBg)
-                                .padding(horizontal = 4.dp, vertical = 1.5.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Text(
-                                text = truncateByVisualWidth(split.first, ROOM_PREFIX_MAX_UNITS),
-                                style = TextStyle(
-                                    color = palette.textSecondary,
-                                    fontSize = (9.5f + fontDelta).coerceAtLeast(8.5f).sp,
-                                    fontWeight = FontWeight.Bold,
-                                ),
-                                maxLines = 1,
-                            )
-                        }
-                        Spacer(GlanceModifier.width(5.dp))
-                    }
-                    Text(
-                        text = displayRoomMain,
-                        modifier = GlanceModifier.defaultWeight(),
-                        style = TextStyle(
-                            color = palette.textPrimary,
-                            fontSize = roomSize.sp,
-                            fontFamily = FontFamily.Monospace,
-                            fontWeight = FontWeight.Bold,
-                        ),
-                        maxLines = 1,
-                    )
-                }
-                Spacer(GlanceModifier.height(if (compact) 3.dp else 5.dp))
-            }
-
-            // 底部元信息：教师 + 节次
-            Row(
-                modifier = GlanceModifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                if (course.teacher.isNotBlank()) {
-                    Text(
-                        text = truncateByVisualWidth(course.teacher.trim(), TEACHER_NAME_MAX_UNITS),
-                        modifier = GlanceModifier.defaultWeight(),
-                        style = TextStyle(
-                            color = palette.textSecondary,
-                            fontSize = teacherFontSize.sp,
-                            fontWeight = FontWeight.Normal,
-                        ),
-                        maxLines = 1,
-                    )
-                } else {
-                    Spacer(GlanceModifier.defaultWeight())
-                }
-                Spacer(GlanceModifier.width(6.dp))
-                Text(
-                    text = course.nodeRangeText,
-                    style = TextStyle(
-                        color = palette.textSecondary,
-                        fontSize = (9.5f + fontDelta).coerceAtLeast(8.5f).sp,
-                        fontFamily = FontFamily.Monospace,
-                        fontWeight = FontWeight.Normal,
-                    ),
-                    maxLines = 1,
+                FocusV2RoomRow(
+                    split = split,
+                    palette = palette,
+                    isLab = isLab,
+                    isNext = false,
+                    labAccent = labAccent,
+                    labSoft = labSoft,
+                    capsuleBg = capsuleBg,
+                    fontDelta = fontDelta,
+                    compact = compact,
                 )
             }
         }
@@ -537,9 +450,11 @@ private fun FocusHeroCard(
 }
 
 /**
- * 「今日已完 / 今日无课 / 放假 / 未开学 / 已结课」空态（同心圆角内卡片）：
- * 有下节预告时展示「下节时间 + 实验微标 / 课名 / 底部教室胶囊」；
- * 无后续课程时退化为状态 fallback 文案。
+ * 空态卡内部的三段式分支：
+ * - 有下节预告：与 Hero 同骨架（色条/星期/开始时间 + 节次 → 课名 → 教室）；
+ * - 未开学：大号天数 + 「距开学」；
+ * - 放假：主标题直写节日名，仅调休时补副标；
+ * - 已结课 / 近期无课：单一结果文案。
  */
 @Composable
 private fun FocusEmptyCard(
@@ -555,254 +470,58 @@ private fun FocusEmptyCard(
     modifier: GlanceModifier,
 ) {
     val next = projection.nextUpcomingSummary
-    val fallbackTitle = when (projection.state) {
-        FocusWidgetState.DAY_OFF -> "今日休息"
-        FocusWidgetState.NOT_STARTED -> "距第 1 周 ${projection.daysUntilStart} 天"
-        FocusWidgetState.ENDED -> "本学期已结课"
-        else -> "近期无课"
-    }
-    val fallbackSubtitle = if (projection.state == FocusWidgetState.DAY_OFF) {
-        projection.swapReason?.takeIf { it.isNotBlank() }
-    } else {
-        null
-    }
-    val widgetWidth = LocalSize.current.width
-    // 2×2 桌面格在 ColorOS 上约 135–150dp 宽：高度未必触发 compact，但横向必须按窄卡处理，
-    // 否则底行双胶囊会顶出内卡片右边界造成右侧灰底被裁切。
-    val narrow = compact || widgetWidth < 170.dp
-    val contentPaddingH = if (narrow) 9.dp else 11.dp
-    val contentPaddingV = if (compact) 7.dp else if (narrow) 8.dp else 10.dp
+    val contentPadding = if (compact) 7.dp else 9.dp
 
     Box(
         modifier = modifier
             .cornerRadius(FocusInnerCardRadius)
             .background(innerCardBg),
     ) {
-        Column(
-            modifier = GlanceModifier
+        if (next != null) {
+            FocusNextUpcomingCard(
+                next = next,
+                palette = palette,
+                labAccent = labAccent,
+                labSoft = labSoft,
+                capsuleBg = capsuleBg,
+                fontDelta = fontDelta,
+                compact = compact,
+                modifier = GlanceModifier
+                    .fillMaxSize()
+                    .padding(contentPadding),
+            )
+        } else {
+            val fallbackModifier = GlanceModifier
                 .fillMaxSize()
-                .padding(horizontal = contentPaddingH, vertical = contentPaddingV),
-        ) {
-            if (next != null) {
-                val displayName = truncateByVisualWidth(
-                    text = formatCjkLatinSpacing(next.courseName),
-                    maxUnits = EMPTY_COURSE_NAME_MAX_UNITS,
-                )
-                val trimmedRoom = next.room.trim()
-                val splitRoomParts = splitRoom(trimmedRoom)
-                val displayRoomPrefix = truncateByVisualWidth(
-                    splitRoomParts.first,
-                    if (narrow) 4 else ROOM_PREFIX_MAX_UNITS,
-                )
-                val roomMainLength = splitRoomParts.second.length
-                val displayRoomMain = truncateByVisualWidth(
-                    splitRoomParts.second,
-                    if (narrow) 6 else ROOM_MAIN_MAX_UNITS,
-                )
-                val trimmedTeacher = next.teacher.trim()
-                // 2×2 窄宽度下只放下开始时间，避免「下节 · 明天」被时间范围挤成省略号；
-                // 用户横向拉宽到 200dp 以上再展示完整起止时间。
-                val showTimeRange = !compact &&
-                    widgetWidth >= 200.dp &&
-                    next.endTimeText.isNotBlank()
-                val timeRangeText = if (showTimeRange) {
-                    "${next.startTimeText}–${next.endTimeText}"
-                } else {
-                    next.startTimeText
-                }
-                val nextCourseColors = WidgetThemeResolver.resolveListCourseColors(
-                    colorHex = next.colorHex,
-                    palette = palette,
-                    isInProgress = false,
-                    isFinished = false,
-                )
-                val titleUnits = visualWidthUnits(displayName)
-                val titleBaseSize = when {
-                    titleUnits <= 12 -> if (compact) 15f else 17f
-                    titleUnits <= 16 -> if (compact) 14f else 15.5f
-                    else -> if (compact) 12.5f else 14f
-                }
-                val titleFontSize = (titleBaseSize + fontDelta)
-                    .let { if (compact) it.coerceAtMost(15f) else it }
-                    .coerceAtLeast(12f)
-
-                // 顶行：课程色标 + 下节日期 + 实验微标，右侧右对齐显示起止时间
-                Row(
-                    modifier = GlanceModifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Box(
-                        modifier = GlanceModifier
-                            .width(3.dp)
-                            .height(if (compact) 12.dp else 14.dp)
-                            .cornerRadius(2.dp)
-                            .background(nextCourseColors.barColor),
-                    ) {}
-                    Spacer(GlanceModifier.width(5.dp))
-                    Text(
-                        text = "下节 · ${next.dayLabel}",
-                        modifier = GlanceModifier.defaultWeight(),
-                        style = TextStyle(
-                            color = palette.textSecondary,
-                            fontSize = (10.5f + fontDelta).coerceAtLeast(9f).sp,
-                            fontWeight = FontWeight.Medium,
-                        ),
-                        maxLines = 1,
-                    )
-                    if (next.isLab) {
-                        Spacer(GlanceModifier.width(4.dp))
-                        FocusTypeBadge(
-                            isLab = true,
-                            palette = palette,
-                            labAccent = labAccent,
-                            labSoft = labSoft,
-                            fontDelta = fontDelta,
-                        )
-                    }
-                    Spacer(GlanceModifier.width(6.dp))
-                    Text(
-                        text = timeRangeText,
-                        style = TextStyle(
-                            color = palette.textSecondary,
-                            fontSize = (9.5f + fontDelta).coerceAtLeast(8.5f).sp,
-                            fontFamily = FontFamily.Monospace,
-                            fontWeight = FontWeight.Medium,
-                        ),
-                        maxLines = 1,
+                .padding(contentPadding)
+            when (projection.state) {
+                FocusWidgetState.NOT_STARTED -> {
+                    FocusFallbackNumber(
+                        days = projection.daysUntilStart,
+                        palette = palette,
+                        fontDelta = fontDelta,
+                        modifier = fallbackModifier,
                     )
                 }
-
-                Spacer(GlanceModifier.height(if (compact) 3.dp else 5.dp))
-
-                // 中部主标题：按课名长度自适应放大，充分利用 2×2 横向留白
-                Text(
-                    text = displayName,
-                    style = TextStyle(
-                        color = palette.textPrimary,
-                        fontSize = titleFontSize.sp,
-                        fontWeight = FontWeight.Bold,
-                    ),
-                    maxLines = if (compact) 1 else 2,
-                )
-
-                if (!compact && trimmedTeacher.isNotBlank()) {
-                    Spacer(GlanceModifier.height(2.dp))
-                    Text(
-                        text = truncateByVisualWidth(trimmedTeacher, 18),
-                        style = TextStyle(
-                            color = palette.textSecondary,
-                            fontSize = (10f + fontDelta).coerceAtLeast(9f).sp,
-                            fontWeight = FontWeight.Medium,
-                        ),
-                        maxLines = 1,
-                    )
-                }
-
-                Spacer(GlanceModifier.defaultWeight())
-
-                // 底行：教室胶囊吃满剩余宽度（右侧固定节次胶囊 + 4dp 间距），保证右侧圆角完整落在内卡片内。
-                Row(
-                    modifier = GlanceModifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    val showSection = next.sectionRange.isNotBlank() &&
-                        visualWidthUnits(trimmedRoom) <= EMPTY_ROOM_SECTION_MAX_VISUAL_WIDTH
-                    if (trimmedRoom.isNotBlank()) {
-                        val roomBaseSize = when {
-                            roomMainLength <= 5 -> if (narrow) 13f else 14.5f
-                            roomMainLength <= 8 -> if (narrow) 11.5f else 13f
-                            else -> if (narrow) 10f else 11.5f
-                        }
-                        val roomFontSize = (roomBaseSize + fontDelta)
-                            .let { if (narrow) it.coerceAtMost(13.5f) else it }
-                            .coerceAtLeast(9.5f)
-                        Row(
-                            modifier = GlanceModifier
-                                .defaultWeight()
-                                .cornerRadius(10.dp)
-                                .background(if (next.isLab) labSoft else capsuleBg)
-                                .padding(
-                                    horizontal = if (narrow) 6.dp else 9.dp,
-                                    vertical = if (narrow) 4.dp else 5.dp,
-                                ),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            if (displayRoomPrefix.isNotEmpty()) {
-                                Text(
-                                    text = displayRoomPrefix,
-                                    style = TextStyle(
-                                        color = if (next.isLab) labAccent else palette.textSecondary,
-                                        fontSize = ((if (narrow) 9f else 9.5f) + fontDelta)
-                                            .coerceAtLeast(8.5f).sp,
-                                        fontWeight = FontWeight.Bold,
-                                    ),
-                                    maxLines = 1,
-                                )
-                                Spacer(GlanceModifier.width(if (narrow) 2.dp else 3.dp))
-                            }
-                            Text(
-                                text = displayRoomMain,
-                                style = TextStyle(
-                                    color = if (next.isLab) labAccent else palette.textPrimary,
-                                    fontSize = roomFontSize.sp,
-                                    fontFamily = FontFamily.Monospace,
-                                    fontWeight = FontWeight.Bold,
-                                ),
-                                maxLines = 1,
-                            )
-                        }
+                else -> {
+                    val dayOffCopy = if (projection.state == FocusWidgetState.DAY_OFF) {
+                        resolveDayOffFallbackCopy(projection.swapReason)
                     } else {
-                        Spacer(GlanceModifier.defaultWeight())
+                        null
                     }
-                    if (showSection) {
-                        Spacer(GlanceModifier.width(4.dp))
-                        Row(
-                            modifier = GlanceModifier
-                                .cornerRadius(8.dp)
-                                .background(capsuleBg)
-                                .padding(
-                                    horizontal = if (narrow) 5.dp else 7.dp,
-                                    vertical = if (narrow) 4.dp else 5.dp,
-                                ),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Text(
-                                text = next.sectionRange,
-                                style = TextStyle(
-                                    color = palette.textSecondary,
-                                    fontSize = ((if (narrow) 8.5f else 9.5f) + fontDelta)
-                                        .coerceAtLeast(8f).sp,
-                                    fontFamily = FontFamily.Monospace,
-                                    fontWeight = FontWeight.Bold,
-                                ),
-                                maxLines = 1,
-                            )
-                        }
+                    val title = when (projection.state) {
+                        FocusWidgetState.DAY_OFF -> dayOffCopy?.title ?: "今日休息"
+                        FocusWidgetState.ENDED -> "本学期已结课"
+                        else -> "近期无课"
                     }
-                }
-            } else {
-                Spacer(GlanceModifier.defaultWeight())
-                Text(
-                    text = fallbackTitle,
-                    style = TextStyle(
-                        color = palette.textPrimary,
-                        fontSize = (15 + fontDelta).coerceAtLeast(12).sp,
-                        fontWeight = FontWeight.Bold,
-                    ),
-                    maxLines = 2,
-                )
-                if (fallbackSubtitle != null) {
-                    Spacer(GlanceModifier.height(3.dp))
-                    Text(
-                        text = fallbackSubtitle,
-                        style = TextStyle(
-                            color = palette.textSecondary,
-                            fontSize = (11 + fontDelta).coerceAtLeast(9).sp,
-                        ),
-                        maxLines = 2,
+                    FocusFallbackText(
+                        title = title,
+                        subtitle = if (projection.state == FocusWidgetState.DAY_OFF) dayOffCopy?.subtitle else null,
+                        palette = palette,
+                        fontDelta = fontDelta,
+                        modifier = fallbackModifier,
                     )
                 }
-                Spacer(GlanceModifier.defaultWeight())
             }
         }
         Box(
@@ -814,43 +533,358 @@ private fun FocusEmptyCard(
 }
 
 @Composable
-private fun FocusTypeBadge(
-    isLab: Boolean,
+private fun FocusNextUpcomingCard(
+    next: NextUpcomingSummary,
     palette: WidgetPalettePair,
     labAccent: ColorProvider,
     labSoft: ColorProvider,
+    capsuleBg: ColorProvider,
     fontDelta: Int,
+    compact: Boolean,
+    modifier: GlanceModifier,
 ) {
-    Row(
-        modifier = GlanceModifier
-            .cornerRadius(4.dp)
-            .background(if (isLab) labSoft else palette.pillBackground)
-            .padding(horizontal = 4.5.dp, vertical = 1.dp),
-    ) {
+    val normalizedName = formatCjkLatinSpacing(next.courseName)
+    val displayName = truncateByVisualWidth(
+        text = normalizedName,
+        maxUnits = if (compact) 14 else 26,
+    )
+    val len = normalizedName.length
+    val baseNameSize = when {
+        len <= 7 -> 15.5f
+        len <= 10 -> 14.5f
+        else -> 13.5f
+    }
+    val nameSize = (baseNameSize + fontDelta)
+        .let { if (compact) it.coerceAtMost(14f) else it }
+        .coerceAtLeast(11f)
+    val nameMaxLines = if (compact) 1 else 2
+    val isLab = next.isLab
+    val nextCourseColors = WidgetThemeResolver.resolveListCourseColors(
+        colorHex = next.colorHex,
+        palette = palette,
+        isInProgress = false,
+        isFinished = false,
+    )
+    val nodeText = next.nodeRangeText.ifBlank { sectionRangeToNodeText(next.sectionRange) }
+    val nodeColor: ColorProvider = palette.color { it.textSecondary.copy(alpha = 0.86f) }
+
+    Column(modifier = modifier) {
+        Row(
+            modifier = GlanceModifier
+                .fillMaxWidth()
+                .height(if (compact) 12.dp else 13.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Box(
+                modifier = GlanceModifier
+                    .width(3.dp)
+                    .height(if (compact) 10.dp else 10.5.dp)
+                    .cornerRadius(2.dp)
+                    .background(nextCourseColors.barColor),
+            ) {}
+            if (isLab) {
+                Spacer(GlanceModifier.width(4.dp))
+                Box(
+                    modifier = GlanceModifier
+                        .width(4.5.dp)
+                        .height(4.5.dp)
+                        .cornerRadius(2.25.dp)
+                        .background(labAccent),
+                ) {}
+            }
+            Spacer(GlanceModifier.width(4.dp))
+            Text(
+                text = next.dayLabel,
+                style = TextStyle(
+                    color = palette.textSecondary,
+                    fontSize = (9.5f + fontDelta).coerceAtLeast(8.5f).sp,
+                    fontWeight = FontWeight.Bold,
+                ),
+                maxLines = 1,
+            )
+            Spacer(GlanceModifier.width(4.dp))
+            Text(
+                text = next.startTimeText,
+                style = TextStyle(
+                    color = palette.textSecondary,
+                    fontSize = (9.5f + fontDelta).coerceAtLeast(8.5f).sp,
+                    fontFamily = FontFamily.Monospace,
+                    fontWeight = FontWeight.Medium,
+                ),
+                maxLines = 1,
+            )
+            Spacer(GlanceModifier.defaultWeight())
+            if (nodeText.isNotBlank()) {
+                Text(
+                    text = nodeText,
+                    style = TextStyle(
+                        color = nodeColor,
+                        fontSize = (9f + fontDelta).coerceAtLeast(8f).sp,
+                        fontFamily = FontFamily.Monospace,
+                        fontWeight = FontWeight.Medium,
+                    ),
+                    maxLines = 1,
+                )
+            }
+        }
+
+        Spacer(GlanceModifier.height(if (compact) 3.dp else 5.dp))
+
         Text(
-            text = if (isLab) "实验" else "理论",
+            text = displayName,
             style = TextStyle(
-                color = if (isLab) {
-                    labAccent
+                color = palette.textPrimary,
+                fontSize = nameSize.sp,
+                fontWeight = FontWeight.Bold,
+            ),
+            maxLines = nameMaxLines,
+        )
+
+        Spacer(GlanceModifier.defaultWeight())
+
+        val trimmedRoom = next.room.trim()
+        if (trimmedRoom.isNotBlank()) {
+            FocusV2RoomRow(
+                split = splitRoom(trimmedRoom),
+                palette = palette,
+                isLab = isLab,
+                isNext = true,
+                labAccent = labAccent,
+                labSoft = labSoft,
+                capsuleBg = capsuleBg,
+                fontDelta = fontDelta,
+                compact = compact,
+            )
+        }
+    }
+}
+
+/** 统一 Hero / 预告教室行：底对齐、无胶囊外壳，长楼栋名完整保留并按前缀宽度自动收字号。 */
+@Composable
+private fun FocusV2RoomRow(
+    split: Pair<String, String>,
+    palette: WidgetPalettePair,
+    isLab: Boolean,
+    isNext: Boolean,
+    labAccent: ColorProvider,
+    labSoft: ColorProvider,
+    capsuleBg: ColorProvider,
+    fontDelta: Int,
+    compact: Boolean,
+) {
+    val prefix = truncateByVisualWidth(split.first, 6)
+    val mainRaw = split.second
+    val mainDisplay = truncateByVisualWidth(mainRaw, 13)
+    val prefixUnits = visualWidthUnits(prefix)
+    val mainUnits = mainRaw.length
+    val baseSize = if (isNext) {
+        if (prefixUnits >= 5) {
+            if (mainUnits <= 5) 14f else 12.5f
+        } else {
+            when {
+                mainUnits <= 5 -> 17f
+                mainUnits <= 7 -> 15f
+                mainUnits <= 9 -> 13.5f
+                else -> 12f
+            }
+        }
+    } else {
+        if (prefixUnits >= 5) {
+            if (mainUnits <= 5) 16.5f else 14f
+        } else {
+            when {
+                mainUnits <= 5 -> 21.5f
+                mainUnits <= 7 -> 18f
+                mainUnits <= 9 -> 15f
+                else -> 13f
+            }
+        }
+    }
+    val roomSize = (baseSize + fontDelta)
+        .let { if (compact) it.coerceAtMost(if (isNext) 15f else 17f) else it }
+        .coerceAtLeast(11f)
+
+    Row(
+        modifier = GlanceModifier.fillMaxWidth(),
+        verticalAlignment = Alignment.Bottom,
+    ) {
+        if (prefix.isNotEmpty()) {
+            val prefixBg = if (isLab) labSoft else capsuleBg
+            val prefixColor = if (isLab) labAccent else palette.textSecondary
+            Box(
+                modifier = GlanceModifier
+                    .padding(end = if (isNext) 4.dp else 4.5.dp)
+                    .padding(bottom = if (isNext) 1.5.dp else 2.dp),
+            ) {
+                Text(
+                    text = prefix,
+                    modifier = GlanceModifier
+                        .cornerRadius(4.dp)
+                        .background(prefixBg)
+                        .padding(
+                            horizontal = if (isNext) 3.5.dp else 4.dp,
+                            vertical = 1.5.dp,
+                        ),
+                    style = TextStyle(
+                        color = prefixColor,
+                        fontSize = ((if (isNext) 8.5f else 9f) + fontDelta).coerceAtLeast(8f).sp,
+                        fontWeight = FontWeight.Bold,
+                    ),
+                    maxLines = 1,
+                )
+            }
+        }
+        Text(
+            text = mainDisplay,
+            modifier = GlanceModifier.defaultWeight(),
+            style = TextStyle(
+                color = if (isNext) {
+                    palette.color { it.textPrimary.copy(alpha = 0.90f) }
                 } else {
-                    palette.color { it.textSecondary.copy(alpha = 0.85f) }
+                    palette.textPrimary
                 },
-                fontSize = (8.5f + fontDelta).coerceAtLeast(8f).sp,
-                fontWeight = if (isLab) FontWeight.Bold else FontWeight.Medium,
+                fontSize = roomSize.sp,
+                fontFamily = FontFamily.Monospace,
+                fontWeight = FontWeight.Bold,
             ),
             maxLines = 1,
         )
     }
 }
 
-private fun focusStatusLabel(projection: WidgetFocusProjection): String = when (projection.state) {
+@Composable
+private fun FocusFallbackText(
+    title: String,
+    subtitle: String?,
+    palette: WidgetPalettePair,
+    fontDelta: Int,
+    modifier: GlanceModifier,
+) {
+    Column(modifier = modifier) {
+        Spacer(GlanceModifier.defaultWeight())
+        Text(
+            text = title,
+            style = TextStyle(
+                color = palette.textPrimary,
+                fontSize = (15f + fontDelta).coerceAtLeast(12f).sp,
+                fontWeight = FontWeight.Bold,
+            ),
+            maxLines = 2,
+        )
+        if (!subtitle.isNullOrBlank()) {
+            Spacer(GlanceModifier.height(4.dp))
+            Text(
+                text = subtitle,
+                style = TextStyle(
+                    color = palette.textSecondary,
+                    fontSize = (10.5f + fontDelta).coerceAtLeast(9f).sp,
+                    fontWeight = FontWeight.Medium,
+                ),
+                maxLines = 2,
+            )
+        }
+        Spacer(GlanceModifier.defaultWeight())
+    }
+}
+
+@Composable
+private fun FocusFallbackNumber(
+    days: Int,
+    palette: WidgetPalettePair,
+    fontDelta: Int,
+    modifier: GlanceModifier,
+) {
+    Column(modifier = modifier) {
+        Spacer(GlanceModifier.defaultWeight())
+        Row(verticalAlignment = Alignment.Bottom) {
+            Text(
+                text = days.coerceAtLeast(0).toString(),
+                style = TextStyle(
+                    color = palette.textPrimary,
+                    fontSize = (27f + fontDelta).coerceAtLeast(22f).sp,
+                    fontFamily = FontFamily.Monospace,
+                    fontWeight = FontWeight.Bold,
+                ),
+                maxLines = 1,
+            )
+            Spacer(GlanceModifier.width(3.dp))
+            Text(
+                text = "天",
+                style = TextStyle(
+                    color = palette.textSecondary,
+                    fontSize = (12f + fontDelta).coerceAtLeast(10f).sp,
+                    fontWeight = FontWeight.Bold,
+                ),
+                maxLines = 1,
+            )
+        }
+        Spacer(GlanceModifier.height(4.dp))
+        Text(
+            text = "距开学",
+            style = TextStyle(
+                color = palette.textSecondary,
+                fontSize = (10.5f + fontDelta).coerceAtLeast(9f).sp,
+                fontWeight = FontWeight.Medium,
+            ),
+            maxLines = 1,
+        )
+        Spacer(GlanceModifier.defaultWeight())
+    }
+}
+
+internal fun focusStatusLabel(
+    state: FocusWidgetState,
+    hasTomorrowClasses: Boolean,
+): String = when (state) {
     FocusWidgetState.IN_PROGRESS -> "进行中"
     FocusWidgetState.UPCOMING -> "下一节"
-    FocusWidgetState.TODAY_FINISHED -> if (projection.hasTomorrowClasses) "明日课程" else "已上完"
+    // 精简版：自动切明日时显式提示「明日首节」；已结课顶栏留空避免与内卡文案重复。
+    FocusWidgetState.TODAY_FINISHED -> if (hasTomorrowClasses) "明日首节" else "已上完"
     FocusWidgetState.TODAY_EMPTY -> "今日无课"
     FocusWidgetState.DAY_OFF -> "放假"
     FocusWidgetState.NOT_STARTED -> "未开学"
-    FocusWidgetState.ENDED -> "已结课"
+    FocusWidgetState.ENDED -> ""
+}
+
+internal data class DayOffFallbackCopy(
+    val title: String,
+    val subtitle: String?,
+)
+
+/**
+ * 放假空态文案精简：主标题直接使用节日/事件名（取 `·` 等分隔符前的主段并去掉「放假 / 停课 / 调休」尾缀），
+ * 仅当调休原因包含「调休」时补副标「调休」；空原因保留克制的「今日休息」。
+ */
+internal fun resolveDayOffFallbackCopy(swapReason: String?): DayOffFallbackCopy {
+    val raw = swapReason?.trim().orEmpty()
+    if (raw.isEmpty()) return DayOffFallbackCopy(title = "今日休息", subtitle = null)
+    val separators = charArrayOf('·', '•', '|', '/', '，', ',', '；', ';', '：', ':', '—', '-', '（', '(')
+    val primary = raw.split(*separators)
+        .map { it.trim() }
+        .firstOrNull { it.isNotEmpty() }
+        ?: raw
+    var title = primary
+    val suffixes = listOf("法定节假日", "放假停课", "节假日", "调休", "放假", "停课", "休息")
+    for (suffix in suffixes) {
+        if (title.length > suffix.length && title.endsWith(suffix)) {
+            title = title.removeSuffix(suffix).trim()
+            break
+        }
+    }
+    if (title.isBlank()) title = "今日休息"
+    return DayOffFallbackCopy(
+        title = title,
+        subtitle = if (raw.contains("调休")) "调休" else null,
+    )
+}
+
+internal fun sectionRangeToNodeText(sectionRange: String): String {
+    val trimmed = sectionRange.trim()
+    if (trimmed.isEmpty()) return ""
+    val normalized = trimmed.split('-').joinToString("-") { part ->
+        part.trim().trimStart('0').ifEmpty { "0" }
+    }
+    return "${normalized}节"
 }
 
 private fun isLabCourse(name: String): Boolean = CourseNoteFormatter.isLabCourseName(name)
