@@ -87,6 +87,26 @@ class CadenceGlassBackdropTest {
     }
 
     @Test
+    fun `scroll source record throttling skips alternate 120hz frames only while scrolling`() {
+        val interval = GLASS_SOURCE_SCROLL_MIN_INTERVAL_NANOS
+        val last = 1_000_000_000L
+        // 静止态永不节流（保证最终画面 / 长按截帧刷新）
+        assertFalse(shouldThrottleGlassSourceRecord(false, last, last + 1_000_000L, interval))
+        // 首次录制与无间隔配置不节流
+        assertFalse(shouldThrottleGlassSourceRecord(true, 0L, last, interval))
+        assertFalse(shouldThrottleGlassSourceRecord(true, last, last + 1_000_000L, 0L))
+        // 120Hz 隔帧（约 8.3ms）在窗口内跳过，达到最小间隔后恢复录制
+        if (interval > 8_300_000L) {
+            assertTrue(shouldThrottleGlassSourceRecord(true, last, last + 8_300_000L, interval))
+        }
+        assertTrue(shouldThrottleGlassSourceRecord(true, last, last + interval - 1L, interval))
+        assertFalse(shouldThrottleGlassSourceRecord(true, last, last + interval, interval))
+        assertFalse(shouldThrottleGlassSourceRecord(true, last, last + interval * 2, interval))
+        // 时钟回拨 / 负间隔安全退化：不节流
+        assertFalse(shouldThrottleGlassSourceRecord(true, last, last - 5_000_000L, interval))
+    }
+
+    @Test
     fun `half resolution blur radius scales and clamps safely`() {
         assertEquals(7.5f, glassHalfResBlurRadiusPx(15f, 0.5f, 4f, 44f), 0f)
         assertEquals(4f, glassHalfResBlurRadiusPx(2f, 0.5f, 4f, 44f), 0f)

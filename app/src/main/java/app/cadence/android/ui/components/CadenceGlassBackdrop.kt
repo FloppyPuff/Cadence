@@ -46,6 +46,15 @@ import app.cadence.android.ui.theme.rememberReducedMotion
 import app.cadence.android.ui.theme.shadowCompatibleShape
 import kotlin.math.roundToInt
 
+/** 滚动期全屏源层离屏重录的最小间隔（约 60Hz，跳过 120Hz 隔帧）；静止态不受限。 */
+internal const val GLASS_SOURCE_SCROLL_MIN_INTERVAL_NANOS: Long = 12_000_000L
+
+/**
+ * 玻璃面本地离屏模糊层采样倍率：高斯大半径下 `0.25×` 与 `0.5×` 观感几乎一致，
+ * 但每个玻璃面每帧的 RenderEffect 模糊像素量再降约 75%，直接降低 GPU 模糊开销。
+ */
+internal const val GLASS_SURFACE_RECORD_DOWNSCALE: Float = 0.25f
+
 /** 全局实时背景模糊总开关（默认开启，API 31+ 走硬件 RenderEffect；低版本或关闭态平滑回退纯色材质）。 */
 val LocalGlassBlurEnabled = staticCompositionLocalOf { true }
 
@@ -69,13 +78,17 @@ class MainGlassScrollTracker {
     fun readScrollValue(tabIndex: Int): Int {
         return if (tabIndex in 0..2) states[tabIndex]?.value ?: 0 else 0
     }
+
+    fun isScrolling(tabIndex: Int): Boolean {
+        return if (tabIndex in 0..2) states[tabIndex]?.isScrollInProgress == true else false
+    }
 }
 
 val LocalMainGlassScrollTracker = compositionLocalOf<MainGlassScrollTracker?> { null }
 
 /**
  * 液态毛玻璃预设档位：
- * - [blurRadiusDp] 为全分辨率等效高斯标准差（`sigma`，内部按 `0.5×` 半分辨率录制，兼顾奶油级柔化与 120Hz 性能）；
+ * - [blurRadiusDp] 为全分辨率等效高斯标准差（`sigma`，内部按 `0.25×` 离屏录制并等比缩放模糊半径，兼顾奶油级柔化与 120Hz 性能）；
  * - 顶栏与底栏禁用左上白色反光斑（避免浅色暖纸底左上角发白），仅悬浮圆角胶囊/弹窗保留镜面光晕。
  */
 enum class CadenceGlassPreset(
@@ -226,6 +239,22 @@ internal fun computeGlassBlurLayerGeometry(
     )
 }
 
+/**
+ * 滚动期的源层录制节流判定：仅在底层明确滚动时把全屏离屏重录降到约 60Hz（跳过 120Hz 隔帧），
+ * 静止 / 惯性刚结束的下一帧必须强制刷新一次，保证毛玻璃与长按上下文截帧拿到最终画面。
+ */
+internal fun shouldThrottleGlassSourceRecord(
+    activeScrolling: Boolean,
+    lastRecordNanos: Long,
+    nowNanos: Long,
+    minIntervalNanos: Long,
+): Boolean {
+    if (!activeScrolling) return false
+    if (lastRecordNanos <= 0L || minIntervalNanos <= 0L) return false
+    val elapsed = nowNanos - lastRecordNanos
+    return elapsed in 0 until minIntervalNanos
+}
+
 /** 半分辨率模糊半径换算：按 `downscale` 等比缩小，并钳制在 [minPx]..[maxPx] 安全区间。 */
 internal fun glassHalfResBlurRadiusPx(
     blurRadiusPx: Float,
@@ -262,6 +291,10 @@ class CadenceGlassBackdropState(
         internal set
     var isPaused: Boolean by mutableStateOf(false)
     var invalidationProvider: () -> Int = { 0 }
+    /** 底层滚动状态提供器：用于在 120Hz 连续滚动期对全屏源层录制做隔帧节流（绘制期读取，零重组）。 */
+    var activeScrollProvider: (() -> Boolean)? = null
+    internal var lastRecordNanos: Long = 0L
+        private set
 
     fun recordAndDraw(scope: ContentDrawScope) {
         if (isRecordingSource) {
@@ -276,6 +309,7 @@ class CadenceGlassBackdropState(
                 }
             }
             hasRecordedContent = true
+            lastRecordNanos = System.nanoTime()
         } finally {
             isRecordingSource = false
         }
@@ -298,11 +332,10 @@ fun rememberCadenceGlassBackdropState(
  */
 fun Modifier.cadenceGlassSource(
     state: CadenceGlassBackdropState,
-    alwaysRecord: Boolean = false,
 ): Modifier = composed {
     val blurEnabled = LocalGlassBlurEnabled.current
     val reducedMotion = rememberReducedMotion()
-    val shouldRecord = alwaysRecord || (blurEnabled && !reducedMotion && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S)
+    val shouldRecord = blurEnabled && !reducedMotion && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
     this
         .onGloballyPositioned { coords ->
             if (coords.isAttached) {
@@ -316,7 +349,19 @@ fun Modifier.cadenceGlassSource(
                     onDrawWithContent {
                         // 在绘制期读取滚动/翻页 Snapshot 键，确保子滚动容器滑动时本源层逐帧重录（零重组）
                         state.invalidationProvider()
-                        if (!alwaysRecord && state.isPaused) {
+                        val scrolling = state.activeScrollProvider?.invoke() == true
+                        if (state.isPaused) {
+                            drawContent()
+                        } else if (
+                            state.hasRecordedContent &&
+                            shouldThrottleGlassSourceRecord(
+                                activeScrolling = scrolling,
+                                lastRecordNanos = state.lastRecordNanos,
+                                nowNanos = System.nanoTime(),
+                                minIntervalNanos = GLASS_SOURCE_SCROLL_MIN_INTERVAL_NANOS,
+                            )
+                        ) {
+                            // 跳过本帧离屏重录，直接绘内容到屏幕，毛玻璃沿用上一帧源层（肉眼无差）
                             drawContent()
                         } else {
                             state.recordAndDraw(this)
@@ -537,7 +582,7 @@ fun Modifier.cadenceGlassSurface(
                 ) {
                     // 与源层共享同一滚动/翻页 Snapshot 键：底层滑动每帧同步触发本玻璃层实时重绘模糊
                     bd.invalidationProvider()
-                    val downscale = 0.5f
+                    val downscale = GLASS_SURFACE_RECORD_DOWNSCALE
                     val halfBlurPx = glassHalfResBlurRadiusPx(
                         blurRadiusPx = blurPx,
                         downscale = downscale,

@@ -516,6 +516,9 @@ fun WeekScheduleScreen(
         val pagerFrac = (pagerState.currentPageOffsetFraction * 2048f).toInt()
         (pagerState.currentPage shl 16) xor (scrollVal shl 3) xor pagerFrac
     }
+    weekBackdrop.activeScrollProvider = {
+        activeWeekScrollState.value?.isScrollInProgress == true || pagerState.isScrollInProgress
+    }
     val isBackToCurrentWeekVisible by remember(pagerState, realCurrentWeek) {
         derivedStateOf { pagerState.targetPage != realCurrentWeek - 1 }
     }
@@ -959,6 +962,7 @@ private fun WeekGridPage(
     val totalGridHeight = rowMetrics.totalHeightDp
     val gridBackdrop = rememberCadenceGlassBackdropState()
     gridBackdrop.invalidationProvider = { scrollState.value }
+    gridBackdrop.activeScrollProvider = { scrollState.isScrollInProgress }
     val glassBlurActive = LocalGlassBlurEnabled.current &&
         !reducedMotion &&
         Build.VERSION.SDK_INT >= Build.VERSION_CODES.S

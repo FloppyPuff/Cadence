@@ -371,6 +371,9 @@ fun TodayScheduleScreen(
         val pagerFrac = (dayPagerState.currentPageOffsetFraction * 2048f).toInt()
         (dayPagerState.currentPage shl 16) xor (scrollVal shl 3) xor pagerFrac
     }
+    todayBackdrop.activeScrollProvider = {
+        activeDayScrollState.value?.isScrollInProgress == true || dayPagerState.isScrollInProgress
+    }
     val glassBlurActive = LocalGlassBlurEnabled.current &&
         !reducedMotion &&
         Build.VERSION.SDK_INT >= Build.VERSION_CODES.S

@@ -1253,13 +1253,18 @@ fun CadenceRoot(
                     val pagerFrac = (tabPagerState.currentPageOffsetFraction * 2048f).toInt()
                     (activeTab shl 24) xor (scrollVal shl 4) xor pagerFrac
                 }
+                mainGlassBackdrop.activeScrollProvider = {
+                    val activeTab = tabPagerState.currentPage
+                    mainGlassScrollTracker.isScrolling(activeTab) ||
+                        tabPagerState.isScrollInProgress
+                }
 
                 // Z=0 页面内容独立录制层：包含底色/壁纸背景与 3-Tab Pager，但不包含底部悬浮胶囊，
                 // 同时作为长按上下文菜单截帧源与底部悬浮胶囊 Dock 的零额外开销实时模糊源（严格兄弟关系防自采样）
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
-                        .cadenceGlassSource(mainGlassBackdrop, alwaysRecord = true)
+                        .cadenceGlassSource(mainGlassBackdrop)
                         .background(colors.paper),
                 ) {
                     // 双层夹心·背景主雪层（占 ~83%）：位于暖纸底与 3-Tab 卡片之间，穿过卡片间隙与留白，完全不遮字
@@ -2085,6 +2090,7 @@ private fun SettingsTab(
 
     val settingsBackdrop = rememberCadenceGlassBackdropState()
     settingsBackdrop.invalidationProvider = { scrollState.value }
+    settingsBackdrop.activeScrollProvider = { scrollState.isScrollInProgress }
     val mainGlassScrollTracker = LocalMainGlassScrollTracker.current
     LaunchedEffect(mainGlassScrollTracker, scrollState) {
         mainGlassScrollTracker?.register(TAB_SETTINGS, scrollState)
