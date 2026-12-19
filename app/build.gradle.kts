@@ -14,8 +14,8 @@ android {
         applicationId = "app.cadence.android"
         minSdk = 26
         targetSdk = 35
-        versionCode = 87
-        versionName = "1.10.0"
+        versionCode = 88
+        versionName = "1.10.1"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }

@@ -83,4 +83,29 @@ class FocusWidgetTextFormatterTest {
         assertEquals("3节", sectionRangeToNodeText("03"))
         assertEquals("", sectionRangeToNodeText(""))
     }
+
+    @Test
+    fun adaptiveTitleSizing_uses_vertical_slack_for_short_single_line_titles() {
+        // 6 full-width chars at 107dp content width: 17.5sp fills the line without wrapping.
+        assertEquals(17.5f, nextUpcomingTitleFontSize("人工智能导论", 107f, 0, false), 0.01f)
+        // 4–5 chars can grow to the 21sp cap and consume the blank space below.
+        assertEquals(21f, nextUpcomingTitleFontSize("线性代数", 107f, 0, false), 0.01f)
+        // 7 chars stay single-line by falling back to 15sp instead of wrapping an orphan char.
+        assertEquals(15f, nextUpcomingTitleFontSize("计算机网络原理", 107f, 0, false), 0.01f)
+        // Long names keep the safe two-line tiers.
+        assertEquals(14.5f, nextUpcomingTitleFontSize("模拟电子技术实验", 107f, 0, false), 0.01f)
+        assertEquals(13.5f, nextUpcomingTitleFontSize("数据结构与算法课程设计", 107f, 0, false), 0.01f)
+        // Positive font delta is clamped by the measured single-line width budget.
+        assertEquals(17.5f, nextUpcomingTitleFontSize("人工智能导论", 107f, 1, false), 0.01f)
+        assertEquals(14f, nextUpcomingTitleFontSize("线性代数", 107f, 0, true), 0.01f)
+    }
+
+    @Test
+    fun heroTitleSizing_shares_single_line_width_cap_and_keeps_long_name_tiers() {
+        assertEquals(21f, heroTitleFontSize("线性代数", true, 107f, 0, false), 0.01f)
+        assertEquals(17.5f, heroTitleFontSize("人工智能导论", true, 107f, 0, false), 0.01f)
+        assertEquals(21f, heroTitleFontSize("形势与政策", false, 107f, 0, false), 0.01f)
+        assertEquals(15.5f, heroTitleFontSize("信息技术与创新创业实践", false, 107f, 0, false), 0.01f)
+        assertEquals(14f, heroTitleFontSize("数据结构与算法课程设计", true, 107f, 0, false), 0.01f)
+    }
 }

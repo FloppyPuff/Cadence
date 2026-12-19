@@ -349,17 +349,17 @@ private fun FocusHeroCard(
         text = normalizedName,
         maxUnits = if (compact) 14 else 26,
     )
-    val len = normalizedName.length
-    val baseNameSize = when {
-        !hasRoom -> if (len <= 8) 16.5f else 15.5f
-        len <= 6 -> 16f
-        len <= 8 -> 15f
-        len <= 11 -> 14f
-        else -> 13f
-    }
-    val nameSize = (baseNameSize + fontDelta)
-        .let { if (compact) it.coerceAtMost(14f) else it }
-        .coerceAtLeast(11f)
+    val perSidePadding = if (compact) 13.dp else 17.dp
+    val contentWidthDp = (LocalSize.current.width - perSidePadding - perSidePadding)
+        .value
+        .coerceAtLeast(60f)
+    val nameSize = heroTitleFontSize(
+        normalizedName = normalizedName,
+        hasRoom = hasRoom,
+        availableWidthDp = contentWidthDp,
+        fontDelta = fontDelta,
+        compact = compact,
+    )
     val nameMaxLines = if (compact) 1 else 2
     val contentPadding = if (compact) 7.dp else 9.dp
     val nodeColor: ColorProvider = palette.color { it.textSecondary.copy(alpha = 0.86f) }
@@ -548,15 +548,16 @@ private fun FocusNextUpcomingCard(
         text = normalizedName,
         maxUnits = if (compact) 14 else 26,
     )
-    val len = normalizedName.length
-    val baseNameSize = when {
-        len <= 7 -> 15.5f
-        len <= 10 -> 14.5f
-        else -> 13.5f
-    }
-    val nameSize = (baseNameSize + fontDelta)
-        .let { if (compact) it.coerceAtMost(14f) else it }
-        .coerceAtLeast(11f)
+    val perSidePadding = if (compact) 13.dp else 17.dp
+    val contentWidthDp = (LocalSize.current.width - perSidePadding - perSidePadding)
+        .value
+        .coerceAtLeast(60f)
+    val nameSize = nextUpcomingTitleFontSize(
+        normalizedName = normalizedName,
+        availableWidthDp = contentWidthDp,
+        fontDelta = fontDelta,
+        compact = compact,
+    )
     val nameMaxLines = if (compact) 1 else 2
     val isLab = next.isLab
     val nextCourseColors = WidgetThemeResolver.resolveListCourseColors(
@@ -885,6 +886,73 @@ internal fun sectionRangeToNodeText(sectionRange: String): String {
         part.trim().trimStart('0').ifEmpty { "0" }
     }
     return "${normalized}节"
+}
+
+private const val FOCUS_TITLE_WIDTH_SAFETY = 0.985f
+private const val FOCUS_SINGLE_LINE_MAX_UNITS = 14
+private const val FOCUS_TITLE_MAX_ENLARGED_SP = 21f
+
+/**
+ * 短课名（≤ 7 个全角字宽）在单行可容纳范围内利用纵向留白自动放大：
+ * 4–5 字可到 21sp，6 字约 17.5sp，7 字自动回落到 15sp 避免末字换行；
+ * 长课名维持原两行安全字号（14.5 / 13.5sp）。fontDelta 永不超过实测宽度上限。
+ */
+internal fun nextUpcomingTitleFontSize(
+    normalizedName: String,
+    availableWidthDp: Float,
+    fontDelta: Int,
+    compact: Boolean,
+): Float {
+    val units = visualWidthUnits(normalizedName)
+    val safeWidth = (availableWidthDp * FOCUS_TITLE_WIDTH_SAFETY).coerceAtLeast(40f)
+    if (units in 1..FOCUS_SINGLE_LINE_MAX_UNITS) {
+        val widthCap = safeWidth * 2f / units
+        val widthCapHalf = (widthCap * 2f).toInt() / 2f
+        if (widthCapHalf >= 12f) {
+            val base = minOf(FOCUS_TITLE_MAX_ENLARGED_SP, widthCapHalf)
+            return (base + fontDelta)
+                .coerceAtMost(widthCapHalf)
+                .let { if (compact) it.coerceAtMost(14f) else it }
+                .coerceAtLeast(11f)
+        }
+    }
+    val base = if (normalizedName.length <= 10) 14.5f else 13.5f
+    return (base + fontDelta)
+        .let { if (compact) it.coerceAtMost(14f) else it }
+        .coerceAtLeast(11f)
+}
+
+internal fun heroTitleFontSize(
+    normalizedName: String,
+    hasRoom: Boolean,
+    availableWidthDp: Float,
+    fontDelta: Int,
+    compact: Boolean,
+): Float {
+    val len = normalizedName.length
+    val units = visualWidthUnits(normalizedName)
+    val safeWidth = (availableWidthDp * FOCUS_TITLE_WIDTH_SAFETY).coerceAtLeast(40f)
+    if (units in 1..FOCUS_SINGLE_LINE_MAX_UNITS) {
+        val widthCap = safeWidth * 2f / units
+        val widthCapHalf = (widthCap * 2f).toInt() / 2f
+        if (widthCapHalf >= 12f) {
+            val base = minOf(FOCUS_TITLE_MAX_ENLARGED_SP, widthCapHalf)
+            return (base + fontDelta)
+                .coerceAtMost(widthCapHalf)
+                .let { if (compact) it.coerceAtMost(14f) else it }
+                .coerceAtLeast(11f)
+        }
+    }
+    val base = when {
+        !hasRoom -> if (len <= 8) 16.5f else 15.5f
+        len <= 6 -> 16f
+        len <= 8 -> 15f
+        len <= 11 -> 14f
+        else -> 13f
+    }
+    return (base + fontDelta)
+        .let { if (compact) it.coerceAtMost(14f) else it }
+        .coerceAtLeast(11f)
 }
 
 private fun isLabCourse(name: String): Boolean = CourseNoteFormatter.isLabCourseName(name)
