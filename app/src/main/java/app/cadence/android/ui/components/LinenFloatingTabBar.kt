@@ -135,6 +135,8 @@ internal data class TabBarGeometry(
     val pillRightPx: Float,
     val pillCenterPx: Float,
     val pillWidthPx: Float,
+    /** 过渡中点呼吸系数：整页静止 0，相邻页正中 1（用于中点拉伸克制与宽度收缩）。 */
+    val breathFactor: Float,
     val totalWidthPx: Float,
 )
 
@@ -286,14 +288,19 @@ internal object FloatingTabBarMath {
     /**
      * 从单一连续进度 [progress] 同步解析三个槽位宽度/位置与选中胶囊几何：
      * - 槽位宽度：`unselected + (selected - unselected) * smoothStep(expansion)`；
-     * - 选中胶囊宽度恒为 `selectedWidthPx`，左缘在相邻静止槽位左缘间按同一 `smoothStep` 插值；
-     * - 任意进度下所有槽位宽度总和恒为 `selected + (count - 1) * unselected`，无重叠 / 缝隙。
+     * - 选中胶囊在相邻整页间呼吸收缩：`t = smoothStep(frac)`，
+     *   `breath = 4 * t * (1 - t)`（整页处 0 且导数 0，中点处 1 且导数 0，C¹ 连续），
+     *   `pillWidth = lerp(selectedWidth, compactPillWidth, breath)`；
+     * - 胶囊中心在相邻整页静止中心间按同一 `t` 插值；
+     * - 任意进度下所有槽位宽度总和恒为 `selected + (count - 1) * unselected`，无重叠 / 缝隙，
+     *   且胶囊边界严格落在 `[0, totalWidth]` 内、静止整页与选中槽位左右边界完全重合。
      */
     fun computeGeometry(
         progress: Float,
         count: Int,
         unselectedWidthPx: Float,
         selectedWidthPx: Float,
+        compactPillWidthPx: Float,
     ): TabBarGeometry {
         val safeCount = count.coerceAtLeast(1)
         val maxIndex = (safeCount - 1).toFloat()
@@ -317,23 +324,29 @@ internal object FloatingTabBarMath {
             )
             cursor += width
         }
-        val pillWidth = selectedWidthPx.coerceAtLeast(0f)
-        val pillLeft: Float
-        if (safeCount == 1) {
-            pillLeft = 0f
-        } else {
-            val anchor = floor(clamped).toInt().coerceIn(0, safeCount - 2)
-            val frac = (clamped - anchor).coerceIn(0f, 1f)
-            pillLeft = anchor * unselectedWidthPx + unselectedWidthPx * smoothStep(frac)
-        }
+        val totalWidth = cursor
+        val lowerIndex = floor(clamped).toInt().coerceIn(0, safeCount - 1)
+        val upperIndex = (lowerIndex + 1).coerceAtMost(safeCount - 1)
+        val frac = (clamped - lowerIndex).coerceIn(0f, 1f)
+        val t = smoothStep(frac)
+        val breath = 4f * t * (1f - t)
+        val compact = compactPillWidthPx.coerceIn(0f, selectedWidthPx.coerceAtLeast(0f))
+        val pillWidth = lerp(selectedWidthPx.coerceAtLeast(0f), compact, breath)
+        val lowerCenter = lowerIndex * unselectedWidthPx + selectedWidthPx / 2f
+        val upperCenter = upperIndex * unselectedWidthPx + selectedWidthPx / 2f
+        val rawCenter = lerp(lowerCenter, upperCenter, t)
+        val half = pillWidth / 2f
+        val center = rawCenter.coerceIn(half, (totalWidth - half).coerceAtLeast(half))
+        val pillLeft = center - half
         return TabBarGeometry(
             progress = clamped,
             slots = slots,
             pillLeftPx = pillLeft,
-            pillRightPx = pillLeft + pillWidth,
-            pillCenterPx = pillLeft + pillWidth / 2f,
+            pillRightPx = center + half,
+            pillCenterPx = center,
             pillWidthPx = pillWidth,
-            totalWidthPx = cursor,
+            breathFactor = breath,
+            totalWidthPx = totalWidth,
         )
     }
 
@@ -584,8 +597,10 @@ fun LinenFloatingTabBar(
 
     // 固定几何常数：总内轨宽恒等于 selected + (count - 1) * unselected
     // 路线 B 极简深墨：56dp 外壳 + 4dp 内边距 = 48dp 同心选中胶囊；选中宽 90dp（左右留白约 17–18dp），未选中 54dp（≥48dp 热区）
+    // 过渡中点呼吸收缩至 52dp（>48dp 胶囊高度，清晰收在两枚 21dp 图标之间）
     val defaultSelectedDp = 90.dp
     val defaultUnselectedDp = 54.dp
+    val compactPillDp = 52.dp
     val innerPadDp = 4.dp
     val defaultInnerWidthDp = defaultSelectedDp + defaultUnselectedDp * (count - 1)
     val innerWidthDp = barWidth?.let { (it - innerPadDp * 2).coerceAtLeast(180.dp) } ?: defaultInnerWidthDp
@@ -595,6 +610,7 @@ fun LinenFloatingTabBar(
     val totalInnerWidthPx = with(density) { innerWidthDp.toPx() }
     val widthScale = (totalInnerWidthPx / with(density) { defaultInnerWidthDp.toPx() }).coerceAtLeast(0.5f)
     val selectedWidthPx = with(density) { defaultSelectedDp.toPx() } * widthScale
+    val compactPillWidthPx = with(density) { compactPillDp.toPx() } * widthScale
     val unselectedWidthPx = if (count > 1) {
         ((totalInnerWidthPx - selectedWidthPx) / (count - 1)).coerceAtLeast(1f)
     } else {
@@ -1193,6 +1209,7 @@ fun LinenFloatingTabBar(
                 items = items,
                 selectedIndex = clampedSelected,
                 selectedWidthPx = selectedWidthPx,
+                compactPillWidthPx = compactPillWidthPx,
                 unselectedWidthPx = unselectedWidthPx,
                 innerPadPx = innerPadPx,
                 iconBoxPx = iconBoxPx,
@@ -1229,6 +1246,7 @@ private fun TabBarContentLayer(
     items: List<LinenTabItem>,
     selectedIndex: Int,
     selectedWidthPx: Float,
+    compactPillWidthPx: Float,
     unselectedWidthPx: Float,
     innerPadPx: Float,
     iconBoxPx: Float,
@@ -1283,8 +1301,11 @@ private fun TabBarContentLayer(
                     count = count,
                     unselectedWidthPx = unselectedWidthPx,
                     selectedWidthPx = selectedWidthPx,
+                    compactPillWidthPx = compactPillWidthPx,
                 )
-                val stretchX = stretchProvider().coerceAtLeast(0.01f)
+                // 过渡中点附近按 breathFactor 克制速度拉伸，避免把刚收缩好的紧凑胶囊再次拉宽擦到两侧图标
+                val rawStretch = stretchProvider().coerceAtLeast(0.01f)
+                val stretchX = 1f + (rawStretch - 1f) * (1f - geometry.breathFactor)
                 val pressScale = pillScaleProvider().coerceAtLeast(0.01f)
                 val scaleX = (stretchX * pressScale).coerceAtLeast(0.01f)
                 val scaleY = (FloatingTabBarMath.capsuleSquish(stretchX) * pressScale)

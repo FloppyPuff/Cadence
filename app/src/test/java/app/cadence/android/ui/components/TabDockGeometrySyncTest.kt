@@ -1,5 +1,6 @@
 package app.cadence.android.ui.components
 
+import kotlin.math.abs
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -8,6 +9,7 @@ class TabDockGeometrySyncTest {
 
     private val unselected = 162f // 54dp @3x
     private val selected = 270f // 90dp @3x
+    private val compact = 156f // 52dp @3x
     private val count = 3
 
     @Test
@@ -20,6 +22,7 @@ class TabDockGeometrySyncTest {
                 count = count,
                 unselectedWidthPx = unselected,
                 selectedWidthPx = selected,
+                compactPillWidthPx = compact,
             )
             assertEquals("p=$p slot count", count, g.slots.size)
             assertEquals("p=$p total width invariant", expectedTotal, g.totalWidthPx, 0.05f)
@@ -29,7 +32,14 @@ class TabDockGeometrySyncTest {
                 g.slots.sumOf { it.widthPx.toDouble() }.toFloat(),
                 0.05f,
             )
-            assertEquals("p=$p pill width stays selected width", selected, g.pillWidthPx, 0.01f)
+            assertTrue(
+                "p=$p pill width range ${g.pillWidthPx}",
+                g.pillWidthPx >= compact - 0.01f && g.pillWidthPx <= selected + 0.01f,
+            )
+            assertTrue("p=$p pill left in bounds", g.pillLeftPx >= -0.01f)
+            assertTrue("p=$p pill right in bounds", g.pillRightPx <= g.totalWidthPx + 0.01f)
+            assertTrue("p=$p pill positive width", g.pillRightPx > g.pillLeftPx)
+            assertEquals("p=$p pill center", (g.pillLeftPx + g.pillRightPx) / 2f, g.pillCenterPx, 0.01f)
             // 槽位连续无重叠/缝隙
             for (i in 0 until count) {
                 val slot = g.slots[i]
@@ -51,8 +61,11 @@ class TabDockGeometrySyncTest {
                 count = count,
                 unselectedWidthPx = unselected,
                 selectedWidthPx = selected,
+                compactPillWidthPx = compact,
             )
             val slot = g.slots[i]
+            assertEquals("rest $i pill width equals selected width", selected, g.pillWidthPx, 0.01f)
+            assertEquals("rest $i breath factor zero", 0f, g.breathFactor, 1e-5f)
             assertEquals("rest $i pill left", slot.leftPx, g.pillLeftPx, 0.05f)
             assertEquals("rest $i pill right", slot.leftPx + slot.widthPx, g.pillRightPx, 0.05f)
             assertEquals("rest $i pill center", slot.centerPx, g.pillCenterPx, 0.05f)
@@ -66,25 +79,74 @@ class TabDockGeometrySyncTest {
     }
 
     @Test
-    fun `mid transit pill remains centered on the shared slot boundary`() {
-        val g = FloatingTabBarMath.computeGeometry(
-            progress = 0.5f,
+    fun `mid transit pill breathes to compact width centered between adjacent icons`() {
+        for (mid in listOf(0.5f, 1.5f)) {
+            val g = FloatingTabBarMath.computeGeometry(
+                progress = mid,
+                count = count,
+                unselectedWidthPx = unselected,
+                selectedWidthPx = selected,
+                compactPillWidthPx = compact,
+            )
+            assertEquals("mid $mid compact width", compact, g.pillWidthPx, 0.01f)
+            assertEquals("mid $mid breath factor", 1f, g.breathFactor, 1e-5f)
+            val leftSlot = g.slots[mid.toInt()]
+            val rightSlot = g.slots[mid.toInt() + 1]
+            assertEquals(0.5f, leftSlot.expandProgress, 1e-5f)
+            assertEquals(0.5f, rightSlot.expandProgress, 1e-5f)
+            // 胶囊中心严格落在相邻槽位分界线上，左右对称
+            val boundary = leftSlot.leftPx + leftSlot.widthPx
+            assertEquals("mid $mid pill center", boundary, g.pillCenterPx, 0.05f)
+            assertEquals("mid $mid pill left", boundary - compact / 2f, g.pillLeftPx, 0.05f)
+            assertEquals("mid $mid pill right", boundary + compact / 2f, g.pillRightPx, 0.05f)
+            // 两侧图标真实重叠比例对称且极低（近乎无双擦边）
+            val icon0Center = leftSlot.centerPx
+            val icon1Center = rightSlot.centerPx
+            val o0 = FloatingTabBarMath.iconOverlapRatio(icon0Center, 31.5f, g.pillLeftPx, g.pillRightPx)
+            val o1 = FloatingTabBarMath.iconOverlapRatio(icon1Center, 31.5f, g.pillLeftPx, g.pillRightPx)
+            assertTrue("mid=$mid overlap0=$o0 overlap1=$o1 should be near zero", o0 <= 0.05f && o1 <= 0.05f)
+            assertEquals(o0, o1, 1e-4f)
+        }
+    }
+
+    @Test
+    fun `breath curve is symmetric and c1 continuous at page boundaries`() {
+        val q1 = FloatingTabBarMath.computeGeometry(
+            progress = 0.25f,
             count = count,
             unselectedWidthPx = unselected,
             selectedWidthPx = selected,
+            compactPillWidthPx = compact,
         )
-        assertEquals(0.5f, g.slots[0].expandProgress, 1e-5f)
-        assertEquals(0.5f, g.slots[1].expandProgress, 1e-5f)
-        assertEquals(0f, g.slots[2].expandProgress, 1e-5f)
-        // 0.5 进度时胶囊中心应落在槽位 0/1 的分界线上
-        assertEquals(g.slots[0].leftPx + g.slots[0].widthPx, g.pillCenterPx, 0.05f)
-        // 两侧图标真实重叠比例对称且高于 0.5，确保深色胶囊上图文反色可读
-        val icon0Center = g.slots[0].centerPx
-        val icon1Center = g.slots[1].centerPx
-        val o0 = FloatingTabBarMath.iconOverlapRatio(icon0Center, 31.5f, g.pillLeftPx, g.pillRightPx)
-        val o1 = FloatingTabBarMath.iconOverlapRatio(icon1Center, 31.5f, g.pillLeftPx, g.pillRightPx)
-        assertTrue("overlap0=$o0 overlap1=$o1", o0 > 0.5f && o1 > 0.5f)
-        assertEquals(o0, o1, 1e-4f)
+        val q3 = FloatingTabBarMath.computeGeometry(
+            progress = 0.75f,
+            count = count,
+            unselectedWidthPx = unselected,
+            selectedWidthPx = selected,
+            compactPillWidthPx = compact,
+        )
+        assertEquals("breath symmetric around 0.5", q1.pillWidthPx, q3.pillWidthPx, 0.01f)
+        assertEquals(
+            "breath symmetric factor around 0.5",
+            q1.breathFactor,
+            q3.breathFactor,
+            1e-5f,
+        )
+        assertTrue("quarter width wider than compact", q1.pillWidthPx > compact)
+        assertTrue("quarter width narrower than selected", q1.pillWidthPx < selected)
+        // 整页附近 C1 连续：接近整页宽度的宽度应平滑回到 selectedWidth
+        val nearRest = FloatingTabBarMath.computeGeometry(
+            progress = 0.001f,
+            count = count,
+            unselectedWidthPx = unselected,
+            selectedWidthPx = selected,
+            compactPillWidthPx = compact,
+        )
+        assertTrue(
+            "near rest width close to selected width: ${nearRest.pillWidthPx}",
+            abs(nearRest.pillWidthPx - selected) < 0.5f,
+        )
+        assertTrue("near rest breath near zero", nearRest.breathFactor < 0.001f)
     }
 
     @Test

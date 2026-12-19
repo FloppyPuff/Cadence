@@ -206,6 +206,7 @@ import kotlinx.coroutines.withTimeoutOrNull
 import java.time.DayOfWeek
 import java.time.LocalDate
 import java.time.temporal.TemporalAdjusters
+import kotlin.math.abs
 import kotlin.math.absoluteValue
 import kotlin.math.hypot
 
@@ -306,6 +307,8 @@ fun CadenceRoot(
     var tabSwitchToken by remember { mutableLongStateOf(0L) }
     // 仅点击驱动的程序化切页让底栏几何直接跟随 Pager 连续进度，保证快速连点也不跑在页面前面
     var isTapPagerDriven by remember { mutableStateOf(false) }
+    // 单调递增点击序号闸门：取消旧协程的 finally 只有仍持有当前序号时才能释放 isTapPagerDriven
+    val tapSwitchGate = remember { TapSwitchDriveGate() }
 
     // 首帧渲染完成后在后台线程预热全应用线性图标，消除冷启动首次切去「设置 / 今日」时的 lazy 矢量构建毛刺
     LaunchedEffect(Unit) {
@@ -331,21 +334,26 @@ fun CadenceRoot(
         }
         val motionEnabled = !reducedMotion
         val isTapDriven = animate && motionEnabled && !fromDragRelease && !liveDragSwitch
-        // 防松手顿挫：同目标滚动动画仍在途时直接复用；点击驱动则保持底栏跟随 Pager 连续进度
+        // 防松手顿挫：同目标滚动动画仍在途时直接复用；
+        // 仅当原任务本身就是点击驱动（isDriven 仍为 true）才复用，否则点击需重启为跟手驱动
         if (animate && motionEnabled && tabSwitchJob?.isActive == true && tabSwitchTargetPage == clamped) {
             activeTabIndex = clamped
             lastProgrammaticTarget = clamped
-            if (isTapDriven) isTapPagerDriven = true
-            return
+            if (!isTapDriven || tapSwitchGate.isDriven) return
         }
         activeTabIndex = clamped
         lastProgrammaticTarget = clamped
         // 单一可取消协程 Job：每次新点击立即取消上一次未完成的 animateScrollToPage，并从当前位置直投新目标页
         tabSwitchJob?.cancel()
         val myToken = ++tabSwitchToken
+        val tapToken = if (isTapDriven) {
+            tapSwitchGate.beginTapDriven()
+        } else {
+            tapSwitchGate.beginNonTapDriven()
+        }
+        isTapPagerDriven = tapSwitchGate.isDriven
         tabSwitchTargetPage = clamped
         isProgrammaticTabSwitch = true
-        isTapPagerDriven = isTapDriven
 
         tabSwitchJob = coroutineScope.launch(start = CoroutineStart.UNDISPATCHED) {
             try {
@@ -363,13 +371,28 @@ fun CadenceRoot(
                     )
                 }
             } finally {
+                // 旧协程被新点击取消后 next 帧才执行 finally：序号已过期，绝不清新任务的跟手标志
+                if (tapSwitchGate.isCurrent(tapToken)) {
+                    tapSwitchGate.release(tapToken)
+                    isTapPagerDriven = tapSwitchGate.isDriven
+                }
                 if (tabSwitchToken == myToken) {
                     tabSwitchTargetPage = -1
-                    isTapPagerDriven = false
                     isProgrammaticTabSwitch = false
                 }
             }
         }
+    }
+
+    fun cancelProgrammaticTabSwitchForUserGesture() {
+        if (!isProgrammaticTabSwitch && !isTapPagerDriven) return
+        tabSwitchJob?.cancel()
+        tabSwitchJob = null
+        tabSwitchToken += 1L
+        tapSwitchGate.invalidateForInterception()
+        isTapPagerDriven = tapSwitchGate.isDriven
+        tabSwitchTargetPage = -1
+        isProgrammaticTabSwitch = false
     }
 
     LaunchedEffect(tabPagerState) {
@@ -829,9 +852,9 @@ fun CadenceRoot(
     // 「今日」页内置跟手翻日 HorizontalPager，因此仅在「设置」页允许外层向右滑入「课表」，且底栏拖拽/程序化切页期间锁定
     val canSwipeToSchedule by remember(hasFullOverlay) {
         derivedStateOf {
+            // 外层仅允许从「设置」向右滑回「课表」；点击切页从设置出发期间也保留手指介入接管能力
             !hasFullOverlay &&
                 !isDraggingTabBar &&
-                !isProgrammaticTabSwitch &&
                 tabPagerState.settledPage == TAB_SETTINGS
         }
     }
@@ -1286,12 +1309,57 @@ fun CadenceRoot(
                         LocalChristmasSnowBackdropActive provides (snowController.isActive > 0.5f),
                         LocalMainGlassScrollTracker provides mainGlassScrollTracker,
                     ) {
+                    val latestProgrammaticForPagerDrag by rememberUpdatedState(isProgrammaticTabSwitch)
+                    val latestCanInterceptPagerDrag by rememberUpdatedState(canSwipeToSchedule)
+                    val latestCancelForPagerDrag by rememberUpdatedState {
+                        cancelProgrammaticTabSwitchForUserGesture()
+                    }
                     HorizontalPager(
                         state = tabPagerState,
                         userScrollEnabled = canSwipeToSchedule,
                         beyondViewportPageCount = 2,
                         key = { it },
-                        modifier = Modifier.fillMaxSize(),
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .pointerInput(Unit) {
+                                val touchSlop = viewConfiguration.touchSlop
+                                awaitPointerEventScope {
+                                    var activePointerId: PointerId? = null
+                                    var downX = 0f
+                                    var downY = 0f
+                                    while (true) {
+                                        val event = awaitPointerEvent(PointerEventPass.Initial)
+                                        val downChange = event.changes.firstOrNull {
+                                            it.pressed && !it.previousPressed
+                                        }
+                                        if (downChange != null && activePointerId == null) {
+                                            activePointerId = downChange.id
+                                            downX = downChange.position.x
+                                            downY = downChange.position.y
+                                        }
+                                        val tracked = activePointerId?.let { id ->
+                                            event.changes.firstOrNull { it.id == id }
+                                        }
+                                        if (tracked == null) continue
+                                        if (!tracked.pressed) {
+                                            activePointerId = null
+                                            continue
+                                        }
+                                        val dx = abs(tracked.position.x - downX)
+                                        val dy = abs(tracked.position.y - downY)
+                                        if (
+                                            latestProgrammaticForPagerDrag &&
+                                            latestCanInterceptPagerDrag &&
+                                            dx > touchSlop &&
+                                            dx > dy * 1.2f
+                                        ) {
+                                            // 手指横向介入：立即取消点击切页任务并交还 Pager 手势跟手
+                                            latestCancelForPagerDrag()
+                                            activePointerId = null
+                                        }
+                                    }
+                                }
+                            },
                     ) { page ->
                     CompositionLocalProvider(LocalMotionTabIndex provides page) {
                         Box(modifier = Modifier.fillMaxSize()) {
@@ -1370,6 +1438,10 @@ fun CadenceRoot(
                         },
                         onDragStateChanged = { dragging ->
                             isDraggingTabBar = dragging
+                            if (dragging) {
+                                // 底栏拖拽介入时统一收口程序化切页任务与点击跟手令牌，交由拖拽状态机接管
+                                cancelProgrammaticTabSwitchForUserGesture()
+                            }
                         },
                         onBarTopPositioned = { barTopPx ->
                             anchorRegistry.updateBottomOccludingTopPx(barTopPx)

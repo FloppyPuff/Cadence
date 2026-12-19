@@ -1,6 +1,6 @@
 # Cadence 项目状态
 
-> 更新：2026-12-19 · 分支 `feat/blur-ui-redesign`（基于 `main` `9289c8e`）· 当前版本 **1.9.6 / versionCode 82**（底部 Tab 栏动效几何同步与细节精修，未推送、未合并）
+> 更新：2026-12-19 · 分支 `feat/blur-ui-redesign`（基于 `main` `9289c8e`）· 当前版本 **1.9.7 / versionCode 83**（底部 Tab 栏连续快点竞态修复 + 过渡中点胶囊呼吸收缩，未推送、未合并）
 
 ## 1. 当前快照
 
@@ -12,15 +12,15 @@
 | `feat/ui-design-optimization`（本地） | 关联 worktree `C:/Users/fjh28/orca/workspaces/Schedule/archerfish`，工作区干净，未设置上游 |
 | 工作区 | `D:/DesktopFolder/Code/Schedule`（当前分支）与上述 archerfish worktree |
 | 技术矩阵 | AGP `9.1.1` · Kotlin `2.4.10` · Compose BOM `2026.09.00`（`compose.ui 1.12.1` / `material3 1.4.0`）· `minSdk 26` / `targetSdk 35` / `compileSdk 37` · Java 17 |
-| 最新验证 | `testDebugUnitTest` **39 类 / 249 tests / 0 failures / 0 errors**；`assembleRelease`（含 `lintVitalRelease` + R8）**BUILD SUCCESSFUL**，零新增告警 |
-| APK | `app/build/outputs/apk/release/app-release.apk`（11,297,521 bytes / 10.77 MiB；`1.9.6` / `82`） |
+| 最新验证 | `testDebugUnitTest` **40 类 / 253 tests / 0 failures / 0 errors**；`assembleRelease`（含 `lintVitalRelease` + R8）**BUILD SUCCESSFUL**，零新增告警 |
+| APK | `app/build/outputs/apk/release/app-release.apk`（11,297,521 bytes / 10.77 MiB；`1.9.7` / `83`） |
 | 真机状态 | 1.9.2–1.9.4 已在 PMW110 部分验收：浅/深模式毛玻璃、滑块边界、今日页/回到今日、长按上下文菜单、周次底部抽屉、新建课程容器进出、移除动画降级、字体切换通过；Perfetto 系统轨迹确认 1.9.3 仅 1 帧 App Deadline Missed；小组件/其余交互动效待验收（见「下一步」） |
 
 ### 局域网分享
 
-- 下载页：http://10.33.3.248:8080/hlutnrn3qi/ （当前 **1.9.6** / `82`）
-- 直链：http://10.33.3.248:8080/hlutnrn3qi/Cadence-1.9.6-release.apk
-- SHA-256：`D0976BCC05344F7C4CF34A1C38FC99B7D1B7D41E371237F539A48E000662EB54`
+- 下载页：http://10.33.3.248:8080/hlutnrn3qi/ （当前 **1.9.7** / `83`）
+- 直链：http://10.33.3.248:8080/hlutnrn3qi/Cadence-1.9.7-release.apk
+- SHA-256：`7E769A0D18490ABABA7723728673B32B5F1EF1408C4C936DC8E58516B179D5B1`
 - 服务目录：`%TEMP%\opencode\cadence-lan-share`（监听 `0.0.0.0:8080`，token `hlutnrn3qi`，`--public-host 10.33.3.248`，过滤 `198.18.*` fake-ip）
 
 ### 交接文档与关键资源
@@ -30,7 +30,7 @@
 - 组件 / 资源：`CadenceGlassBackdrop`、`LinenGlassScaffold`、`ChristmasSnowOverlay`、`LinenFloatingTabBar`、`LinenSegmentedPillRow`、`LinenSlider`、`LinenDatePickerDialog`、`CourseContextGlassSurface`、`WindowBlurBackdrop`、`CourseGlassActionMenu`、`ContinuousRoundedCornerShape`、`widget_inner_card_*.xml`、`widget_edge_auto.xml`
 - 测试：`CadenceGlassBackdropTest`、`LinenSliderMathTest`、`LinenDatePickerDialogTest`、`TransitionRefactorMathTest`、`CourseGlassActionMenuGeometryTest`、`ContinuousRoundedCornerShapeTest`、`TypographyFontSystemTest`、`FocusWidgetTextFormatterTest`
 
-## 2. 当前版本变更（1.7.5 → 1.9.6）
+## 2. 当前版本变更（1.7.5 → 1.9.7）
 
 - **1.8.0–1.9.0 · 全局实时背景模糊 P1–P3**
   - **自研零依赖硬件毛玻璃引擎**（`CadenceGlassBackdrop`）：API 31+ 单通 GPU 链式高斯模糊（`24–34dp`）+ Vibrancy 提色（浅色 `1.42×` / 深色 `1.52×`）+ 邻域过采样防黑边 + 左上漫反射与 45° 镜面微描边；`localPositionOf` 坐标换算兼容 `0.95×` 景深缩放；严格兄弟采样 + `isRecordingSource` 防 Vulkan 自引用锁；`0.5×` 半分辨率全屏模态遮罩模糊 `cadenceGlassScrim`；API < 31 / 减弱动态效果 / 关闭开关零开销回退。
@@ -67,6 +67,10 @@
   - **快速连点与跨页同步**：`CadenceRoot` 点击切页单一可取消 `tabSwitchJob` 立即取消旧 `animateScrollToPage` 并从当前位置直投新目标；新增 `isTapPagerDriven` 让点击切页期间底栏由 Pager 连续进度驱动（与 `PagerSnap` 完全同步），保留页面手滑跟手、底栏拖拽、3 档速度与移除动画。
   - **视觉细节**：深色选中胶囊描边改 `White 15% → 4% → Transparent` 顶亮底隐渐变；`LinenBottomDockScrim` 高度 `104dp → 120dp` + 多段缓动停靠点（玻璃开底部 95%/回退 100%）；黑白浅色外层表面 `#F3F3F7 → #FFFFFF`。
   - 新增 `TabDockGeometrySyncTest`（5 用例）+ 更新 `TabDockPaletteTest`；`testDebugUnitTest` 39 类 / 249 tests；PMW110 真机已验证深/浅渲染、连续快点 Today→Settings→Today 最终落位正确、跨页中间态胶囊与页面对应同步。
+- **1.9.7 · Tab 栏连续快点竞态修复 + 中点胶囊呼吸收缩**
+  - **点击跟手序号闸门**：新增 `ui/navigation/TapSwitchDriveGate.kt`（单调 `token` + `isDriven`），`CadenceRoot` 每次点击切页自增 `tapSwitchToken` 并捕获局部 `token`，`finally` 仅 `isCurrent(token)` 时释放 `isTapPagerDriven`，取消旧协程无法误清新任务标志；用户横向拖动 Pager（`settledPage == SETTINGS` 可介入区）与底栏拖拽介入时统一取消 `tabSwitchJob`、递增令牌并交还手势；拖拽松手/非点击切页统一走 `beginNonTapDriven` 清标志。
+  - **呼吸收缩几何**：`computeGeometry` 新增 `compactPillWidthPx` 与 `breathFactor`，`breath = 4 t (1-t)`（`t = smoothStep(frac)`，C¹ 连续），`pillWidth = lerp(selectedWidth, compactPillWidth, breath)`（`compact = 52dp` > 48dp 胶囊高度），中心按同一 `t` 在相邻整页静止中心插值；中点胶囊 52dp 居中落在两枚 21dp 图标之间，图标重叠比由 ~93% 降至 ~2.4%；速度拉伸按 `1 - breathFactor` 克制避免中点再次拉宽。
+  - 新增 `TapSwitchDriveGateTest`（3 用例）+ 更新 `TabDockGeometrySyncTest`（中点宽度/对称/低重叠、C¹ 边界、全区间边界合法）；`testDebugUnitTest` 40 类 / 253 tests；PMW110 真机验证快速连点落位正确、深浅渲染正常。
 
 ## 3. 当前能力基线
 
@@ -149,4 +153,5 @@ adb install -r app\build\outputs\apk\release\app-release.apk
 - **2026-12-19（1.9.3/1.9.4）**：性能优化——移除主背景源强制全屏录制、玻璃源滚动期隔帧节流（约 60Hz）、玻璃面本地模糊层降采样至 `0.25×`；PMW110 120Hz 真机模糊关 legacy Janky 降至 1.8%–8.0%，模糊开 GPU 中位耗时降至 ~3.3ms；Android CLI + Perfetto 轨迹确认仅 1 帧 App Deadline Missed；飘雪循环去 Dp 换算（独立 graphicsLayer 实验退化已回退）；`243 tests / 37 classes`，Release **1.9.4 / versionCode 80**。
 - **2026-12-19（1.9.5）**：底部悬浮 Tab 栏路线 B「极简深墨锚点」重构——外壳 56dp / 选中 90×48dp / 未选中 54dp；新增 Tab Dock 专属明暗语义 Token 与深色克制暗浮层；主题色温外描边 + 收紧阴影 + 92%–100% 底部渐隐遮罩；图标线宽与光学包围盒校准；`244 tests / 38 classes`，Release **1.9.5 / versionCode 81**。
 - **2026-12-19（1.9.6）**：底部 Tab 栏动效几何同步——单一连续几何源 + 总宽守恒 + 重叠比例反色着色 + 文字展开曲线 + 图标动态居中；删除 jump 状态机；点击切页底栏跟随 Pager 连续进度并支持快速连点抢占；深色描边顶亮底隐、120dp 多段缓动遮罩、黑白浅色外层 `#FFFFFF`；`249 tests / 39 classes`，Release **1.9.6 / versionCode 82**。
+- **2026-12-19（1.9.7）**：Tab 栏连续快点竞态修复（`TapSwitchDriveGate` 单调序号保护 `isTapPagerDriven`、Pager/底栏拖拽介入统一取消交接）+ 过渡中点胶囊呼吸收缩至 52dp（C¹ `4t(1-t)` 曲线、速度拉伸克制、中点图标重叠仅 ~2.4%）；`253 tests / 40 classes`，Release **1.9.7 / versionCode 83**。
 - **2026-12-19**：全应用中文去 AI 味精简（`1.6.7`）；全站过渡动效补齐与周选择器迁移（`1.6.8`）；死代码清理与 `LinenCobaltComponents` 拆分减重 1,022 行（`1.6.9`）；`LinenSlider` 防误触横拖 + 步进微调、外观页三分栏与小组件样式页去壁纸重构（`1.6.10`）；顶部日期指示精修与今日页 7 日条指尖跟手拖选（`1.6.11–1.6.12`）；全局圣诞北欧冬日装扮、冬日课卡色族、4 款小组件联动与 120Hz 双层夹心预烘焙柔光飘雪层（含 10s 微风呼吸、切页扫风惯性与浅色课表顶栏轻雪幕，真机录屏验收通过）；Release **1.7.5 / versionCode 73**，`227 tests / 35 classes` / 0 failures；随后全局实时背景模糊 P1–P3（`1.8.0–1.9.0`）；玻璃层不透明托底 + 半分辨率修复锐利穿透与顶/底栏去白晕（`1.9.1`）；滑块增量累加钳位与拇指临界阻尼修复；纯函数抽取 + 边界加固（`1.9.2 / versionCode 78`，`242 tests / 37 classes`）。
