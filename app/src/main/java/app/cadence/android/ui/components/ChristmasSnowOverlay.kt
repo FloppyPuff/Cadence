@@ -157,13 +157,15 @@ fun ChristmasSnowField(
 
     Canvas(modifier = modifier) {
         val t = controller.elapsedSeconds
-        val windImpulse = controller.windOffsetDp.dp.toPx()
+        val pxPerDp = density.density
+        val windImpulse = controller.windOffsetDp * pxPerDp
         val scheduleCalm = controller.scheduleCalmFactor
         val w = size.width
         val h = size.height
         if (w <= 1f || h <= 1f) return@Canvas
 
         val pad = 28.dp.toPx()
+        val curtainPad = 20.dp.toPx()
         val spanH = h + pad * 2f
         val topFadeDist = 48.dp.toPx()
         val bottomFadeDist = 84.dp.toPx()
@@ -171,9 +173,13 @@ fun ChristmasSnowField(
         val dockFadeInSpan = 34.dp.toPx()
         val headerCurtainHeight = 142.dp.toPx()
         val headerCurtainFadeOutTop = 94.dp.toPx()
+        val headerCurtainSpan = headerCurtainHeight + curtainPad
+        val headerTopFadeIn = 46.dp.toPx()
+        val headerBandLimit = 140.dp.toPx()
+        val microBottomFade = 22.dp.toPx()
 
         // 共享全局长周期微风场（约 10.5 秒主波 + 4.8 秒次波，呈现柔和斜飘的冬夜空气感）
-        val globalBreezePx = (sin(t * 0.60f) * 28f + sin(t * 1.31f + 1.4f) * 11f).dp.toPx()
+        val globalBreezePx = (sin(t * 0.60f) * 28f + sin(t * 1.31f + 1.4f) * 11f) * pxPerDp
         // 浅色背景层整体存在感温和提升 ~22%，扫一眼即可感知冬日下雪而不显脏吵
         val lightBackdropBoost = if (!isDark && layer == ChristmasSnowLayer.BACKGROUND) 1.22f else 1.0f
 
@@ -185,10 +191,9 @@ fun ChristmasSnowField(
             // 浅色课表顶栏轻雪幕：仅在浅色 + 课表页活跃时平滑浮现，零触碰课程区
             if (p.headerCurtainOnly && (isDark || scheduleCalm <= 0.01f)) continue
 
-            val fallSpeedPx = p.fallSpeedDp.dp.toPx()
+            val fallSpeedPx = p.fallSpeedDp * pxPerDp
             val y = if (p.headerCurtainOnly) {
-                val curtainSpan = headerCurtainHeight + 20.dp.toPx()
-                ((p.startY * curtainSpan + t * fallSpeedPx) % curtainSpan) - 20.dp.toPx()
+                ((p.startY * headerCurtainSpan + t * fallSpeedPx) % headerCurtainSpan) - curtainPad
             } else {
                 ((p.startY * spanH + t * fallSpeedPx) % spanH) - pad
             }
@@ -202,7 +207,7 @@ fun ChristmasSnowField(
             }
 
             // 课表页适度降噪（网格主体区略降密度，顶部留白区保持完整雪幕感）
-            val inTopHeaderBand = y < 140.dp.toPx()
+            val inTopHeaderBand = y < headerBandLimit
             val scheduleWeight = when {
                 p.headerCurtainOnly -> scheduleCalm
                 layer == ChristmasSnowLayer.BACKGROUND && p.calmOnSchedule && !inTopHeaderBand ->
@@ -210,13 +215,13 @@ fun ChristmasSnowField(
                 else -> 1f
             }
 
-            val localSwayPx = sin(t * p.swayFreq + p.phase) * p.swayAmpDp.dp.toPx()
+            val localSwayPx = sin(t * p.swayFreq + p.phase) * p.swayAmpDp * pxPerDp
             val breezeShift = (globalBreezePx + windImpulse) * p.depth
             val x = ((p.startX * w + localSwayPx + breezeShift) % w + w) % w
 
             // 逐粒子上下柔和渐隐（底部纯白微粒在最底缘 22dp 淡出；顶栏轻雪幕在进入课程网格前淡出）
             val edgeFade = if (p.headerCurtainOnly) {
-                val topIn = ((y + 20.dp.toPx()) / 46.dp.toPx()).coerceIn(0f, 1f)
+                val topIn = ((y + curtainPad) / headerTopFadeIn).coerceIn(0f, 1f)
                 val bottomOut = if (y > headerCurtainFadeOutTop) {
                     ((headerCurtainHeight - y) / (headerCurtainHeight - headerCurtainFadeOutTop)).coerceIn(0f, 1f)
                 } else {
@@ -224,7 +229,7 @@ fun ChristmasSnowField(
                 }
                 topIn * bottomOut
             } else {
-                val effectiveBottomFade = if (p.kind == SnowSpriteKind.PURE_WHITE_MICRO) 22.dp.toPx() else bottomFadeDist
+                val effectiveBottomFade = if (p.kind == SnowSpriteKind.PURE_WHITE_MICRO) microBottomFade else bottomFadeDist
                 when {
                     y < topFadeDist -> ((y + pad) / (topFadeDist + pad)).coerceIn(0f, 1f)
                     y > h - effectiveBottomFade -> ((h - y) / effectiveBottomFade).coerceIn(0f, 1f)
@@ -241,7 +246,7 @@ fun ChristmasSnowField(
             if (alpha <= 0.008f) continue
 
             val sprite = sprites.forKind(p.kind)
-            val drawDiameterPx = (p.sizeDp.dp.toPx()).roundToInt().coerceAtLeast(2)
+            val drawDiameterPx = (p.sizeDp * pxPerDp).roundToInt().coerceAtLeast(2)
             val half = drawDiameterPx / 2
 
             if (p.isCrystal) {

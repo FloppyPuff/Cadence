@@ -1,6 +1,6 @@
 # Cadence 项目状态
 
-> 更新：2026-12-19 · 分支 `feat/blur-ui-redesign`（基于 `main` `9289c8e`）· 当前版本 **1.9.3 / versionCode 79**（性能优化，未推送、未合并）
+> 更新：2026-12-19 · 分支 `feat/blur-ui-redesign`（基于 `main` `9289c8e`）· 当前版本 **1.9.4 / versionCode 80**（性能优化 + Android CLI/Perfetto 验证，未推送、未合并）
 
 ## 1. 当前快照
 
@@ -8,19 +8,19 @@
 | :--- | :--- |
 | 仓库 | https://github.com/FloppyPuff/Cadence（Public，默认 `main`） |
 | `main` | `9289c8e`（与 `origin/main` 同步，含 `1.6.7 → 1.7.5`） |
-| `feat/blur-ui-redesign`（当前） | 基于 `9289c8e`；P1–P3 背景模糊重构 + 1.9.1 修复 + 1.9.2 加固 + 1.9.3 性能优化均已本地提交，**待真机验收后经确认合并/推送** |
+| `feat/blur-ui-redesign`（当前） | 基于 `9289c8e`；P1–P3 背景模糊重构 + 1.9.1 修复 + 1.9.2 加固 + 1.9.3/1.9.4 性能优化均已本地提交，**待真机验收后经确认合并/推送** |
 | `feat/ui-design-optimization`（本地） | 关联 worktree `C:/Users/fjh28/orca/workspaces/Schedule/archerfish`，工作区干净，未设置上游 |
 | 工作区 | `D:/DesktopFolder/Code/Schedule`（当前分支）与上述 archerfish worktree |
 | 技术矩阵 | AGP `9.1.1` · Kotlin `2.4.10` · Compose BOM `2026.09.00`（`compose.ui 1.12.1` / `material3 1.4.0`）· `minSdk 26` / `targetSdk 35` / `compileSdk 37` · Java 17 |
 | 最新验证 | `testDebugUnitTest` **37 类 / 243 tests / 0 failures / 0 errors**；`assembleRelease`（含 `lintVitalRelease` + R8）**BUILD SUCCESSFUL**，零新增告警 |
-| APK | `app/build/outputs/apk/release/app-release.apk`（11,297,521 bytes / 10.77 MiB；`1.9.3` / `79`） |
-| 真机状态 | 1.9.2/1.9.3 已在 PMW110 部分验收：浅/深模式毛玻璃、滑块边界、今日页/回到今日、长按上下文菜单、周次底部抽屉、新建课程容器进出、移除动画降级、字体切换通过；1.9.3 性能优化已完成离线/模糊关对比与模糊开回归；小组件/其余交互动效待验收（见「下一步」） |
+| APK | `app/build/outputs/apk/release/app-release.apk`（11,297,521 bytes / 10.77 MiB；`1.9.4` / `80`） |
+| 真机状态 | 1.9.2–1.9.4 已在 PMW110 部分验收：浅/深模式毛玻璃、滑块边界、今日页/回到今日、长按上下文菜单、周次底部抽屉、新建课程容器进出、移除动画降级、字体切换通过；Perfetto 系统轨迹确认 1.9.3 仅 1 帧 App Deadline Missed；小组件/其余交互动效待验收（见「下一步」） |
 
 ### 局域网分享
 
-- 下载页：http://10.33.3.248:8080/hlutnrn3qi/ （当前 **1.9.3** / `79`）
-- 直链：http://10.33.3.248:8080/hlutnrn3qi/Cadence-1.9.3-release.apk
-- SHA-256：`BC7EB185A8286A0CCD23EB6B2D2EDF318CB5F8D2425E8FBCAC0DDE3B6643D5CB`
+- 下载页：http://10.33.3.248:8080/hlutnrn3qi/ （当前 **1.9.4** / `80`）
+- 直链：http://10.33.3.248:8080/hlutnrn3qi/Cadence-1.9.4-release.apk
+- SHA-256：`9882D57A1608DCEDCAA053AB55F5371791BDE62944F6233CF7A96BC07FD29CF9`
 - 服务目录：`%TEMP%\opencode\cadence-lan-share`（监听 `0.0.0.0:8080`，token `hlutnrn3qi`，`--public-host 10.33.3.248`，过滤 `198.18.*` fake-ip）
 
 ### 交接文档与关键资源
@@ -30,7 +30,7 @@
 - 组件 / 资源：`CadenceGlassBackdrop`、`LinenGlassScaffold`、`ChristmasSnowOverlay`、`LinenFloatingTabBar`、`LinenSegmentedPillRow`、`LinenSlider`、`LinenDatePickerDialog`、`CourseContextGlassSurface`、`WindowBlurBackdrop`、`CourseGlassActionMenu`、`ContinuousRoundedCornerShape`、`widget_inner_card_*.xml`、`widget_edge_auto.xml`
 - 测试：`CadenceGlassBackdropTest`、`LinenSliderMathTest`、`LinenDatePickerDialogTest`、`TransitionRefactorMathTest`、`CourseGlassActionMenuGeometryTest`、`ContinuousRoundedCornerShapeTest`、`TypographyFontSystemTest`、`FocusWidgetTextFormatterTest`
 
-## 2. 当前版本变更（1.7.5 → 1.9.3）
+## 2. 当前版本变更（1.7.5 → 1.9.4）
 
 - **1.8.0–1.9.0 · 全局实时背景模糊 P1–P3**
   - **自研零依赖硬件毛玻璃引擎**（`CadenceGlassBackdrop`）：API 31+ 单通 GPU 链式高斯模糊（`24–34dp`）+ Vibrancy 提色（浅色 `1.42×` / 深色 `1.52×`）+ 邻域过采样防黑边 + 左上漫反射与 45° 镜面微描边；`localPositionOf` 坐标换算兼容 `0.95×` 景深缩放；严格兄弟采样 + `isRecordingSource` 防 Vulkan 自引用锁；`0.5×` 半分辨率全屏模态遮罩模糊 `cadenceGlassScrim`；API < 31 / 减弱动态效果 / 关闭开关零开销回退。
@@ -50,6 +50,10 @@
   - **滚动期源层录制节流**：新增 `MainGlassScrollTracker.isScrolling`、`CadenceGlassBackdropState.activeScrollProvider` 与纯函数 `shouldThrottleGlassSourceRecord`，滚动期间全屏源层重录由 120Hz 降至约 60Hz（跳过隔帧），静止/滚动结束立刻强制刷新最终帧；覆盖主壳 Dock、周课表星期栏/课表页、「回到今天」、设置顶栏。长按上下文菜单截帧仍与滚动后最终画面一致。
   - **玻璃面模糊层降采样**：`GLASS_SURFACE_RECORD_DOWNSCALE` 由 `0.5×` 调至 `0.25×`（按比例缩放模糊半径，等效视觉半径不变），单面 RenderEffect 模糊像素量降约 75%；真机滑动手势 `gfxinfo` 模糊开 GPU `issueDraw→swapBuffers` 中位数约 `3.29ms`（优化前 `3.73ms`），整帧中位数 `~10.8ms`，p90 `~12.6ms`，modern Janky 0%–0.9%。
   - 新增 `shouldThrottleGlassSourceRecord` 单测；`testDebugUnitTest` 37 类 / 243 tests。
+- **1.9.4 · Android CLI / Perfetto 性能验证与飘雪微调**
+  - 使用 `android profiler systemtrace`（graphics + cpu 预设）抓取 PMW110 8 秒系统轨迹并用 PerfettoSQL 分析（app 进程 783 帧，平均 9.49ms，最大 16.1ms）：`Compose:recompose` 仅 8 次（8 秒内），主线程 `traversal` 平均 1.44ms、`Record View#draw()` 平均 0.57ms；瓶颈集中在 RenderThread `Drawing` 平均 4.87ms。FrameTimeline 判定 **仅 1 帧 `App Deadline Missed`**（0.13%），244 帧 `Buffer Stuffing` 与 SurfaceFlinger 在 `NextFrameInterval 120Hz/60Hz` 间切换有关；其余 532 帧为正常。`gfxinfo` 的 legacy Janky 高比例不能等同于应用掉帧。
+  - `ChristmasSnowOverlay` 循环内 `.dp.toPx()` 全部换成预计算 `pxPerDp` 乘法，降低每帧飘雪算力开销；尝试给飘雪加独立 `graphicsLayer` 隔离，但 Perfetto 复测发现帧均耗时由 9.49ms 退化到 12.25ms、Buffer Stuffing 增至 676 帧且新增每帧 `149x314` Mask 纹理上传，已回退该方案。
+  - 另用 `android analyze --analysis optimization` 校验 Release APK：R8 Full Mode 开启、85.04% 混淆、未压缩 Dex 5.47MB。
 
 ## 3. 当前能力基线
 
@@ -86,7 +90,7 @@
 
 1. **PMW110 真机验收（优先）**
    - 已通过（1.9.2，2026-12-19）：周课表星期栏滚动时下方课程虚化为柔和色雾（浅/深）；设置顶栏毛玻璃；课程详情底栏无白线/左上白晕；Dock 浅/深玻璃；外观滑块拖过右端点后反向立刻下降（100% → 88%，无越界欠账，拇指不出卡片，已恢复 100%）；今日页日期栏与「回到今日」胶囊玻璃；长按课程上下文菜单（底图整屏虚化 + 玻璃菜单卡）；周次选择底部抽屉（整屏虚化 + 玻璃抽屉）；新建课程容器变换打开/返回无残影；系统 `animator_duration_scale=0` 时正常回退纯色顶栏（已恢复 1）；`Google Sans` / `Space Grotesk` 切换实时生效（已恢复 Space Grotesk）；深浅模式、字体、模糊开关均已恢复原状。
-   - 1.9.3 性能结果（PMW110，120Hz，`input swipe` 后立即取 `framestats` 避免 120 帧环形缓冲被空闲飘雪帧冲刷）：模糊开 3 轮 50th 10–11ms / 90th 13ms / 95th 13–14ms / 99th 13–14ms，legacy Janky 34.8%–48.2%，modern Janky 0%–0.9%；模糊关 3 轮 50th 10ms / 90th 11–12ms，legacy Janky 1.8%–8.0%（已达标）。模糊开 legacy 仍高于 `<= 10%` 旧基线（圣诞飘雪持续动画 + 玻璃面两处实时 RenderEffect 共同占 GPU），如后续仍需压榨可考虑降低 `blurRadiusDp` / 滚动中进一步降低刷新源层频率。
+   - 1.9.3/1.9.4 性能结论：`gfxinfo` 模糊关 3 轮 legacy Janky 1.8%–8.0%（达标）；模糊开 3 轮 50th 10–11ms / 90th 13ms / legacy 34.8%–48.2% / modern 0%–0.9%。Perfetto 系统轨迹证明应用真正迟到帧仅 1 帧（其余 `Buffer Stuffing` 来自 SurfaceFlinger 刷新率切换），无需再为 legacy 口径牺牲毛玻璃观感；如需进一步省电可评估飘雪在静止/低电量时降低帧率。
    - 待验收：4 款 Glance 小组件（本次桌面页未定位到已添加实例）浅/深切换、三 Tab `PagerSnap`、果冻跟手、上下文菜单按住拖拽橡皮筋、分段滑块、3D 倾斜、多 Session 抢占、预测性返回手势、弹窗退场、1.9.3 浅/深毛玻璃视觉抽查（已抽查浅色课表/上下文菜单，待抽查今日页与二级页）。
 2. 真机通过后把结论追加到本文件，并按需重打 `assembleDebug` / `assembleHarness`。
 3. 合并 / 推送 `feat/blur-ui-redesign` 前须用户明确同意，先 `git fetch origin` 并核对 `git status -sb`。
@@ -129,5 +133,5 @@ adb install -r app\build\outputs\apk\release\app-release.apk
 - **2026-12-15**：跨 Agent 主题 / 动效 / 2×2 小组件刷新合入 `9ebdf51`；深链冷启动直达与返程收起对齐；流体云自愈验收通过。
 - **2026-12-16**：连续圆角 / 日期选择器 / 2×2 小组件重做；Space Grotesk、分段滑块物理与 `SEGMENT` 触感；作息模板列表与编辑弹窗对齐；弹窗退场快照化修复触控空窗；Release v34。
 - **2026-12-17**：容器变换多 Session 并行、临界阻尼弹簧（Enter `0.285s` / Exit `0.335s`，ELEGANT `1.18x`）、预测性返回边缘重影修复；4 款小组件日/夜双色；上下文菜单无底栏截帧 + `CourseContextGlassSurface`；Jelly / 跟手物理与 `motionPressScale` 重构；三阶段连体卡片 / 无横线 / 滚动触发顶栏边界重构；长按聚光双层描边；上述改动合入 `d50f2f4` 并推送 `main`；课程详情页精修、像素收口与主题切换容器残影修复；三 Tab `PagerSnap` 统一；Space Grotesk / Google Sans Flex 字体切换；今日页双版式精修与暗色 Chronos Hero 零描边重构；课程详情删除圆钮去描边；新建课程去描边、课表课程块零描边重设计、大圆角引导条适配与滚动顶部柔和渐隐；长按选中态右下角圆头白色角标；时空折叠已完成时段独立胶囊行重排；Release **1.6.6 / versionCode 61**，`227 tests / 35 classes` / 0 failures。
-- **2026-12-19（1.9.3）**：性能优化——移除主背景源强制全屏录制、玻璃源滚动期隔帧节流（约 60Hz）、玻璃面本地模糊层降采样至 `0.25×`；PMW110 120Hz 真机模糊关 legacy Janky 降至 1.8%–8.0%，模糊开 GPU 中位耗时降至 ~3.3ms，`243 tests / 37 classes`，Release **1.9.3 / versionCode 79**。
+- **2026-12-19（1.9.3/1.9.4）**：性能优化——移除主背景源强制全屏录制、玻璃源滚动期隔帧节流（约 60Hz）、玻璃面本地模糊层降采样至 `0.25×`；PMW110 120Hz 真机模糊关 legacy Janky 降至 1.8%–8.0%，模糊开 GPU 中位耗时降至 ~3.3ms；Android CLI + Perfetto 轨迹确认仅 1 帧 App Deadline Missed；飘雪循环去 Dp 换算（独立 graphicsLayer 实验退化已回退）；`243 tests / 37 classes`，Release **1.9.4 / versionCode 80**。
 - **2026-12-19**：全应用中文去 AI 味精简（`1.6.7`）；全站过渡动效补齐与周选择器迁移（`1.6.8`）；死代码清理与 `LinenCobaltComponents` 拆分减重 1,022 行（`1.6.9`）；`LinenSlider` 防误触横拖 + 步进微调、外观页三分栏与小组件样式页去壁纸重构（`1.6.10`）；顶部日期指示精修与今日页 7 日条指尖跟手拖选（`1.6.11–1.6.12`）；全局圣诞北欧冬日装扮、冬日课卡色族、4 款小组件联动与 120Hz 双层夹心预烘焙柔光飘雪层（含 10s 微风呼吸、切页扫风惯性与浅色课表顶栏轻雪幕，真机录屏验收通过）；Release **1.7.5 / versionCode 73**，`227 tests / 35 classes` / 0 failures；随后全局实时背景模糊 P1–P3（`1.8.0–1.9.0`）；玻璃层不透明托底 + 半分辨率修复锐利穿透与顶/底栏去白晕（`1.9.1`）；滑块增量累加钳位与拇指临界阻尼修复；纯函数抽取 + 边界加固（`1.9.2 / versionCode 78`，`242 tests / 37 classes`）。
