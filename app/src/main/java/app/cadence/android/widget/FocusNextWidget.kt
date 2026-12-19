@@ -566,8 +566,12 @@ private fun FocusEmptyCard(
     } else {
         null
     }
-    val contentPaddingH = if (compact) 9.dp else 11.dp
-    val contentPaddingV = if (compact) 7.dp else 10.dp
+    val widgetWidth = LocalSize.current.width
+    // 2×2 桌面格在 ColorOS 上约 135–150dp 宽：高度未必触发 compact，但横向必须按窄卡处理，
+    // 否则底行双胶囊会顶出内卡片右边界造成右侧灰底被裁切。
+    val narrow = compact || widgetWidth < 170.dp
+    val contentPaddingH = if (narrow) 9.dp else 11.dp
+    val contentPaddingV = if (compact) 7.dp else if (narrow) 8.dp else 10.dp
 
     Box(
         modifier = modifier
@@ -586,13 +590,20 @@ private fun FocusEmptyCard(
                 )
                 val trimmedRoom = next.room.trim()
                 val splitRoomParts = splitRoom(trimmedRoom)
-                val displayRoomPrefix = truncateByVisualWidth(splitRoomParts.first, ROOM_PREFIX_MAX_UNITS)
-                val displayRoomMain = truncateByVisualWidth(splitRoomParts.second, ROOM_MAIN_MAX_UNITS)
+                val displayRoomPrefix = truncateByVisualWidth(
+                    splitRoomParts.first,
+                    if (narrow) 4 else ROOM_PREFIX_MAX_UNITS,
+                )
+                val roomMainLength = splitRoomParts.second.length
+                val displayRoomMain = truncateByVisualWidth(
+                    splitRoomParts.second,
+                    if (narrow) 6 else ROOM_MAIN_MAX_UNITS,
+                )
                 val trimmedTeacher = next.teacher.trim()
                 // 2×2 窄宽度下只放下开始时间，避免「下节 · 明天」被时间范围挤成省略号；
                 // 用户横向拉宽到 200dp 以上再展示完整起止时间。
                 val showTimeRange = !compact &&
-                    LocalSize.current.width >= 200.dp &&
+                    widgetWidth >= 200.dp &&
                     next.endTimeText.isNotBlank()
                 val timeRangeText = if (showTimeRange) {
                     "${next.startTimeText}–${next.endTimeText}"
@@ -689,27 +700,30 @@ private fun FocusEmptyCard(
 
                 Spacer(GlanceModifier.defaultWeight())
 
-                // 底行：楼栋前缀 + 大号教室胶囊（左）与节次胶囊（右），两侧对称填满
+                // 底行：教室胶囊吃满剩余宽度（右侧固定节次胶囊 + 4dp 间距），保证右侧圆角完整落在内卡片内。
                 Row(
                     modifier = GlanceModifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
+                    val showSection = next.sectionRange.isNotBlank() &&
+                        visualWidthUnits(trimmedRoom) <= EMPTY_ROOM_SECTION_MAX_VISUAL_WIDTH
                     if (trimmedRoom.isNotBlank()) {
                         val roomBaseSize = when {
-                            splitRoomParts.second.length <= 5 -> 14.5f
-                            splitRoomParts.second.length <= 8 -> 13f
-                            else -> 11.5f
+                            roomMainLength <= 5 -> if (narrow) 13f else 14.5f
+                            roomMainLength <= 8 -> if (narrow) 11.5f else 13f
+                            else -> if (narrow) 10f else 11.5f
                         }
                         val roomFontSize = (roomBaseSize + fontDelta)
-                            .let { if (compact) it.coerceAtMost(14.5f) else it }
-                            .coerceAtLeast(10f)
+                            .let { if (narrow) it.coerceAtMost(13.5f) else it }
+                            .coerceAtLeast(9.5f)
                         Row(
                             modifier = GlanceModifier
+                                .defaultWeight()
                                 .cornerRadius(10.dp)
                                 .background(if (next.isLab) labSoft else capsuleBg)
                                 .padding(
-                                    horizontal = if (compact) 8.dp else 9.dp,
-                                    vertical = if (compact) 4.dp else 5.dp,
+                                    horizontal = if (narrow) 6.dp else 9.dp,
+                                    vertical = if (narrow) 4.dp else 5.dp,
                                 ),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
@@ -718,12 +732,13 @@ private fun FocusEmptyCard(
                                     text = displayRoomPrefix,
                                     style = TextStyle(
                                         color = if (next.isLab) labAccent else palette.textSecondary,
-                                        fontSize = (9.5f + fontDelta).coerceAtLeast(8.5f).sp,
+                                        fontSize = ((if (narrow) 9f else 9.5f) + fontDelta)
+                                            .coerceAtLeast(8.5f).sp,
                                         fontWeight = FontWeight.Bold,
                                     ),
                                     maxLines = 1,
                                 )
-                                Spacer(GlanceModifier.width(3.dp))
+                                Spacer(GlanceModifier.width(if (narrow) 2.dp else 3.dp))
                             }
                             Text(
                                 text = displayRoomMain,
@@ -736,23 +751,27 @@ private fun FocusEmptyCard(
                                 maxLines = 1,
                             )
                         }
+                    } else {
+                        Spacer(GlanceModifier.defaultWeight())
                     }
-                    Spacer(GlanceModifier.defaultWeight())
-                    if (next.sectionRange.isNotBlank() &&
-                        visualWidthUnits(trimmedRoom) <= EMPTY_ROOM_SECTION_MAX_VISUAL_WIDTH
-                    ) {
+                    if (showSection) {
+                        Spacer(GlanceModifier.width(4.dp))
                         Row(
                             modifier = GlanceModifier
                                 .cornerRadius(8.dp)
                                 .background(capsuleBg)
-                                .padding(horizontal = 7.dp, vertical = if (compact) 4.dp else 5.dp),
+                                .padding(
+                                    horizontal = if (narrow) 5.dp else 7.dp,
+                                    vertical = if (narrow) 4.dp else 5.dp,
+                                ),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             Text(
                                 text = next.sectionRange,
                                 style = TextStyle(
                                     color = palette.textSecondary,
-                                    fontSize = (9.5f + fontDelta).coerceAtLeast(8.5f).sp,
+                                    fontSize = ((if (narrow) 8.5f else 9.5f) + fontDelta)
+                                        .coerceAtLeast(8f).sp,
                                     fontFamily = FontFamily.Monospace,
                                     fontWeight = FontWeight.Bold,
                                 ),
