@@ -1,5 +1,6 @@
 package app.cadence.android.ui.components
 
+import android.os.Build
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.snap
@@ -204,17 +205,28 @@ fun LinenModalDialog(
         }
     }
 
-    val maxScrimOpacity = if (colors.isDark) 0.52f else 0.28f
+    val fallbackScrimOpacity = if (colors.isDark) 0.52f else 0.28f
+    val glassScrimOpacity = if (colors.isDark) 0.38f else 0.16f
     val dialogContainerColor = colors.card
+    val dialogBackdrop = LocalGlassBackdrop.current
+    val useGlassDialog = dialogBackdrop != null &&
+        LocalGlassBlurEnabled.current &&
+        !motionOff &&
+        Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
 
     Box(
         modifier = modifier
             .fillMaxSize()
             // 高于共享 BottomSheet 的 zIndex(40f)，确保从抽屉内打开的弹窗始终浮在最上层
             .zIndex(50f)
-            .drawBehind {
-                drawRect(Color.Black.copy(alpha = maxScrimOpacity * scrimAlphaState.value))
-            },
+            .cadenceGlassScrim(
+                backdrop = dialogBackdrop,
+                blurRadiusDp = 22.dp,
+                scrimColor = Color.Black,
+                scrimMaxAlpha = glassScrimOpacity,
+                fallbackScrimMaxAlpha = fallbackScrimOpacity,
+                activeAlphaProvider = { scrimAlphaState.value },
+            ),
     ) {
         Box(
             modifier = Modifier
@@ -252,8 +264,21 @@ fun LinenModalDialog(
                             }
                             drawLayer(cardSnapshotLayer)
                         }
-                        .clip(LinenCobaltRadius.DialogShape)
-                        .background(dialogContainerColor)
+                        .then(
+                            if (useGlassDialog) {
+                                Modifier.cadenceGlassSurface(
+                                    shape = LinenCobaltRadius.DialogShape,
+                                    preset = CadenceGlassPreset.DIALOG,
+                                    backdrop = dialogBackdrop,
+                                    elevation = 20.dp,
+                                    tintColor = dialogContainerColor,
+                                )
+                            } else {
+                                Modifier
+                                    .clip(LinenCobaltRadius.DialogShape)
+                                    .background(dialogContainerColor)
+                            },
+                        )
                         .clickable(
                             interactionSource = remember { MutableInteractionSource() },
                             indication = null,

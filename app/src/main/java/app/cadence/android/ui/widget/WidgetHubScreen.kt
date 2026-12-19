@@ -60,6 +60,7 @@ import app.cadence.android.ui.components.LinenCompactTonalButton
 import app.cadence.android.ui.components.LinenGroupedCard
 import app.cadence.android.ui.components.LinenPill
 import app.cadence.android.ui.components.LinenPillTone
+import app.cadence.android.ui.components.LinenGlassScaffold
 import app.cadence.android.ui.components.LinenSecondaryTopBar
 import app.cadence.android.ui.components.LinenStatusBadge
 import app.cadence.android.ui.components.LinenStatusBadgeTone
@@ -206,37 +207,36 @@ fun WidgetHubScreen(
         onToast("长按桌面空白处，在「小组件」中添加 Cadence", false)
     }
 
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(colors.paper),
-    ) {
-        LinenSecondaryTopBar(
-            title = "桌面小组件",
-            onBack = onBack,
-            showDivider = showTopDivider,
-            actions = {
-                LinenTopBarIconButton(
-                    icon = CadenceLineIcons.Refresh,
-                    contentDescription = "刷新全部小组件",
-                    onClick = {
-                        scope.launch {
-                            WidgetRefreshHelper.refreshAll(context)
-                            WidgetUpdateScheduler.scheduleNextTick(context)
-                            haptics.confirm()
-                            onToast("已刷新小组件", false)
-                        }
-                    },
-                )
-            },
-        )
-
+    LinenGlassScaffold(
+        scrollInvalidationProvider = { scrollState.value },
+        topBar = {
+            LinenSecondaryTopBar(
+                title = "桌面小组件",
+                onBack = onBack,
+                showDivider = showTopDivider,
+                actions = {
+                    LinenTopBarIconButton(
+                        icon = CadenceLineIcons.Refresh,
+                        contentDescription = "刷新全部小组件",
+                        onClick = {
+                            scope.launch {
+                                WidgetRefreshHelper.refreshAll(context)
+                                WidgetUpdateScheduler.scheduleNextTick(context)
+                                haptics.confirm()
+                                onToast("已刷新小组件", false)
+                            }
+                        },
+                    )
+                },
+            )
+        },
+    ) { topBarHeight, _ ->
         Column(
             modifier = Modifier
-                .fillMaxWidth()
-                .weight(1f)
+                .fillMaxSize()
                 .linenEdgeArrivalHaptics(scrollState)
                 .verticalScroll(scrollState)
+                .padding(top = topBarHeight)
                 .padding(horizontal = LinenCobaltSpacing.margin, vertical = 16.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {

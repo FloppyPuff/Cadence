@@ -56,6 +56,7 @@ import app.cadence.android.ui.components.LinenModalDialog
 import app.cadence.android.ui.components.LinenPrimaryButton
 import app.cadence.android.ui.components.LinenRuledSectionHead
 import app.cadence.android.ui.components.LinenSecondaryButton
+import app.cadence.android.ui.components.LinenGlassScaffold
 import app.cadence.android.ui.components.LinenSecondaryTopBar
 import app.cadence.android.ui.components.linenEdgeArrivalHaptics
 import app.cadence.android.ui.components.rememberShowTopDivider
@@ -248,27 +249,219 @@ fun ImportExportScreen(
 
     val todayStamp = remember { LocalDate.now().format(DateTimeFormatter.BASIC_ISO_DATE) }
 
-    Box(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(colors.paper),
-    ) {
-        Column(modifier = Modifier.fillMaxSize()) {
+    LinenGlassScaffold(
+        scrollInvalidationProvider = { scrollState.value },
+        topBar = {
             LinenSecondaryTopBar(
                 title = "导入与备份",
                 onBack = onBack,
                 showDivider = showTopDivider,
             )
-
-            Column(
+        },
+        overlays = {
+            // 处理中遮罩（柔和淡入淡出 + 卡片轻缩放）
+            AnimatedVisibility(
+                visible = isBusy,
+                enter = cadenceFadeEnter(CadenceMotion.Spatial.Micro),
+                exit = cadenceFadeExit(CadenceMotion.Spatial.Micro),
                 modifier = Modifier
-                    .fillMaxWidth()
-                    .weight(1f)
-                    .linenEdgeArrivalHaptics(scrollState)
-                    .verticalScroll(scrollState)
-                    .padding(horizontal = LinenCobaltSpacing.margin, vertical = 16.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
+                    .fillMaxSize()
+                    .zIndex(5f),
             ) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(colors.paper.copy(alpha = 0.82f))
+                        .clickable(
+                            interactionSource = remember { MutableInteractionSource() },
+                            indication = null,
+                            onClick = {},
+                        ),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    LinenGroupedCard(
+                        modifier = Modifier
+                            .padding(horizontal = 40.dp)
+                            .animateEnterExit(
+                                enter = cadenceScaleFadeEnter(0.94f, CadenceMotion.Spatial.Micro),
+                                exit = cadenceScaleFadeExit(0.96f, CadenceMotion.Spatial.Micro),
+                            ),
+                    ) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(24.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                        ) {
+                            CircularProgressIndicator(
+                                color = colors.cobalt,
+                                strokeWidth = 2.5.dp,
+                                modifier = Modifier.size(30.dp),
+                            )
+                            Spacer(Modifier.height(14.dp))
+                            Text(
+                                text = busyMessage,
+                                color = colors.ink,
+                                style = LinenCobaltTypography.body,
+                            )
+                        }
+                    }
+                }
+            }
+
+            // 二级流程：PDF 解析结果人工校验页（保留底层滚动状态 + 统一容器曲线过渡）
+            AnimatedVisibility(
+                visible = pendingPdfResult != null,
+                enter = if (reducedMotion) {
+                    fadeIn(tween(CadenceMotion.REDUCED_MOTION_FADE_MS))
+                } else {
+                    slideInHorizontally(
+                        initialOffsetX = { (it * 0.08f).roundToInt() },
+                        animationSpec = CadenceMotion.spatialSpecIntOffset(
+                            CadenceMotion.Spatial.ContainerEnter,
+                            effectiveSpeed,
+                        ),
+                    ) + fadeIn(
+                        CadenceMotion.Effects.enterSpec(
+                            effectiveSpeed,
+                            CadenceMotion.Spatial.ContainerEnter,
+                        ),
+                    )
+                },
+                exit = if (reducedMotion) {
+                    fadeOut(tween(CadenceMotion.REDUCED_MOTION_FADE_MS))
+                } else {
+                    slideOutHorizontally(
+                        targetOffsetX = { (it * 0.08f).roundToInt() },
+                        animationSpec = CadenceMotion.spatialSpecIntOffset(
+                            CadenceMotion.Spatial.ContainerExit,
+                            effectiveSpeed,
+                        ),
+                    ) + fadeOut(
+                        CadenceMotion.Effects.exitSpec(
+                            effectiveSpeed,
+                            CadenceMotion.Spatial.ContainerExit,
+                        ),
+                    )
+                },
+                modifier = Modifier
+                    .fillMaxSize()
+                    .zIndex(6f),
+            ) {
+                val pdfResult = lastPdfResult
+                if (pdfResult != null) {
+                    PdfImportReviewScreen(
+                        parseResult = pdfResult,
+                        activeScheduleName = activeSchedule?.name ?: "当前课表",
+                        onBack = { pendingPdfResult = null },
+                        onImportToCurrent = { items, mergeSame ->
+                            val targetId = activeSchedule?.id
+                            onImportParsedCourses(items, targetId, null, mergeSame) {
+                                pendingPdfResult = null
+                                haptics.confirm()
+                                onCelebrateSuccess("已导入 ${items.size} 节课程")
+                                onBack()
+                            }
+                        },
+                        onImportAsNew = { items, newName, mergeSame ->
+                            onImportParsedCourses(items, null, newName, mergeSame) {
+                                pendingPdfResult = null
+                                haptics.confirm()
+                                onCelebrateSuccess("已新建「$newName」并导入 ${items.size} 节课程")
+                                onBack()
+                            }
+                        },
+                        onValidationError = { msg -> onToast(msg, true) },
+                    )
+                }
+            }
+
+            // JSON 恢复模式选择弹窗（覆盖恢复 vs 增量合并）
+            val restorePayload = pendingRestorePayload
+            LinenModalDialog(
+                visible = restorePayload != null,
+                onDismissRequest = { pendingRestorePayload = null },
+                title = "恢复备份",
+                dismissButton = {
+                    LinenSecondaryButton(
+                        text = "取消",
+                        onClick = {
+                            haptics.click()
+                            pendingRestorePayload = null
+                        },
+                    )
+                },
+                confirmButton = {
+                    LinenSecondaryButton(
+                        text = "覆盖恢复",
+                        isDanger = true,
+                        onClick = {
+                            val payload = restorePayload ?: return@LinenSecondaryButton
+                            pendingRestorePayload = null
+                            isBusy = true
+                            busyMessage = "正在恢复数据…"
+                            scope.launch {
+                                val res = onRestoreJsonBackup(payload, BackupRestoreMode.OVERWRITE)
+                                isBusy = false
+                                res.fold(
+                                    onSuccess = { count ->
+                                        haptics.confirm()
+                                        onCelebrateSuccess("已恢复 $count 个课表")
+                                    },
+                                    onFailure = { e ->
+                                        haptics.reject()
+                                        onToast("恢复失败：${e.message ?: "写入出错"}", true)
+                                    },
+                                )
+                            }
+                        },
+                    )
+                },
+            ) {
+                if (restorePayload != null) {
+                    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                        Text(
+                            text = "包含 ${restorePayload.schedules.size} 个课表、${restorePayload.courses.size} 门课程、${restorePayload.templates.size} 套作息和 ${restorePayload.swaps.size} 条调休。",
+                            color = colors.secondary,
+                            style = LinenCobaltTypography.body,
+                        )
+                        LinenPrimaryButton(
+                            text = "合并导入（保留现有课表）",
+                            onClick = {
+                                pendingRestorePayload = null
+                                isBusy = true
+                                busyMessage = "正在合并数据…"
+                                scope.launch {
+                                    val res = onRestoreJsonBackup(restorePayload, BackupRestoreMode.MERGE)
+                                    isBusy = false
+                                    res.fold(
+                                        onSuccess = { count ->
+                                            haptics.confirm()
+                                            onCelebrateSuccess("已合并 $count 个课表")
+                                        },
+                                        onFailure = { e ->
+                                            haptics.reject()
+                                            onToast("合并失败：${e.message ?: "写入出错"}", true)
+                                        },
+                                    )
+                                }
+                            },
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                    }
+                }
+            }
+        },
+    ) { topBarHeight, _ ->
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .linenEdgeArrivalHaptics(scrollState)
+                .verticalScroll(scrollState)
+                .padding(top = topBarHeight)
+                .padding(horizontal = LinenCobaltSpacing.margin, vertical = 16.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
                 Column(modifier = Modifier.widthIn(max = 560.dp).fillMaxWidth()) {
                     // 卡片 1：PDF 课表导入
                     LinenRuledSectionHead(title = "课表导入")
@@ -352,198 +545,4 @@ fun ImportExportScreen(
                 Spacer(Modifier.navigationBarsPadding().height(36.dp))
             }
         }
-
-        // 处理中遮罩（柔和淡入淡出 + 卡片轻缩放）
-        AnimatedVisibility(
-            visible = isBusy,
-            enter = cadenceFadeEnter(CadenceMotion.Spatial.Micro),
-            exit = cadenceFadeExit(CadenceMotion.Spatial.Micro),
-            modifier = Modifier
-                .fillMaxSize()
-                .zIndex(3f),
-        ) {
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .background(colors.paper.copy(alpha = 0.82f))
-                    .clickable(
-                        interactionSource = remember { MutableInteractionSource() },
-                        indication = null,
-                        onClick = {},
-                    ),
-                contentAlignment = Alignment.Center,
-            ) {
-                LinenGroupedCard(
-                    modifier = Modifier
-                        .padding(horizontal = 40.dp)
-                        .animateEnterExit(
-                            enter = cadenceScaleFadeEnter(0.94f, CadenceMotion.Spatial.Micro),
-                            exit = cadenceScaleFadeExit(0.96f, CadenceMotion.Spatial.Micro),
-                        ),
-                ) {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(24.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                    ) {
-                        CircularProgressIndicator(
-                            color = colors.cobalt,
-                            strokeWidth = 2.5.dp,
-                            modifier = Modifier.size(30.dp),
-                        )
-                        Spacer(Modifier.height(14.dp))
-                        Text(
-                            text = busyMessage,
-                            color = colors.ink,
-                            style = LinenCobaltTypography.body,
-                        )
-                    }
-                }
-            }
-        }
-
-        // 二级流程：PDF 解析结果人工校验页（保留底层滚动状态 + 统一容器曲线过渡）
-        AnimatedVisibility(
-            visible = pendingPdfResult != null,
-            enter = if (reducedMotion) {
-                fadeIn(tween(CadenceMotion.REDUCED_MOTION_FADE_MS))
-            } else {
-                slideInHorizontally(
-                    initialOffsetX = { (it * 0.08f).roundToInt() },
-                    animationSpec = CadenceMotion.spatialSpecIntOffset(
-                        CadenceMotion.Spatial.ContainerEnter,
-                        effectiveSpeed,
-                    ),
-                ) + fadeIn(
-                    CadenceMotion.Effects.enterSpec(
-                        effectiveSpeed,
-                        CadenceMotion.Spatial.ContainerEnter,
-                    ),
-                )
-            },
-            exit = if (reducedMotion) {
-                fadeOut(tween(CadenceMotion.REDUCED_MOTION_FADE_MS))
-            } else {
-                slideOutHorizontally(
-                    targetOffsetX = { (it * 0.08f).roundToInt() },
-                    animationSpec = CadenceMotion.spatialSpecIntOffset(
-                        CadenceMotion.Spatial.ContainerExit,
-                        effectiveSpeed,
-                    ),
-                ) + fadeOut(
-                    CadenceMotion.Effects.exitSpec(
-                        effectiveSpeed,
-                        CadenceMotion.Spatial.ContainerExit,
-                    ),
-                )
-            },
-            modifier = Modifier
-                .fillMaxSize()
-                .zIndex(4f),
-        ) {
-            val pdfResult = lastPdfResult
-            if (pdfResult != null) {
-                PdfImportReviewScreen(
-                    parseResult = pdfResult,
-                    activeScheduleName = activeSchedule?.name ?: "当前课表",
-                    onBack = { pendingPdfResult = null },
-                    onImportToCurrent = { items, mergeSame ->
-                        val targetId = activeSchedule?.id
-                        onImportParsedCourses(items, targetId, null, mergeSame) {
-                            pendingPdfResult = null
-                            haptics.confirm()
-                            onCelebrateSuccess("已导入 ${items.size} 节课程")
-                            onBack()
-                        }
-                    },
-                    onImportAsNew = { items, newName, mergeSame ->
-                        onImportParsedCourses(items, null, newName, mergeSame) {
-                            pendingPdfResult = null
-                            haptics.confirm()
-                            onCelebrateSuccess("已新建「$newName」并导入 ${items.size} 节课程")
-                            onBack()
-                        }
-                    },
-                    onValidationError = { msg -> onToast(msg, true) },
-                )
-            }
-        }
-
-        // JSON 恢复模式选择弹窗（覆盖恢复 vs 增量合并）
-        val restorePayload = pendingRestorePayload
-        LinenModalDialog(
-            visible = restorePayload != null,
-            onDismissRequest = { pendingRestorePayload = null },
-            title = "恢复备份",
-            dismissButton = {
-                LinenSecondaryButton(
-                    text = "取消",
-                    onClick = {
-                        haptics.click()
-                        pendingRestorePayload = null
-                    },
-                )
-            },
-            confirmButton = {
-                LinenSecondaryButton(
-                    text = "覆盖恢复",
-                    isDanger = true,
-                    onClick = {
-                        val payload = restorePayload ?: return@LinenSecondaryButton
-                        pendingRestorePayload = null
-                        isBusy = true
-                        busyMessage = "正在恢复数据…"
-                        scope.launch {
-                            val res = onRestoreJsonBackup(payload, BackupRestoreMode.OVERWRITE)
-                            isBusy = false
-                            res.fold(
-                                onSuccess = { count ->
-                                    haptics.confirm()
-                                    onCelebrateSuccess("已恢复 $count 个课表")
-                                },
-                                onFailure = { e ->
-                                    haptics.reject()
-                                    onToast("恢复失败：${e.message ?: "写入出错"}", true)
-                                },
-                            )
-                        }
-                    },
-                )
-            },
-        ) {
-            if (restorePayload != null) {
-                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Text(
-                        text = "包含 ${restorePayload.schedules.size} 个课表、${restorePayload.courses.size} 门课程、${restorePayload.templates.size} 套作息和 ${restorePayload.swaps.size} 条调休。",
-                        color = colors.secondary,
-                        style = LinenCobaltTypography.body,
-                    )
-                    LinenPrimaryButton(
-                        text = "合并导入（保留现有课表）",
-                        onClick = {
-                            pendingRestorePayload = null
-                            isBusy = true
-                            busyMessage = "正在合并数据…"
-                            scope.launch {
-                                val res = onRestoreJsonBackup(restorePayload, BackupRestoreMode.MERGE)
-                                isBusy = false
-                                res.fold(
-                                    onSuccess = { count ->
-                                        haptics.confirm()
-                                        onCelebrateSuccess("已合并 $count 个课表")
-                                    },
-                                    onFailure = { e ->
-                                        haptics.reject()
-                                        onToast("合并失败：${e.message ?: "写入出错"}", true)
-                                    },
-                                )
-                            }
-                        },
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-                }
-            }
-        }
     }
-}

@@ -74,6 +74,7 @@ import app.cadence.android.ui.components.LinenPrimaryButton
 import app.cadence.android.ui.components.LinenPrimaryButtonStyle
 import app.cadence.android.ui.components.LinenRuledSectionHead
 import app.cadence.android.ui.components.LinenSecondaryButton
+import app.cadence.android.ui.components.LinenGlassScaffold
 import app.cadence.android.ui.components.LinenSecondaryTopBar
 import app.cadence.android.ui.components.LinenSegmentedPillRow
 import app.cadence.android.ui.components.LinenTopBarTonalButton
@@ -114,17 +115,10 @@ fun SwapScreen(
     var pendingDelete by remember { mutableStateOf<ScheduleSwapEntity?>(null) }
     val sheetDepth = rememberLinenSheetDepthState()
 
-    Box(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(colors.paper),
-    ) {
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .linenSheetDepth(sheetDepth),
-        ) {
-        Column(modifier = Modifier.fillMaxSize()) {
+    LinenGlassScaffold(
+        contentContainerModifier = Modifier.linenSheetDepth(sheetDepth),
+        scrollInvalidationProvider = { scrollState.value },
+        topBar = {
             LinenSecondaryTopBar(
                 title = "调休与放假",
                 onBack = onBack,
@@ -143,16 +137,70 @@ fun SwapScreen(
                     )
                 },
             )
+        },
+        overlays = {
+            SwapEditorBottomSheet(
+                visible = showCreateSheet,
+                sessionId = sheetSession,
+                scheduleId = schedule.id,
+                startDate = startDate,
+                calculateCurrentWeek = calculateCurrentWeek,
+                onDismiss = { showCreateSheet = false },
+                onDismissFinished = { },
+                onValidationError = onValidationError,
+                onSave = { entity ->
+                    onSaveSwap(entity)
+                    showCreateSheet = false
+                },
+                depthState = sheetDepth,
+            )
 
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .weight(1f)
-                    .linenEdgeArrivalHaptics(scrollState)
-                    .verticalScroll(scrollState)
-                    .padding(horizontal = LinenCobaltSpacing.margin, vertical = 16.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
+            val toDelete = pendingDelete
+            LinenModalDialog(
+                visible = toDelete != null,
+                onDismissRequest = { pendingDelete = null },
+                title = "删除调休",
+                dismissButton = {
+                    LinenSecondaryButton(
+                        text = "取消",
+                        onClick = {
+                            haptics.click()
+                            pendingDelete = null
+                        },
+                    )
+                },
+                confirmButton = {
+                    LinenSecondaryButton(
+                        text = "删除",
+                        isDanger = true,
+                        onClick = {
+                            val item = toDelete ?: return@LinenSecondaryButton
+                            haptics.confirm()
+                            pendingDelete = null
+                            onDeleteSwap(item.id)
+                        },
+                    )
+                },
             ) {
+                if (toDelete != null) {
+                    Text(
+                        text = toDelete.targetDate,
+                        color = colors.secondary,
+                        style = LinenCobaltTypography.body,
+                    )
+                }
+            }
+        },
+    ) { topBarHeight, _ ->
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .linenEdgeArrivalHaptics(scrollState)
+                .verticalScroll(scrollState)
+                .padding(top = topBarHeight)
+                .padding(horizontal = LinenCobaltSpacing.margin, vertical = 16.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
                 Column(modifier = Modifier.widthIn(max = 560.dp).fillMaxWidth()) {
                     LinenRuledSectionHead(
                         title = "调休记录",
@@ -235,62 +283,7 @@ fun SwapScreen(
                 Spacer(Modifier.navigationBarsPadding().height(32.dp))
             }
         }
-
-        }
-
-        SwapEditorBottomSheet(
-            visible = showCreateSheet,
-            sessionId = sheetSession,
-            scheduleId = schedule.id,
-            startDate = startDate,
-            calculateCurrentWeek = calculateCurrentWeek,
-            onDismiss = { showCreateSheet = false },
-            onDismissFinished = { },
-            onValidationError = onValidationError,
-            onSave = { entity ->
-                onSaveSwap(entity)
-                showCreateSheet = false
-            },
-            depthState = sheetDepth,
-        )
-
-        val toDelete = pendingDelete
-        LinenModalDialog(
-            visible = toDelete != null,
-            onDismissRequest = { pendingDelete = null },
-            title = "删除调休",
-            dismissButton = {
-                LinenSecondaryButton(
-                    text = "取消",
-                    onClick = {
-                        haptics.click()
-                        pendingDelete = null
-                    },
-                )
-            },
-            confirmButton = {
-                LinenSecondaryButton(
-                    text = "删除",
-                    isDanger = true,
-                    onClick = {
-                        val item = toDelete ?: return@LinenSecondaryButton
-                        haptics.confirm()
-                        pendingDelete = null
-                        onDeleteSwap(item.id)
-                    },
-                )
-            },
-        ) {
-            if (toDelete != null) {
-                Text(
-                    text = toDelete.targetDate,
-                    color = colors.secondary,
-                    style = LinenCobaltTypography.body,
-                )
-            }
-        }
     }
-}
 
 @Composable
 private fun SwapListRow(

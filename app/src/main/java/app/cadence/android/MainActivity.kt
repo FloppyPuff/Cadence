@@ -42,6 +42,7 @@ class MainActivity : ComponentActivity() {
                 displayFont = uiState.preferences.displayFont,
                 hapticsEnabled = uiState.preferences.hapticsEnabled,
                 motionSpeed = uiState.preferences.motionSpeed,
+                glassBlurEnabled = uiState.preferences.glassBlurEnabled,
             ) {
                 CadenceRoot(
                     uiState = uiState,
@@ -75,6 +76,7 @@ class MainActivity : ComponentActivity() {
                     onTodayLayoutStyleChange = viewModel::setTodayLayoutStyle,
                     onNotificationGuideCompleted = viewModel::markNotificationGuideCompleted,
                     onChristmasSnowEnabledChange = viewModel::setChristmasSnowEnabled,
+                    onGlassBlurEnabledChange = viewModel::setGlassBlurEnabled,
                 )
             }
         }

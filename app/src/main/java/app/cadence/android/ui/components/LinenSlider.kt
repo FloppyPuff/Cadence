@@ -1,7 +1,9 @@
 package app.cadence.android.ui.components
 
+import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.snap
+import androidx.compose.animation.core.spring
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -90,11 +92,12 @@ fun LinenSliderRow(
     var isDragging by remember { mutableStateOf(false) }
 
     val thumbScale by animateFloatAsState(
-        targetValue = if (isDragging) 1.18f else 1f,
+        targetValue = if (isDragging) 1.12f else 1f,
+        // 临界阻尼（dampingRatio = 1）无过冲：圆钮放大/复位不会在端点处冲出轨道
         animationSpec = if (reducedMotion) {
             snap()
         } else {
-            CadenceMotion.spatialSpec(CadenceMotion.Spatial.Micro, effectiveSpeed)
+            spring(dampingRatio = 1f, stiffness = Spring.StiffnessMedium)
         },
         label = "sliderThumbScale",
     )
@@ -207,8 +210,9 @@ fun LinenSliderRow(
                             val down = awaitFirstDown(requireUnconsumed = false)
                             val downPos = down.position
                             var lockedDrag = false
-                            var dragStartX = downPos.x
-                            var dragStartValue = currentValue
+                            // 增量累加并逐帧钳位：手指拖过端点后反向拖回立即跟手，不再有「越界欠账」
+                            var lastX = downPos.x
+                            var virtualValue = currentValue
 
                             try {
                                 while (true) {
@@ -234,10 +238,10 @@ fun LinenSliderRow(
                                         if (absDx > touchSlop && absDx > absDy * 1.25f) {
                                             lockedDrag = true
                                             isDragging = true
-                                            dragStartX = change.position.x
-                                            dragStartValue = currentValue
+                                            lastX = change.position.x
+                                            virtualValue = currentValue
                                             lastBucket = (
-                                                ((dragStartValue - valueRange.start) / span)
+                                                ((virtualValue - valueRange.start) / span)
                                                     .coerceIn(0f, 1f) * hapticBucketCount
                                                 ).roundToInt()
                                             haptics.tick()
@@ -246,8 +250,11 @@ fun LinenSliderRow(
                                     } else {
                                         change.consume()
                                         val usableWidth = (size.width - edgeInsetPx * 2f).coerceAtLeast(1f)
-                                        val deltaFraction = (change.position.x - dragStartX) / usableWidth
-                                        emitValue(dragStartValue + deltaFraction * span)
+                                        val deltaFraction = (change.position.x - lastX) / usableWidth
+                                        lastX = change.position.x
+                                        virtualValue = (virtualValue + deltaFraction * span)
+                                            .coerceIn(valueRange.start, valueRange.endInclusive)
+                                        emitValue(virtualValue)
                                     }
                                 }
                             } finally {
@@ -299,7 +306,7 @@ fun LinenSliderRow(
                 val edgeInsetPx = thumbRadiusPx + with(density) { 1.5.dp.toPx() }
                 val trackWidthPx = (sliderWidthPx - edgeInsetPx * 2f).coerceAtLeast(0f)
                 val thumbLeftPx = (edgeInsetPx + trackWidthPx * fraction - thumbRadiusPx)
-                    .coerceAtLeast(0f)
+                    .coerceIn(0f, (sliderWidthPx - thumbRadiusPx * 2f).coerceAtLeast(0f))
                 Box(
                     modifier = Modifier
                         .graphicsLayer {

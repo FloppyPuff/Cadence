@@ -1,5 +1,6 @@
 package app.cadence.android.ui.components
 
+import android.os.Build
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
@@ -55,22 +56,33 @@ fun LinenFloatingReturnCapsule(
     val density = LocalDensity.current
     val driftPx = with(density) { 8.dp.roundToPx() }
     val fabShape = CircleShape
-    // 浅色模式由 linenPebbleSurface(ELEVATED) 统一提供单层冷调柔影，深色模式补充暗调悬浮影
-    val surfaceModifier = Modifier
-        .then(
-            if (colors.isDark) {
-                Modifier.shadow(
-                    elevation = 8.dp,
-                    shape = fabShape,
-                    clip = false,
-                    ambientColor = Color.Black.copy(alpha = 0.34f),
-                    spotColor = Color.Black.copy(alpha = 0.42f),
-                )
-            } else {
-                Modifier
-            },
+    val useGlass = LocalGlassBackdrop.current != null &&
+        LocalGlassBlurEnabled.current &&
+        Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
+    // 启用背景模糊时切换为实时液态玻璃胶囊；降级态沿用既有卵石浮岛
+    val surfaceModifier = if (useGlass) {
+        Modifier.cadenceGlassSurface(
+            shape = fabShape,
+            preset = CadenceGlassPreset.FLOATING_CAPSULE,
+            elevation = 10.dp,
         )
-        .linenPebbleSurface(shape = fabShape, tone = LinenPebbleTone.ELEVATED)
+    } else {
+        Modifier
+            .then(
+                if (colors.isDark) {
+                    Modifier.shadow(
+                        elevation = 8.dp,
+                        shape = fabShape,
+                        clip = false,
+                        ambientColor = Color.Black.copy(alpha = 0.34f),
+                        spotColor = Color.Black.copy(alpha = 0.42f),
+                    )
+                } else {
+                    Modifier
+                },
+            )
+            .linenPebbleSurface(shape = fabShape, tone = LinenPebbleTone.ELEVATED)
+    }
 
     val enter = if (motionOff) {
         EnterTransition.None

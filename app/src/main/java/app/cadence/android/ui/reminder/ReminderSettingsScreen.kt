@@ -60,6 +60,7 @@ import app.cadence.android.ui.components.LinenGroupedCard
 import app.cadence.android.ui.components.LinenListRow
 import app.cadence.android.ui.components.LinenRuledSectionHead
 import app.cadence.android.ui.components.LinenSecondaryButton
+import app.cadence.android.ui.components.LinenGlassScaffold
 import app.cadence.android.ui.components.LinenSecondaryTopBar
 import app.cadence.android.ui.components.LinenSegmentedPillRow
 import app.cadence.android.ui.components.LinenStatusBadge
@@ -195,23 +196,22 @@ fun ReminderSettingsScreen(
     val triggerDateFmt = remember { DateTimeFormatter.ofPattern("M月d日") }
     val triggerTimeFmt = remember { DateTimeFormatter.ofPattern("HH:mm") }
 
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(colors.paper),
-    ) {
-        LinenSecondaryTopBar(
-            title = "上课提醒",
-            onBack = onBack,
-            showDivider = showTopDivider,
-        )
-
+    LinenGlassScaffold(
+        scrollInvalidationProvider = { scrollState.value },
+        topBar = {
+            LinenSecondaryTopBar(
+                title = "上课提醒",
+                onBack = onBack,
+                showDivider = showTopDivider,
+            )
+        },
+    ) { topBarHeight, _ ->
         Column(
             modifier = Modifier
-                .fillMaxWidth()
-                .weight(1f)
+                .fillMaxSize()
                 .linenEdgeArrivalHaptics(scrollState)
                 .verticalScroll(scrollState)
+                .padding(top = topBarHeight)
                 .padding(horizontal = LinenCobaltSpacing.margin, vertical = 16.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {

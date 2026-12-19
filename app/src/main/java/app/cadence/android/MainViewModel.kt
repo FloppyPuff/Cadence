@@ -389,4 +389,10 @@ class MainViewModel @Inject constructor(
             repository.setChristmasSnowEnabled(enabled)
         }
     }
+
+    fun setGlassBlurEnabled(enabled: Boolean) {
+        viewModelScope.launch {
+            repository.setGlassBlurEnabled(enabled)
+        }
+    }
 }

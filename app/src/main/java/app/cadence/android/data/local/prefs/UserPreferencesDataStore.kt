@@ -33,6 +33,7 @@ data class UserPreferences(
     val todayLayoutStyle: TodayLayoutStyle = TodayLayoutStyle.Default,
     val notificationGuideCompleted: Boolean = false,
     val christmasSnowEnabled: Boolean = true,
+    val glassBlurEnabled: Boolean = true,
 )
 
 @Singleton
@@ -62,6 +63,7 @@ class UserPreferencesDataStore @Inject constructor(
             todayLayoutStyle = TodayLayoutStyle.fromStorage(prefs[KEY_TODAY_LAYOUT_STYLE]),
             notificationGuideCompleted = prefs[KEY_NOTIFICATION_GUIDE_COMPLETED] ?: false,
             christmasSnowEnabled = prefs[KEY_CHRISTMAS_SNOW_ENABLED] ?: true,
+            glassBlurEnabled = prefs[KEY_GLASS_BLUR_ENABLED] ?: true,
         )
     }
 
@@ -119,6 +121,12 @@ class UserPreferencesDataStore @Inject constructor(
         }
     }
 
+    suspend fun setGlassBlurEnabled(enabled: Boolean) {
+        dataStore.edit { prefs ->
+            prefs[KEY_GLASS_BLUR_ENABLED] = enabled
+        }
+    }
+
     companion object {
         private val KEY_ACTIVE_SCHEDULE_ID = longPreferencesKey("active_schedule_id")
         private val KEY_THEME_MODE = stringPreferencesKey("theme_mode")
@@ -129,5 +137,6 @@ class UserPreferencesDataStore @Inject constructor(
         private val KEY_TODAY_LAYOUT_STYLE = stringPreferencesKey("today_layout_style")
         private val KEY_NOTIFICATION_GUIDE_COMPLETED = booleanPreferencesKey("notification_guide_completed")
         private val KEY_CHRISTMAS_SNOW_ENABLED = booleanPreferencesKey("christmas_snow_enabled")
+        private val KEY_GLASS_BLUR_ENABLED = booleanPreferencesKey("glass_blur_enabled")
     }
 }

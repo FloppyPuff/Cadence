@@ -1,5 +1,6 @@
 package app.cadence.android.ui.components
 
+import android.os.Build
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.SpringSpec
 import androidx.compose.animation.core.VectorConverter
@@ -341,22 +342,35 @@ internal object FloatingTabBarMath {
 }
 
 /**
- * 底部纯画布色渐隐遮罩：上缘柔和渐隐，底栏区域严格不透明，彻底遮挡胶囊下方与左右穿帮。
+ * 底部渐隐遮罩：
+ * - 开启背景模糊（API 31+）时转为轻柔半透明底缘薄雾，让彩色课卡与设置卡片自然穿行于玻璃底栏下方并透出色晕；
+ * - 关闭模糊或低版本回退为不透明画布色渐隐墙，彻底遮挡纯色胶囊下方穿帮。
  */
 @Composable
 fun LinenBottomDockScrim(
     modifier: Modifier = Modifier,
 ) {
     val colors = LocalLinenColors.current
-    val scrimBrush = remember(colors.paper) {
-        Brush.verticalGradient(
-            colorStops = arrayOf(
-                0.00f to colors.paper.copy(alpha = 0f),
-                0.30f to colors.paper.copy(alpha = 0.50f),
-                0.63f to colors.paper,
-                1.00f to colors.paper,
-            ),
-        )
+    val glassActive = LocalGlassBlurEnabled.current && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
+    val scrimBrush = remember(colors.paper, glassActive) {
+        if (glassActive) {
+            Brush.verticalGradient(
+                colorStops = arrayOf(
+                    0.00f to colors.paper.copy(alpha = 0f),
+                    0.50f to colors.paper.copy(alpha = 0.06f),
+                    1.00f to colors.paper.copy(alpha = 0.18f),
+                ),
+            )
+        } else {
+            Brush.verticalGradient(
+                colorStops = arrayOf(
+                    0.00f to colors.paper.copy(alpha = 0f),
+                    0.30f to colors.paper.copy(alpha = 0.50f),
+                    0.63f to colors.paper,
+                    1.00f to colors.paper,
+                ),
+            )
+        }
     }
     Column(modifier = modifier.fillMaxWidth()) {
         Spacer(
@@ -368,7 +382,7 @@ fun LinenBottomDockScrim(
         Spacer(
             modifier = Modifier
                 .fillMaxWidth()
-                .background(colors.paper)
+                .background(if (glassActive) colors.paper.copy(alpha = 0.18f) else colors.paper)
                 .navigationBarsPadding(),
         )
     }
@@ -868,7 +882,18 @@ fun LinenFloatingTabBar(
                     scaleY = 1f / sqrt(stretch)
                 }
                 .then(
-                    if (colors.isDark) {
+                    if (
+                        LocalGlassBackdrop.current != null &&
+                        LocalGlassBlurEnabled.current &&
+                        Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
+                    ) {
+                        Modifier.cadenceGlassSurface(
+                            shape = CircleShape,
+                            preset = CadenceGlassPreset.FLOATING_DOCK,
+                            elevation = 16.dp,
+                            extraOffsetProvider = { dockShift },
+                        )
+                    } else if (colors.isDark) {
                         Modifier
                             .shadow(
                                 elevation = 16.dp,

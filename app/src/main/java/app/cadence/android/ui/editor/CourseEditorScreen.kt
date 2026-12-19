@@ -71,6 +71,7 @@ import app.cadence.android.ui.components.LinenPill
 import app.cadence.android.ui.components.LinenPillTone
 import app.cadence.android.ui.components.LinenRuledSectionHead
 import app.cadence.android.ui.components.LinenSecondaryButton
+import app.cadence.android.ui.components.LinenGlassScaffold
 import app.cadence.android.ui.components.LinenSecondaryTopBar
 import app.cadence.android.ui.components.LinenTopBarPrimaryButton
 import app.cadence.android.ui.components.linenEdgeArrivalHaptics
@@ -234,30 +235,29 @@ fun CourseEditorScreen(
         onSaveCourse(courseEntity, nodeEntities)
     }
 
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(colors.paper)
-            .imePadding(),
-    ) {
-        LinenSecondaryTopBar(
-            title = if (isEditing) "编辑课程" else "新建课程",
-            onBack = onBack,
-            showDivider = showTopDivider,
-            actions = {
-                LinenTopBarPrimaryButton(
-                    text = "保存",
-                    onClick = { attemptSave() },
-                )
-            },
-        )
-
+    LinenGlassScaffold(
+        modifier = Modifier.imePadding(),
+        scrollInvalidationProvider = { scrollState.value },
+        topBar = {
+            LinenSecondaryTopBar(
+                title = if (isEditing) "编辑课程" else "新建课程",
+                onBack = onBack,
+                showDivider = showTopDivider,
+                actions = {
+                    LinenTopBarPrimaryButton(
+                        text = "保存",
+                        onClick = { attemptSave() },
+                    )
+                },
+            )
+        },
+    ) { topBarHeight, _ ->
         Column(
             modifier = Modifier
-                .fillMaxWidth()
-                .weight(1f)
+                .fillMaxSize()
                 .linenEdgeArrivalHaptics(scrollState)
                 .verticalScroll(scrollState)
+                .padding(top = topBarHeight)
                 .padding(horizontal = LinenCobaltSpacing.margin, vertical = 16.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {

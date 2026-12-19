@@ -1,5 +1,6 @@
 package app.cadence.android.ui.schedule
 
+import android.os.Build
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.EnterTransition
@@ -39,6 +40,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.PagerState
 import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
@@ -48,6 +50,7 @@ import androidx.compose.material.icons.rounded.ArrowUpward
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.ReadOnlyComposable
@@ -72,6 +75,7 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.compositeOver
@@ -114,10 +118,17 @@ import app.cadence.android.domain.usecase.WeekGridData
 import app.cadence.android.domain.util.CourseCardFormatter
 import app.cadence.android.domain.util.WeekRangeFormatter
 import app.cadence.android.ui.appearance.ScheduleBackgroundLayer
+import app.cadence.android.ui.components.CadenceGlassPreset
 import app.cadence.android.ui.components.CadenceLineIcons
 import app.cadence.android.ui.components.CourseGridCard
 import app.cadence.android.ui.components.LinenBottomDockContentSpacer
 import app.cadence.android.ui.components.LinenBottomDockScrim
+import app.cadence.android.ui.components.LocalGlassBackdrop
+import app.cadence.android.ui.components.LocalGlassBlurEnabled
+import app.cadence.android.ui.components.LocalMainGlassScrollTracker
+import app.cadence.android.ui.components.cadenceGlassSource
+import app.cadence.android.ui.components.cadenceGlassSurface
+import app.cadence.android.ui.components.rememberCadenceGlassBackdropState
 import app.cadence.android.ui.components.LinenFloatingReturnCapsule
 import app.cadence.android.ui.components.LinenPebbleTone
 import app.cadence.android.ui.components.LinenTopBarActionCluster
@@ -374,7 +385,12 @@ fun WeekScheduleScreen(
     }
 
     val hasCustomBg = !schedule.appearance.backgroundUri.isNullOrBlank()
-    val chromeBgColor = if (hasCustomBg) colors.paper.copy(alpha = 0.88f) else colors.paper
+    val glassBlurEnabled = LocalGlassBlurEnabled.current && !reducedMotion && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
+    val chromeBgColor = when {
+        hasCustomBg -> colors.paper.copy(alpha = if (glassBlurEnabled) 0.56f else 0.88f)
+        snowBackdropActive -> Color.Transparent
+        else -> colors.paper
+    }
     val topHairline = colors.hairline
     val slotMap = remember(timeSlots) { timeSlots.associateBy { it.nodeIndex } }
     val maxCourseNode = remember(courses) {
@@ -492,22 +508,48 @@ fun WeekScheduleScreen(
         }
     }
 
+    val weekBackdrop = rememberCadenceGlassBackdropState()
+    val activeWeekScrollState = remember { mutableStateOf<ScrollState?>(null) }
+    val mainGlassScrollTracker = LocalMainGlassScrollTracker.current
+    weekBackdrop.invalidationProvider = {
+        val scrollVal = activeWeekScrollState.value?.value ?: 0
+        val pagerFrac = (pagerState.currentPageOffsetFraction * 2048f).toInt()
+        (pagerState.currentPage shl 16) xor (scrollVal shl 3) xor pagerFrac
+    }
+    val isBackToCurrentWeekVisible by remember(pagerState, realCurrentWeek) {
+        derivedStateOf { pagerState.targetPage != realCurrentWeek - 1 }
+    }
+    LaunchedEffect(isBackToCurrentWeekVisible) {
+        if (isBackToCurrentWeekVisible) {
+            weekBackdrop.isPaused = false
+        } else {
+            // 等待「回到本周」胶囊退场动画播完再暂停录制，杜绝中途闪回实色
+            delay(360L)
+            weekBackdrop.isPaused = true
+        }
+    }
+
     Box(
         modifier = Modifier
             .fillMaxSize()
             .background(if (!hasCustomBg && snowBackdropActive) Color.Transparent else colors.paper),
     ) {
-        // 自定义背景图 + 静态缓存模糊层：严格置于 HorizontalPager 外底层，120Hz 翻周零重算
-        if (hasCustomBg) {
-            ScheduleBackgroundLayer(
-                backgroundPath = schedule.appearance.backgroundUri,
-                blurRadius = schedule.appearance.backgroundBlurRadius,
-                dimAlpha = schedule.appearance.backgroundDimAlpha,
-                modifier = Modifier.fillMaxSize(),
-            )
-        }
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .cadenceGlassSource(weekBackdrop),
+        ) {
+            // 自定义背景图 + 静态缓存模糊层：严格置于 HorizontalPager 外底层，120Hz 翻周零重算
+            if (hasCustomBg) {
+                ScheduleBackgroundLayer(
+                    backgroundPath = schedule.appearance.backgroundUri,
+                    blurRadius = schedule.appearance.backgroundBlurRadius,
+                    dimAlpha = schedule.appearance.backgroundDimAlpha,
+                    modifier = Modifier.fillMaxSize(),
+                )
+            }
 
-        Column(modifier = Modifier.fillMaxSize()) {
+            Column(modifier = Modifier.fillMaxSize()) {
             // 独立顶栏组件：仅自身读取 pagerState.targetPage，翻周时外层与 HorizontalPager 零重组
             WeekScheduleTopBar(
                 pagerState = pagerState,
@@ -567,10 +609,15 @@ fun WeekScheduleScreen(
                     badgePulseState = weekJumpAnimator.badgePulse,
                     currentTimeLineRowProvider = currentTimeLineRowProvider,
                     hasCustomBg = hasCustomBg,
+                    onActiveScrollState = { state ->
+                        activeWeekScrollState.value = state
+                        mainGlassScrollTracker?.register(1, state)
+                    },
                     onEmptyCellConfirmAdd = stableOnEmptyCellConfirmAdd,
                     onCourseGroupTap = stableOnCourseGroupTap,
                     onCourseGroupLongPress = stableOnCourseGroupLongPress,
                 )
+            }
             }
         }
 
@@ -578,19 +625,21 @@ fun WeekScheduleScreen(
         LinenBottomDockScrim(modifier = Modifier.align(Alignment.BottomCenter))
 
         // 与「回到今日」共用同一套轻盈浮层样式与浮起 / 下沉出入场
-        BackToCurrentWeekFab(
-            pagerState = pagerState,
-            currentWeekPage = realCurrentWeek - 1,
-            isReturningToCurrentWeek = { weekJumpAnimator.returningToCurrentWeek },
-            onJumpToCurrentWeek = { stableRequestWeekJump(realCurrentWeek) },
-            modifier = Modifier
-                .align(Alignment.BottomEnd)
-                .navigationBarsPadding()
-                .padding(
-                    end = LinenCobaltSpacing.margin,
-                    bottom = LinenCobaltSpacing.bottomNavHeight + LinenCobaltSpacing.floatingDockBottomMargin + 14.dp,
-                ),
-        )
+        CompositionLocalProvider(LocalGlassBackdrop provides weekBackdrop) {
+            BackToCurrentWeekFab(
+                pagerState = pagerState,
+                currentWeekPage = realCurrentWeek - 1,
+                isReturningToCurrentWeek = { weekJumpAnimator.returningToCurrentWeek },
+                onJumpToCurrentWeek = { stableRequestWeekJump(realCurrentWeek) },
+                modifier = Modifier
+                    .align(Alignment.BottomEnd)
+                    .navigationBarsPadding()
+                    .padding(
+                        end = LinenCobaltSpacing.margin,
+                        bottom = LinenCobaltSpacing.bottomNavHeight + LinenCobaltSpacing.floatingDockBottomMargin + 14.dp,
+                    ),
+            )
+        }
     }
 }
 
@@ -849,6 +898,7 @@ private fun WeekGridPage(
     badgePulseState: WeekBadgePulseState,
     currentTimeLineRowProvider: () -> Float?,
     hasCustomBg: Boolean,
+    onActiveScrollState: (ScrollState) -> Unit,
     onEmptyCellConfirmAdd: (dayOfWeek: Int, startNode: Int, span: Int) -> Unit,
     onCourseGroupTap: (CourseConflictGroup, sourceTag: String) -> Unit,
     onCourseGroupLongPress: (CourseConflictGroup, sourceTag: String, anchorKey: String) -> Unit,
@@ -857,6 +907,11 @@ private fun WeekGridPage(
     val haptics = LocalLinenHaptics.current
     val activeMenuAnchorKey = LocalActiveContextMenuAnchorKey.current
     val scrollState = rememberScrollState()
+    LaunchedEffect(pagerState.currentPage == page, scrollState) {
+        if (pagerState.currentPage == page) {
+            onActiveScrollState(scrollState)
+        }
+    }
     // 收起期开始纵向滚动：立即清场，交还真实滚动网格，杜绝原位空洞与跨行快照
     BindMotionScrollDismiss(scrollState)
     // 幕后静默滚动通道：仅当前可见周页响应，预加载的相邻周即使注册也绝不误滚
@@ -902,106 +957,42 @@ private fun WeekGridPage(
         )
     }
     val totalGridHeight = rowMetrics.totalHeightDp
-
-    Column(modifier = Modifier.fillMaxSize()) {
-        // 固定星期与日期表头
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .drawBehind {
-                    drawRect(headerBgColor)
-                    val lineH = 0.5.dp.toPx()
-                    drawRect(
-                        color = headerHairline,
-                        topLeft = Offset(0f, size.height - lineH),
-                        size = Size(size.width, lineH),
-                    )
-                }
-                .padding(top = 6.dp, bottom = 6.dp, end = 4.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Box(
-                modifier = Modifier.width(timeAxisWidth),
-                contentAlignment = Alignment.Center,
-            ) {
-                Text(
-                    text = weekGrid.monthLabel,
-                    color = colors.secondary,
-                    style = LinenCobaltTypography.monoSmall,
-                    maxLines = 1,
-                )
-            }
-            weekGrid.columns.forEach { col ->
-                val secondaryColor = if (col.isToday) colors.lavenderPeak else colors.secondary
-
-                Column(
-                    modifier = Modifier
-                        .weight(1f)
-                        .padding(horizontal = 2.dp, vertical = 4.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.Center,
-                    ) {
-                        Text(
-                            text = WeekRangeFormatter.dayOfWeekShortLabel(col.dayOfWeek),
-                            color = secondaryColor,
-                            fontFamily = LinenUiFont,
-                            fontSize = 11.sp,
-                            fontWeight = if (col.isToday) FontWeight.SemiBold else FontWeight.Medium,
-                            maxLines = 1,
-                        )
-                        if (col.isDayOff || col.isReplaced) {
-                            Spacer(Modifier.width(2.dp))
-                            Text(
-                                text = if (col.isDayOff) "休" else "调",
-                                color = if (col.isDayOff) colors.danger else colors.cobalt,
-                                fontFamily = LinenUiFont,
-                                fontSize = 9.sp,
-                                fontWeight = FontWeight.Bold,
-                                maxLines = 1,
-                            )
-                        }
-                    }
-                    Spacer(Modifier.height(3.dp))
-                    if (col.isToday) {
-                        TodayDateBadge(
-                            day = col.date.dayOfMonth,
-                            pulseState = badgePulseState,
-                        )
-                    } else {
-                        Box(
-                            modifier = Modifier.size(24.dp),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            Text(
-                                text = col.date.dayOfMonth.toString(),
-                                color = colors.ink,
-                                style = HeaderDateNormalStyle,
-                                maxLines = 1,
-                            )
-                        }
-                    }
-                }
-            }
+    val gridBackdrop = rememberCadenceGlassBackdropState()
+    gridBackdrop.invalidationProvider = { scrollState.value }
+    val glassBlurActive = LocalGlassBlurEnabled.current &&
+        !reducedMotion &&
+        Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
+    val weekdayGlassAlphaProvider = remember(scrollState, density) {
+        {
+            val fadeSpanPx = with(density) { 14.dp.toPx() }.coerceAtLeast(1f)
+            (scrollState.value / fadeSpanPx).coerceIn(0f, 1f)
         }
+    }
+    var weekdayHeaderHeightPx by remember { mutableIntStateOf(with(density) { 54.dp.roundToPx() }) }
+    val weekdayHeaderHeightDp = with(density) { weekdayHeaderHeightPx.toDp() }
+    val headerHeightPxHolder = remember { intArrayOf(weekdayHeaderHeightPx) }
+    headerHeightPxHolder[0] = weekdayHeaderHeightPx
 
-        // 可滚动节次网格：静止态（!isUpdatesFrozen）记录可视滚动窗口边界，防底部卡片收起时戳穿悬浮底栏
+    Box(modifier = Modifier.fillMaxSize()) {
+        // 兄弟 1：可滚动节次网格（含顶部留白，课程滚入星期表头下方时供表头实时毛玻璃采样）
         val anchorRegistry = LocalMotionAnchorRegistry.current
         val gridViewportHolder = remember { arrayOfNulls<Rect>(1) }
         val gridViewportCoordsHolder = remember { arrayOfNulls<LayoutCoordinates>(1) }
-        // 实时视口：优先读取最新 LayoutCoordinates（仅在无景深缩放态被调用），回退到静止缓存
+        // 实时视口：扣除星期表头高度，避免容器过渡卡片上沿穿透表头
         val gridViewportProvider = remember {
             {
-                gridViewportCoordsHolder[0]?.takeIf { it.isAttached }?.boundsInRoot()
+                val raw = gridViewportCoordsHolder[0]?.takeIf { it.isAttached }?.boundsInRoot()
                     ?: gridViewportHolder[0]
+                raw?.let { rect ->
+                    val clippedTop = (rect.top + headerHeightPxHolder[0]).coerceAtMost(rect.bottom)
+                    rect.copy(top = clippedTop)
+                }
             }
         }
         Box(
             modifier = Modifier
-                .fillMaxWidth()
-                .weight(1f),
+                .fillMaxSize()
+                .cadenceGlassSource(gridBackdrop),
         ) {
             Column(
                 modifier = Modifier
@@ -1017,6 +1008,7 @@ private fun WeekGridPage(
                     .linenEdgeArrivalHaptics(scrollState)
                     .verticalScroll(scrollState),
             ) {
+                Spacer(Modifier.height(weekdayHeaderHeightDp))
                 Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -1517,30 +1509,139 @@ private fun WeekGridPage(
                 // 底部安全留白（确保最末节晚课滑到底时完全露出在悬浮胶囊底栏与渐隐遮罩之上）
                 LinenBottomDockContentSpacer()
             }
-            // 滚动触发顶部柔和渐隐：内容滑入星期表头下方时逐渐融入画布色，消除硬裁切感
-            Box(
-                modifier = Modifier
-                    .align(Alignment.TopCenter)
-                    .fillMaxWidth()
-                    .height(26.dp)
-                    .drawBehind {
-                        val baseAlpha = headerBgColor.alpha *
-                            (scrollState.value / 16.dp.toPx()).coerceIn(0f, 1f)
-                        if (baseAlpha > 0.001f) {
-                            drawRect(
-                                brush = Brush.verticalGradient(
-                                    colorStops = arrayOf(
-                                        0f to headerBgColor.copy(alpha = baseAlpha),
-                                        0.52f to headerBgColor.copy(alpha = baseAlpha * 0.68f),
-                                        1f to headerBgColor.copy(alpha = 0f),
+            // 未开启毛玻璃时保留滚动触发的顶部柔和渐隐；开启毛玻璃后交由悬浮星期表头实时模糊承接
+            if (!glassBlurActive) {
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.TopCenter)
+                        .padding(top = weekdayHeaderHeightDp)
+                        .fillMaxWidth()
+                        .height(26.dp)
+                        .drawBehind {
+                            val baseAlpha = headerBgColor.alpha *
+                                (scrollState.value / 16.dp.toPx()).coerceIn(0f, 1f)
+                            if (baseAlpha > 0.001f) {
+                                drawRect(
+                                    brush = Brush.verticalGradient(
+                                        colorStops = arrayOf(
+                                            0f to headerBgColor.copy(alpha = baseAlpha),
+                                            0.52f to headerBgColor.copy(alpha = baseAlpha * 0.68f),
+                                            1f to headerBgColor.copy(alpha = 0f),
+                                        ),
+                                        startY = 0f,
+                                        endY = size.height,
                                     ),
-                                    startY = 0f,
-                                    endY = size.height,
-                                ),
+                                )
+                            }
+                        },
+                )
+            }
+        }
+
+        // 兄弟 2：悬浮星期与日期表头（API 31+ 实时毛玻璃采样下方课程网格）
+        Row(
+            modifier = Modifier
+                .align(Alignment.TopCenter)
+                .zIndex(3f)
+                .fillMaxWidth()
+                .onSizeChanged { weekdayHeaderHeightPx = it.height }
+                .then(
+                    if (glassBlurActive) {
+                        Modifier
+                            .cadenceGlassSurface(
+                                shape = RectangleShape,
+                                preset = CadenceGlassPreset.TOP_BAR,
+                                backdrop = gridBackdrop,
+                                activeAlphaProvider = weekdayGlassAlphaProvider,
+                            )
+                            .drawBehind {
+                                val lineH = 0.5.dp.toPx()
+                                drawRect(
+                                    color = headerHairline,
+                                    topLeft = Offset(0f, size.height - lineH),
+                                    size = Size(size.width, lineH),
+                                )
+                            }
+                    } else {
+                        Modifier.drawBehind {
+                            drawRect(headerBgColor)
+                            val lineH = 0.5.dp.toPx()
+                            drawRect(
+                                color = headerHairline,
+                                topLeft = Offset(0f, size.height - lineH),
+                                size = Size(size.width, lineH),
                             )
                         }
                     },
-            )
+                )
+                .padding(top = 6.dp, bottom = 6.dp, end = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Box(
+                modifier = Modifier.width(timeAxisWidth),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    text = weekGrid.monthLabel,
+                    color = colors.secondary,
+                    style = LinenCobaltTypography.monoSmall,
+                    maxLines = 1,
+                )
+            }
+            weekGrid.columns.forEach { col ->
+                val secondaryColor = if (col.isToday) colors.lavenderPeak else colors.secondary
+
+                Column(
+                    modifier = Modifier
+                        .weight(1f)
+                        .padding(horizontal = 2.dp, vertical = 4.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.Center,
+                    ) {
+                        Text(
+                            text = WeekRangeFormatter.dayOfWeekShortLabel(col.dayOfWeek),
+                            color = secondaryColor,
+                            fontFamily = LinenUiFont,
+                            fontSize = 11.sp,
+                            fontWeight = if (col.isToday) FontWeight.SemiBold else FontWeight.Medium,
+                            maxLines = 1,
+                        )
+                        if (col.isDayOff || col.isReplaced) {
+                            Spacer(Modifier.width(2.dp))
+                            Text(
+                                text = if (col.isDayOff) "休" else "调",
+                                color = if (col.isDayOff) colors.danger else colors.cobalt,
+                                fontFamily = LinenUiFont,
+                                fontSize = 9.sp,
+                                fontWeight = FontWeight.Bold,
+                                maxLines = 1,
+                            )
+                        }
+                    }
+                    Spacer(Modifier.height(3.dp))
+                    if (col.isToday) {
+                        TodayDateBadge(
+                            day = col.date.dayOfMonth,
+                            pulseState = badgePulseState,
+                        )
+                    } else {
+                        Box(
+                            modifier = Modifier.size(24.dp),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Text(
+                                text = col.date.dayOfMonth.toString(),
+                                color = colors.ink,
+                                style = HeaderDateNormalStyle,
+                                maxLines = 1,
+                            )
+                        }
+                    }
+                }
+            }
         }
     }
 }

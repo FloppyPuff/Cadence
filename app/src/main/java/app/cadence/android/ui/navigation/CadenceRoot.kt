@@ -105,6 +105,11 @@ import app.cadence.android.ui.components.ChristmasSnowField
 import app.cadence.android.ui.components.ChristmasSnowLayer
 import app.cadence.android.ui.components.ConfettiBurstOverlay
 import app.cadence.android.ui.components.LocalChristmasSnowBackdropActive
+import app.cadence.android.ui.components.LocalGlassBackdrop
+import app.cadence.android.ui.components.LocalMainGlassScrollTracker
+import app.cadence.android.ui.components.MainGlassScrollTracker
+import app.cadence.android.ui.components.cadenceGlassSource
+import app.cadence.android.ui.components.rememberCadenceGlassBackdropState
 import app.cadence.android.ui.components.rememberChristmasSnowController
 import app.cadence.android.ui.components.LinenBottomDockContentSpacer
 import app.cadence.android.ui.components.LinenBottomDockScrim
@@ -272,12 +277,17 @@ fun CadenceRoot(
     onTodayLayoutStyleChange: (TodayLayoutStyle) -> Unit,
     onNotificationGuideCompleted: () -> Unit,
     onChristmasSnowEnabledChange: (Boolean) -> Unit,
+    onGlassBlurEnabledChange: (Boolean) -> Unit,
 ) {
     val colors = LocalLinenColors.current
     val haptics = LocalLinenHaptics.current
     val context = LocalContext.current
     val rootView = LocalView.current
     val contentCaptureLayer = rememberGraphicsLayer()
+    val mainGlassBackdrop = rememberCadenceGlassBackdropState(externalLayer = contentCaptureLayer)
+    val mainGlassScrollTracker = remember { MainGlassScrollTracker() }
+    // 根级瞬态浮层（底部抽屉、全局对话框、Toast）按需录制源，平时暂停零开销
+    val rootOverlayBackdrop = rememberCadenceGlassBackdropState()
     val lifecycleOwner = LocalLifecycleOwner.current
     val effectiveMotionSpeed = rememberEffectiveMotionSpeed()
     val reducedMotion = rememberReducedMotion()
@@ -594,7 +604,8 @@ fun CadenceRoot(
     }
 
     // 长按课程卡/课块：记录主体锚点几何（用于聚光挖空与就近菜单定位），
-    // 优先截取不含底部悬浮胶囊的页面内容 GraphicsLayer，再一次性降采样并模糊
+    // 开启背景模糊且非减弱动态效果时截取不含底栏的 GraphicsLayer 做一次性高斯模糊；关闭时零模糊直退清晰压暗层
+    val latestGlassBlurEnabledState = rememberUpdatedState(uiState.preferences.glassBlurEnabled)
     val requestCourseMenu: (CourseConflictGroup, String, String) -> Unit =
         remember(rootView, contentCaptureLayer, haptics, glassMenuSwipeState) {
         { group, sourceTag, anchorKey ->
@@ -628,19 +639,30 @@ fun CadenceRoot(
                 }
                 haptics.menuOpen()
                 courseMenuRequestJob?.cancel()
+                val allowContextBlur = latestGlassBlurEnabledState.value && !latestReducedMotionState.value
                 courseMenuRequestJob = coroutineScope.launch {
-                    val layerSnapshot = try {
-                        withTimeoutOrNull(800L) { contentCaptureLayer.toImageBitmap() }
-                    } catch (_: Throwable) {
-                        null
-                    }
-                    val layerBackdrop = if (
-                        layerSnapshot != null &&
-                        layerSnapshot.width > 0 &&
-                        layerSnapshot.height > 0
-                    ) {
-                        blurCapturedFrameToBackdrop(
-                            source = layerSnapshot,
+                    val backdrop = if (allowContextBlur) {
+                        val layerSnapshot = try {
+                            withTimeoutOrNull(800L) { contentCaptureLayer.toImageBitmap() }
+                        } catch (_: Throwable) {
+                            null
+                        }
+                        val layerBackdrop = if (
+                            layerSnapshot != null &&
+                            layerSnapshot.width > 0 &&
+                            layerSnapshot.height > 0
+                        ) {
+                            blurCapturedFrameToBackdrop(
+                                source = layerSnapshot,
+                                maxWidthPx = CONTEXT_MENU_BACKDROP_MAX_WIDTH,
+                                blurRadius = CONTEXT_MENU_BACKDROP_BLUR_RADIUS,
+                                passes = CONTEXT_MENU_BACKDROP_BLUR_PASSES,
+                            )
+                        } else {
+                            null
+                        }
+                        layerBackdrop ?: captureBlurredWindowBackdrop(
+                            anchorView = rootView,
                             maxWidthPx = CONTEXT_MENU_BACKDROP_MAX_WIDTH,
                             blurRadius = CONTEXT_MENU_BACKDROP_BLUR_RADIUS,
                             passes = CONTEXT_MENU_BACKDROP_BLUR_PASSES,
@@ -648,12 +670,6 @@ fun CadenceRoot(
                     } else {
                         null
                     }
-                    val backdrop = layerBackdrop ?: captureBlurredWindowBackdrop(
-                        anchorView = rootView,
-                        maxWidthPx = CONTEXT_MENU_BACKDROP_MAX_WIDTH,
-                        blurRadius = CONTEXT_MENU_BACKDROP_BLUR_RADIUS,
-                        passes = CONTEXT_MENU_BACKDROP_BLUR_PASSES,
-                    )
                     courseActionMenuTarget = CourseActionMenuTarget(
                         id = nextCourseMenuId++,
                         group = group,
@@ -1176,6 +1192,28 @@ fun CadenceRoot(
                     }
                 },
         ) {
+            val hasRootGlassOverlay = showQuickScheduleSheet ||
+                weekPickerRequest != null ||
+                lastWeekPickerRequest != null ||
+                pendingDeleteItem != null ||
+                showNotificationGuide ||
+                activeToast != null
+            LaunchedEffect(hasRootGlassOverlay) {
+                if (hasRootGlassOverlay) {
+                    rootOverlayBackdrop.isPaused = false
+                } else {
+                    // 等待抽屉/弹窗/Toast 退场动画播完再暂停录制，杜绝退场中途闪烁
+                    kotlinx.coroutines.delay(420L)
+                    rootOverlayBackdrop.isPaused = true
+                }
+            }
+
+            // 根级 Z=0/Z=1/Z=2 页面栈：包裹为按需硬件模糊源，供全局抽屉、对话框与 Toast 实时采样（严格兄弟防自采）
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .cadenceGlassSource(rootOverlayBackdrop),
+            ) {
             // Z=0 底层主空间画布：3-Tab 内容与底部悬浮横向展开 Tab 栏统一置于同一景深层，
             // 自身持不透明 colors.paper 底色（防止 BlurEffect 边缘采样透明像素），压暗层剥离至独立全屏 DepthScrimOverlay。
             Box(
@@ -1202,17 +1240,26 @@ fun CadenceRoot(
                             editorController.shouldBlockUnderlyingTouches
                     },
             ) {
+                val isMainRestingOccluded = !primaryController.isPredictiveBackInFlight &&
+                    !editorController.isPredictiveBackInFlight &&
+                    (primaryController.isRestingOpaqueFullscreen ||
+                        editorController.isRestingOpaqueFullscreen)
+                LaunchedEffect(isMainRestingOccluded) {
+                    mainGlassBackdrop.isPaused = isMainRestingOccluded
+                }
+                mainGlassBackdrop.invalidationProvider = {
+                    val activeTab = tabPagerState.currentPage
+                    val scrollVal = mainGlassScrollTracker.readScrollValue(activeTab)
+                    val pagerFrac = (tabPagerState.currentPageOffsetFraction * 2048f).toInt()
+                    (activeTab shl 24) xor (scrollVal shl 4) xor pagerFrac
+                }
+
                 // Z=0 页面内容独立录制层：包含底色/壁纸背景与 3-Tab Pager，但不包含底部悬浮胶囊，
-                // 供长按上下文菜单截帧时排除底栏光斑；尺寸与位置保持根 Box 全屏一致（fillMaxSize）
+                // 同时作为长按上下文菜单截帧源与底部悬浮胶囊 Dock 的零额外开销实时模糊源（严格兄弟关系防自采样）
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
-                        .drawWithContent {
-                            contentCaptureLayer.record {
-                                this@drawWithContent.drawContent()
-                            }
-                            drawLayer(contentCaptureLayer)
-                        }
+                        .cadenceGlassSource(mainGlassBackdrop, alwaysRecord = true)
                         .background(colors.paper),
                 ) {
                     // 双层夹心·背景主雪层（占 ~83%）：位于暖纸底与 3-Tab 卡片之间，穿过卡片间隙与留白，完全不遮字
@@ -1224,6 +1271,7 @@ fun CadenceRoot(
                     // 3 个主 Tab 全量常驻（beyondViewportPageCount = 2），切「设置」或回「今日」零建树、零销毁嵌套 Pager
                     CompositionLocalProvider(
                         LocalChristmasSnowBackdropActive provides (snowController.isActive > 0.5f),
+                        LocalMainGlassScrollTracker provides mainGlassScrollTracker,
                     ) {
                     HorizontalPager(
                         state = tabPagerState,
@@ -1287,50 +1335,52 @@ fun CadenceRoot(
 
                 // 底部悬浮横向展开 Tab 栏与主空间同层，随母页同步进出景深模糊；
                 // 仅在静止态（!anchorRegistry.isUpdatesFrozen）上报底栏真实上沿坐标，防止景深缩放期间视差漂移。
-                CadenceFloatingTabOverlay(
-                    tabPagerState = tabPagerState,
-                    activeTabIndex = activeTabIndex,
-                    isDraggingTabBar = isDraggingTabBar,
-                    isProgrammaticTabSwitch = isProgrammaticTabSwitch,
-                    items = tabItems,
-                    onSelect = { tab, fromDragRelease ->
-                        // 底栏切页前先原子清场，杜绝旧 Tab 的源快照跨页滞留
-                        if (editorController.isVisible) editorController.dismissImmediate()
-                        if (primaryController.isVisible) primaryController.dismissImmediate()
-                        navigateToTab(tab, animate = true, fromDragRelease = fromDragRelease)
-                    },
-                    onDragTabChanged = { tab ->
-                        // 滑动跨档实时切页（无需松手）
-                        if (editorController.isVisible) editorController.dismissImmediate()
-                        if (primaryController.isVisible) primaryController.dismissImmediate()
-                        navigateToTab(tab, animate = true, fromDragRelease = false, liveDragSwitch = true)
-                    },
-                    onDragStateChanged = { dragging ->
-                        isDraggingTabBar = dragging
-                    },
-                    onBarTopPositioned = { barTopPx ->
-                        anchorRegistry.updateBottomOccludingTopPx(barTopPx)
-                    },
-                    modifier = Modifier
-                        .align(Alignment.BottomCenter)
-                        .graphicsLayer {
-                            // 仅做绘制期退让，不改变布局测量，不影响 onBarTopPositioned 的锚点保护
-                            val depth = maxOf(
-                                primaryController.effectiveDepthProgress,
-                                editorController.effectiveDepthProgress,
-                            )
-                            val menuVisibility = courseMenuDockAlphaState.value
-                            if (colors.isDark) {
-                                // 深色 Dock 激活囊已恢复高辨识度珍珠白，容器过渡时顺滑下沉淡出避免暗底模糊层残留亮斑
-                                translationY = 18.dp.toPx() * depth
-                                alpha = (1f - depth * 1.15f).coerceIn(0f, 1f) * menuVisibility
-                            } else {
-                                // 浅色模式让底栏留在奶油模糊层内，仅做轻微景深跟随
-                                translationY = 8.dp.toPx() * depth
-                                alpha = (1f - depth * 0.25f).coerceIn(0.75f, 1f) * menuVisibility
-                            }
+                CompositionLocalProvider(LocalGlassBackdrop provides mainGlassBackdrop) {
+                    CadenceFloatingTabOverlay(
+                        tabPagerState = tabPagerState,
+                        activeTabIndex = activeTabIndex,
+                        isDraggingTabBar = isDraggingTabBar,
+                        isProgrammaticTabSwitch = isProgrammaticTabSwitch,
+                        items = tabItems,
+                        onSelect = { tab, fromDragRelease ->
+                            // 底栏切页前先原子清场，杜绝旧 Tab 的源快照跨页滞留
+                            if (editorController.isVisible) editorController.dismissImmediate()
+                            if (primaryController.isVisible) primaryController.dismissImmediate()
+                            navigateToTab(tab, animate = true, fromDragRelease = fromDragRelease)
                         },
-                )
+                        onDragTabChanged = { tab ->
+                            // 滑动跨档实时切页（无需松手）
+                            if (editorController.isVisible) editorController.dismissImmediate()
+                            if (primaryController.isVisible) primaryController.dismissImmediate()
+                            navigateToTab(tab, animate = true, fromDragRelease = false, liveDragSwitch = true)
+                        },
+                        onDragStateChanged = { dragging ->
+                            isDraggingTabBar = dragging
+                        },
+                        onBarTopPositioned = { barTopPx ->
+                            anchorRegistry.updateBottomOccludingTopPx(barTopPx)
+                        },
+                        modifier = Modifier
+                            .align(Alignment.BottomCenter)
+                            .graphicsLayer {
+                                // 仅做绘制期退让，不改变布局测量，不影响 onBarTopPositioned 的锚点保护
+                                val depth = maxOf(
+                                    primaryController.effectiveDepthProgress,
+                                    editorController.effectiveDepthProgress,
+                                )
+                                val menuVisibility = courseMenuDockAlphaState.value
+                                if (colors.isDark) {
+                                    // 深色 Dock 激活囊已恢复高辨识度珍珠白，容器过渡时顺滑下沉淡出避免暗底模糊层残留亮斑
+                                    translationY = 18.dp.toPx() * depth
+                                    alpha = (1f - depth * 1.15f).coerceIn(0f, 1f) * menuVisibility
+                                } else {
+                                    // 浅色模式让底栏留在奶油模糊层内，仅做轻微景深跟随
+                                    translationY = 8.dp.toPx() * depth
+                                    alpha = (1f - depth * 0.25f).coerceIn(0.75f, 1f) * menuVisibility
+                                }
+                            },
+                    )
+                }
             }
 
             // Z=0 与 Z=1 之间的独立 100% 全屏压暗层（不随底层 0.95f 缩放，彻底消除四周露白边与硬边矩形灰块）
@@ -1490,12 +1540,14 @@ fun CadenceRoot(
                                 colorScheme = uiState.preferences.colorScheme,
                                 displayFont = uiState.preferences.displayFont,
                                 christmasSnowEnabled = uiState.preferences.christmasSnowEnabled,
+                                glassBlurEnabled = uiState.preferences.glassBlurEnabled,
                                 onBack = dismissPrimary,
                                 onUpdateSchedule = onUpdateScheduleDirect,
                                 onThemeModeChange = onThemeModeChange,
                                 onColorSchemeChange = onColorSchemeChange,
                                 onDisplayFontChange = onDisplayFontChange,
                                 onChristmasSnowEnabledChange = onChristmasSnowEnabledChange,
+                                onGlassBlurEnabledChange = onGlassBlurEnabledChange,
                                 onToast = showToast,
                             )
                         }
@@ -1579,7 +1631,9 @@ fun CadenceRoot(
                     )
                 }
             }
+            } // end rootOverlayBackdrop source Box (Z=0/Z=1/Z=2)
 
+            CompositionLocalProvider(LocalGlassBackdrop provides rootOverlayBackdrop) {
             // 课表顶栏快捷切换课表抽屉（常驻组合，退场完成后再收状态）
             QuickScheduleSwitchSheet(
                 visible = showQuickScheduleSheet,
@@ -1859,6 +1913,7 @@ fun CadenceRoot(
                     .align(Alignment.BottomCenter)
                     .zIndex(12f),
             )
+            } // end LocalGlassBackdrop provides rootOverlayBackdrop
 
             // 冷启动课程深链首帧遮罩：详情尚未落位前保持纸面纯色，绝不露出底层课表 / 今日页
             val awaitingCourseDeepLink = deepLinkRequest?.courseId != null &&
@@ -2028,6 +2083,13 @@ private fun SettingsTab(
         bottomEnd = settingsCardRadiusDp.dp,
     )
 
+    val settingsBackdrop = rememberCadenceGlassBackdropState()
+    settingsBackdrop.invalidationProvider = { scrollState.value }
+    val mainGlassScrollTracker = LocalMainGlassScrollTracker.current
+    LaunchedEffect(mainGlassScrollTracker, scrollState) {
+        mainGlassScrollTracker?.register(TAB_SETTINGS, scrollState)
+    }
+
     Box(
         modifier = Modifier
             .fillMaxSize()
@@ -2040,6 +2102,11 @@ private fun SettingsTab(
                 }
             },
     ) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .cadenceGlassSource(settingsBackdrop),
+        ) {
         Column(
             modifier = Modifier
                 .fillMaxSize()
@@ -2316,20 +2383,23 @@ private fun SettingsTab(
             // 在悬浮胶囊底栏与渐隐遮罩上方留出充足底部空间，确保「动画速度」与页脚完整露出绝不穿帮
             LinenBottomDockContentSpacer()
         }
+        }
 
         LinenBottomDockScrim(modifier = Modifier.align(Alignment.BottomCenter))
 
-        LinenCollapsingTopBar(
-            title = "设置",
-            scrollState = scrollState,
-            onCoordinatesChanged = { coords ->
-                settingsTopBarCoordsHolder[0] = coords
-            },
-            onBoundsChanged = { bounds ->
-                if (anchorRegistry?.isUpdatesFrozen != true) {
-                    topBarBottomPx = bounds.bottom
-                }
-            },
-        )
+        CompositionLocalProvider(LocalGlassBackdrop provides settingsBackdrop) {
+            LinenCollapsingTopBar(
+                title = "设置",
+                scrollState = scrollState,
+                onCoordinatesChanged = { coords ->
+                    settingsTopBarCoordsHolder[0] = coords
+                },
+                onBoundsChanged = { bounds ->
+                    if (anchorRegistry?.isUpdatesFrozen != true) {
+                        topBarBottomPx = bounds.bottom
+                    }
+                },
+            )
+        }
     }
 }

@@ -1,34 +1,35 @@
 # Cadence 项目状态
 
-> 更新：2026-12-19 · 分支 `main` · 本地已提交待推送（`origin/main` 为 `ec4a00a`）
+> 更新：2026-12-19 · 分支 `feat/blur-ui-redesign`（基于 `main` `9289c8e`）· P1–P3 全局液态毛玻璃重构已完工（工作区待真机验收后提交）
 
 ## 交接快照
 
 - **仓库**：https://github.com/FloppyPuff/Cadence（Public，默认 `main`）。
 - **分支状态**：
-  - `main`：本轮已提交（领先 `origin/main` `ec4a00a` 1 个提交，待用户确认后推送）。
+  - `main`：`9289c8e`（与 `origin/main` 同步，含 `1.6.7 → 1.7.5` 全部已推送成果）。
+  - `feat/blur-ui-redesign`（当前分支）：基于 `9289c8e`，已完成背景模糊 UI 重构 **P1 + P2 + P3** 全部落地（未提交，待用户确认后提交/合并）。
   - `feat/ui-design-optimization`（本地）：关联 worktree `C:/Users/fjh28/orca/workspaces/Schedule/archerfish`，工作区干净，尚未设置上游远端。
-  - worktree：`D:/DesktopFolder/Code/Schedule`（`main`）、`C:/Users/fjh28/orca/workspaces/Schedule/archerfish`（`feat/ui-design-optimization`）。
-- **当前分支新增（`1.6.7 → 1.7.5`）**：
-  - 全应用中文去 AI 味精简与统一表述（保留 `回到今日 / 回到本周` 及解析不变量）；
-  - 全站过渡动效补齐（背景裁切/PDF 审阅叠加过渡、周选择器迁入 `CadenceRoot`、空白格 `+` 步进缩放、日期选择器切月/年切换、调休/提醒/小组件配置动画统一）；
-  - 代码精简与拆分（删死文件 `LinenBottomSheet` / `LinenGlassSurface` 及未用符号/导入，拆出 `LinenFloatingTabBar` 与 `LinenSegmentedPillRow`）；
-  - 滑块防误触底层重构（竖向滚动优先 + 相对横拖 + `−/+` 步进微调）；
-  - 外观与主题三分栏重构（`主题 / 卡片 / 显示`，圆角与字号改离散胶囊）；
-  - 桌面小组件样式页重构（移除深/浅色壁纸预览及切换钮，样式区前置 + 对称 3+3 外观网格）；
-  - 顶部日期指示精修（去光束顶条，课表/今日统一 `24dp` 圆形今日徽章 + 柔色选中胶囊）与今日页 7 日条指尖跟手拖选；
-  - 全局圣诞专属装扮（北欧冬日暖雪/深松夜双色票 + 冬日调和 6 色课卡 + 圣诞微光与雪花撒花 + 120Hz 双层夹心预烘焙柔光飘雪层与切页惯性扫风 + 4 款桌面小组件联动）。
+  - worktree：`D:/DesktopFolder/Code/Schedule`（`feat/blur-ui-redesign`）、`C:/Users/fjh28/orca/workspaces/Schedule/archerfish`（`feat/ui-design-optimization`）。
+- **当前分支新增（`1.7.5 → 1.9.0`，路线 A · P1–P3）**：
+  - **自研零依赖硬件毛玻璃引擎**（`CadenceGlassBackdrop`）：API 31+ 单通 GPU 链式高斯模糊（`24–34dp`）+ 高饱和 Vibrancy 提色（浅色 `1.42×` / 深色 `1.52×`）+ 邻域过采样防黑边 + 左上漫反射与 45° 镜面微描边；`localPositionOf` 坐标换算兼容 `0.95×` 景深缩放；严格兄弟采样 + `isRecordingSource` 防 Vulkan 自引用锁；新增 `0.5×` 半分辨率降采样全屏模态遮罩模糊 `cadenceGlassScrim`；API < 31 / 系统减弱动态效果 / 关闭开关零开销回退。
+  - **全局「背景模糊」开关**：DataStore `glass_blur_enabled`（默认开启）贯通 `MainActivity`、`WidgetConfigActivity`、`LinenCobaltTheme` 与「设置 → 外观与主题 → 主题」。
+  - **P1 常驻壳层**：底部悬浮胶囊 Dock（复用 `contentCaptureLayer` 零额外录制 pass + 柔化 `LinenBottomDockScrim`）、今日页悬浮毛玻璃日期/周历栏与「回到今日」、周课表悬浮毛玻璃星期栏与「回到本周」（360ms 退场延迟暂停防闪）、设置页折叠毛玻璃顶栏。
+  - **P2 瞬态浮层与全部 10 个二级页**：`LinenModalBottomSheet`（全屏 `16dp` 虚化 + `34dp` 玻璃抽屉）、`LinenModalDialog`（含日期/时间选择器，全屏 `22dp` 虚化 + `32dp` 玻璃卡）、`LinenToastOverlay`（高反差磨砂玻璃胶囊，根级按需录制源 420ms 退场防闪）、抽象 `LinenGlassScaffold` 覆盖全部 10 个二级页顶栏及详情/PDF 审阅吸底栏与页内抽屉/弹窗。
+  - **P3 合轨与精修**：长按上下文菜单（`CourseContextGlassSurface` + `requestCourseMenu`）与全局「背景模糊」开关合轨并对齐透光质感；自定义壁纸与圣诞雪幕下的 `WeekScheduleTopBar` 透明/柔透衔接；新增 `CadenceGlassBackdropTest` 单元测试。
 - **技术矩阵**：AGP `9.1.1` · Kotlin `2.4.10` · Compose BOM `2026.09.00`（`compose.ui 1.12.1` / `material3 1.4.0`）· `minSdk 26` / `targetSdk 35` / `compileSdk 37` · Java 17。
-- **最新验证**：`testDebugUnitTest` **35 个测试类 / 227 tests / 0 failures / 0 errors**；`assembleRelease`（含 `lintVitalRelease` + R8）**BUILD SUCCESSFUL**。
-- **APK**：`app/build/outputs/apk/release/app-release.apk`（11,264,753 bytes / 10.74 MiB；`versionName = 1.7.5`、`versionCode = 73`）。
-- **局域网分享**：`http://10.33.3.248:8080/hlutnrn3qi/`（当前版本 **1.7.5** / versionCode **73**；服务目录 `%TEMP%\opencode\cadence-lan-share`，监听 `0.0.0.0:8080`，token `hlutnrn3qi`）；直链 `http://10.33.3.248:8080/hlutnrn3qi/Cadence-1.7.5-release.apk`；SHA-256 `647A47E4B3963FAB07BA3CF47B6C91867E7082BDAA6688212764A5A4E60F81C5`。
-- **真机状态**：圣诞飘雪浅/深双模式已在真机录屏验收通过（120Hz 零掉帧、跨 Tab 连续性与 Z 轴卡片遮挡验证通过）。
+- **最新验证**：`testDebugUnitTest` **36 个测试类 / 230 tests / 0 failures / 0 errors**；`assembleRelease`（含 `lintVitalRelease` + R8）**BUILD SUCCESSFUL**（零新增告警）。
+- **1.9.1 修复**：玻璃层先铺不透明画布色托底并改 `0.5×` 半分辨率 + `clip`，修复下方锐利内容穿透；滚动/翻页在绘制期同步失效重录；顶/底栏去白色对角高光与顶边白线，未滚动时保持纯纸色。
+- **滑块修复（待真机确认）**：`LinenSlider` 拖拽改增量累加逐帧钳位，拇指放大 `1.12f` + 临界阻尼，位置限制在控件宽度内。
+- **交接文档**：`C:\Users\fjh28\.gemini\antigravity\brain\09e38761-34a5-410f-8200-55ca799a20c5\cross-agent-handoff.md`。
+- **APK**：`app/build/outputs/apk/release/app-release.apk`（11,297,521 bytes / 10.77 MiB；`versionName = 1.9.1`、`versionCode = 77`）。
+- **局域网分享**：`http://10.33.3.248:8080/hlutnrn3qi/`（当前版本 **1.9.1** / versionCode **77**；服务目录 `%TEMP%\opencode\cadence-lan-share`，监听 `0.0.0.0:8080`，token `hlutnrn3qi`）；直链 `http://10.33.3.248:8080/hlutnrn3qi/Cadence-1.9.1-release.apk`；SHA-256 `3F9B2900EB333247C0069660FE5B2E16273D12FFBC60F30705CF41F0F48CA55A`。
+- **真机状态**：待用户在真机完成 `1.9.0`（P1–P3 完整版）验收；前序圣诞飘雪浅/深双模式已在真机录屏验收通过。
 
 ### 关键资源
 
 - 字体：`res/font/google_sans_flex.ttf`、`licenses/OFL-GoogleSansFlex.txt`（Google Sans Flex v5.000，SIL OFL 1.1）；原有 `space_grotesk*.ttf` 与 `licenses/OFL-SpaceGrotesk.txt` 保留。
-- 组件 / 资源：`ChristmasSnowOverlay`、`LinenFloatingTabBar`、`LinenSegmentedPillRow`、`LinenSlider`、`LinenDatePickerDialog`、`CourseContextGlassSurface`、`WindowBlurBackdrop`、`CourseGlassActionMenu`、`ContinuousRoundedCornerShape`、`widget_inner_card_*.xml`、`widget_edge_auto.xml`。
-- 测试：`LinenDatePickerDialogTest`、`TransitionRefactorMathTest`、`CourseGlassActionMenuGeometryTest`、`ContinuousRoundedCornerShapeTest`、`TypographyFontSystemTest`、`FocusWidgetTextFormatterTest`。
+- 组件 / 资源：`CadenceGlassBackdrop`、`LinenGlassScaffold`、`ChristmasSnowOverlay`、`LinenFloatingTabBar`、`LinenSegmentedPillRow`、`LinenSlider`、`LinenDatePickerDialog`、`CourseContextGlassSurface`、`WindowBlurBackdrop`、`CourseGlassActionMenu`、`ContinuousRoundedCornerShape`、`widget_inner_card_*.xml`、`widget_edge_auto.xml`。
+- 测试：`CadenceGlassBackdropTest`、`LinenDatePickerDialogTest`、`TransitionRefactorMathTest`、`CourseGlassActionMenuGeometryTest`、`ContinuousRoundedCornerShapeTest`、`TypographyFontSystemTest`、`FocusWidgetTextFormatterTest`。
 
 ## 当前能力基线
 

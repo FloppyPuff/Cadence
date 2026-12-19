@@ -79,7 +79,12 @@ import app.cadence.android.ui.components.LinenFormCaption
 import app.cadence.android.ui.components.LinenGroupedCard
 import app.cadence.android.ui.components.LinenListRow
 import app.cadence.android.ui.components.LinenRuledSectionHead
+import app.cadence.android.ui.components.CadenceGlassPreset
+import app.cadence.android.ui.components.LinenGlassScaffold
 import app.cadence.android.ui.components.LinenSecondaryTopBar
+import app.cadence.android.ui.components.LocalGlassBackdrop
+import app.cadence.android.ui.components.LocalGlassBlurEnabled
+import app.cadence.android.ui.components.cadenceGlassSurface
 import app.cadence.android.ui.components.LinenSegmentedPillRow
 import app.cadence.android.ui.components.LinenSliderRow
 import app.cadence.android.ui.components.LinenSwitchRow
@@ -152,12 +157,14 @@ fun AppearanceScreen(
     colorScheme: LinenColorScheme,
     displayFont: LinenDisplayFont,
     christmasSnowEnabled: Boolean,
+    glassBlurEnabled: Boolean,
     onBack: () -> Unit,
     onUpdateSchedule: (ScheduleTableEntity) -> Unit,
     onThemeModeChange: (LinenThemeMode) -> Unit,
     onColorSchemeChange: (LinenColorScheme) -> Unit,
     onDisplayFontChange: (LinenDisplayFont) -> Unit,
     onChristmasSnowEnabledChange: (Boolean) -> Unit,
+    onGlassBlurEnabledChange: (Boolean) -> Unit,
     onToast: (String, Boolean) -> Unit,
 ) {
     CadenceSubScreenBackHandler(onBack = onBack)
@@ -364,128 +371,157 @@ fun AppearanceScreen(
     }
     val slotMap = remember(timeSlots) { timeSlots.associateBy { it.nodeIndex } }
 
+    val appearanceGlassActive = LocalGlassBlurEnabled.current &&
+        !reducedMotion &&
+        android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S
+    val appearanceScrollProvider: () -> Int = {
+        when (selectedTab) {
+            AppearanceTab.THEME -> themeScrollState.value
+            AppearanceTab.CARD -> cardScrollState.value
+            AppearanceTab.DISPLAY -> displayScrollState.value
+        }
+    }
+
     Box(
         modifier = Modifier
             .fillMaxSize()
             .background(colors.paper),
     ) {
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(colors.paper),
-    ) {
-        LinenSecondaryTopBar(
-            title = "外观与主题",
-            onBack = onBack,
-            subtitle = schedule.name,
-            showDivider = false,
-            actions = {
-                LinenTopBarTonalButton(
-                text = "恢复默认",
-                leadingIcon = null,
-                tone = LinenCardActionTone.NEUTRAL,
-                hapticOnClick = false,
-                onClick = {
-                    haptics.click()
-                    val oldBg = bgPath
-                    val defaults = ScheduleAppearance()
-                    bgPath = null
-                    blurRadius = defaults.backgroundBlurRadius
-                    dimAlpha = defaults.backgroundDimAlpha
-                    nodeHeightDp = defaults.nodeHeightDp
-                    cardCornerDp = defaults.cardCornerRadiusDp
-                    cardAlpha = defaults.cardAlpha
-                    nonCurrentAlpha = defaults.nonCurrentWeekAlpha
-                    fontSizeSp = defaults.fontSizeSp
-                    centerCardText = defaults.centerCardText
-                    showSaturday = true
-                    showSunday = true
-                    showTimeAxisTimes = defaults.showTimeAxisTimes
-                    showGridLines = defaults.showGridLines
-                    showLocation = defaults.showLocationOnCard
-                    showTeacher = defaults.showTeacherOnCard
-                    showNote = defaults.showNoteOnCard
-                    showNonCurrent = true
-                    persistCurrent(
-                        newBgPath = null,
-                        newBlur = defaults.backgroundBlurRadius,
-                        newDim = defaults.backgroundDimAlpha,
-                        newNodeHeight = defaults.nodeHeightDp,
-                        newCorner = defaults.cardCornerRadiusDp,
-                        newCardAlpha = defaults.cardAlpha,
-                        newNonCurrentAlpha = defaults.nonCurrentWeekAlpha,
-                        newFontSize = defaults.fontSizeSp,
-                        newCenterText = defaults.centerCardText,
-                        newShowSaturday = true,
-                        newShowSunday = true,
-                        newShowTimeAxisTimes = defaults.showTimeAxisTimes,
-                        newGridLines = defaults.showGridLines,
-                        newShowLocation = defaults.showLocationOnCard,
-                        newShowTeacher = defaults.showTeacherOnCard,
-                        newShowNote = defaults.showNoteOnCard,
-                        newShowNonCurrent = true,
+    LinenGlassScaffold(
+        scrollInvalidationProvider = appearanceScrollProvider,
+        topBar = {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .then(
+                        if (appearanceGlassActive) {
+                            Modifier.cadenceGlassSurface(
+                                shape = androidx.compose.ui.graphics.RectangleShape,
+                                preset = CadenceGlassPreset.TOP_BAR,
+                                activeAlphaProvider = {
+                                    (appearanceScrollProvider() / 40f).coerceIn(0f, 1f)
+                                },
+                            )
+                        } else {
+                            Modifier.background(colors.paper)
+                        },
+                    ),
+            ) {
+                androidx.compose.runtime.CompositionLocalProvider(LocalGlassBackdrop provides null) {
+                    LinenSecondaryTopBar(
+                        title = "外观与主题",
+                        onBack = onBack,
+                        subtitle = schedule.name,
+                        showDivider = false,
+                        actions = {
+                            LinenTopBarTonalButton(
+                                text = "恢复默认",
+                                leadingIcon = null,
+                                tone = LinenCardActionTone.NEUTRAL,
+                                hapticOnClick = false,
+                                onClick = {
+                                    haptics.click()
+                                    val oldBg = bgPath
+                                    val defaults = ScheduleAppearance()
+                                    bgPath = null
+                                    blurRadius = defaults.backgroundBlurRadius
+                                    dimAlpha = defaults.backgroundDimAlpha
+                                    nodeHeightDp = defaults.nodeHeightDp
+                                    cardCornerDp = defaults.cardCornerRadiusDp
+                                    cardAlpha = defaults.cardAlpha
+                                    nonCurrentAlpha = defaults.nonCurrentWeekAlpha
+                                    fontSizeSp = defaults.fontSizeSp
+                                    centerCardText = defaults.centerCardText
+                                    showSaturday = true
+                                    showSunday = true
+                                    showTimeAxisTimes = defaults.showTimeAxisTimes
+                                    showGridLines = defaults.showGridLines
+                                    showLocation = defaults.showLocationOnCard
+                                    showTeacher = defaults.showTeacherOnCard
+                                    showNote = defaults.showNoteOnCard
+                                    showNonCurrent = true
+                                    persistCurrent(
+                                        newBgPath = null,
+                                        newBlur = defaults.backgroundBlurRadius,
+                                        newDim = defaults.backgroundDimAlpha,
+                                        newNodeHeight = defaults.nodeHeightDp,
+                                        newCorner = defaults.cardCornerRadiusDp,
+                                        newCardAlpha = defaults.cardAlpha,
+                                        newNonCurrentAlpha = defaults.nonCurrentWeekAlpha,
+                                        newFontSize = defaults.fontSizeSp,
+                                        newCenterText = defaults.centerCardText,
+                                        newShowSaturday = true,
+                                        newShowSunday = true,
+                                        newShowTimeAxisTimes = defaults.showTimeAxisTimes,
+                                        newGridLines = defaults.showGridLines,
+                                        newShowLocation = defaults.showLocationOnCard,
+                                        newShowTeacher = defaults.showTeacherOnCard,
+                                        newShowNote = defaults.showNoteOnCard,
+                                        newShowNonCurrent = true,
+                                    )
+                                    scope.launch { ScheduleBackgroundStore.deleteBackgroundFile(oldBg) }
+                                    onToast("已恢复默认外观", false)
+                                },
+                            )
+                        },
                     )
-                    scope.launch { ScheduleBackgroundStore.deleteBackgroundFile(oldBg) }
-                    onToast("已恢复默认外观", false)
-                },
-            )
-            },
-        )
+                }
 
-        // 顶部吸顶实时预览卡 + 三分栏切换（直接展示当前真实课表，空课表自动退回样板课）
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .background(colors.paper)
-                .padding(start = LinenCobaltSpacing.margin, end = LinenCobaltSpacing.margin, top = 10.dp, bottom = 4.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-        ) {
-            val maxCourseNode = remember(courses) {
-                courses.flatMap { it.nodes }.maxOfOrNull { it.startNode + it.step.coerceAtLeast(1) - 1 } ?: 0
-            }
-            val effectiveMaxNodes = remember(schedule.maxNodesPerDay, timeSlots.size, maxCourseNode) {
-                val raw = schedule.maxNodesPerDay.coerceAtLeast(1)
-                if (timeSlots.isNotEmpty()) {
-                    minOf(raw, maxOf(timeSlots.size, maxCourseNode).coerceAtLeast(1))
-                } else {
-                    raw
+                // 顶部吸顶实时预览卡 + 三分栏切换（直接展示当前真实课表，空课表自动退回样板课）
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(start = LinenCobaltSpacing.margin, end = LinenCobaltSpacing.margin, top = 10.dp, bottom = 10.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
+                    val maxCourseNode = remember(courses) {
+                        courses.flatMap { it.nodes }.maxOfOrNull { it.startNode + it.step.coerceAtLeast(1) - 1 } ?: 0
+                    }
+                    val effectiveMaxNodes = remember(schedule.maxNodesPerDay, timeSlots.size, maxCourseNode) {
+                        val raw = schedule.maxNodesPerDay.coerceAtLeast(1)
+                        if (timeSlots.isNotEmpty()) {
+                            minOf(raw, maxOf(timeSlots.size, maxCourseNode).coerceAtLeast(1))
+                        } else {
+                            raw
+                        }
+                    }
+                    AppearanceLivePreviewCard(
+                        weekGrid = previewWeekGrid,
+                        slotMap = slotMap,
+                        maxNodesPerDay = effectiveMaxNodes,
+                        bgPath = bgPath,
+                        blurRadius = blurRadius,
+                        dimAlpha = dimAlpha,
+                        nodeHeightDp = nodeHeightDp,
+                        cardCornerDp = cardCornerDp,
+                        cardAlpha = cardAlpha,
+                        nonCurrentAlpha = nonCurrentAlpha,
+                        fontSizeSp = fontSizeSp,
+                        centerCardText = centerCardText,
+                        showTimeAxisTimes = showTimeAxisTimes,
+                        showGridLines = showGridLines,
+                        showLocation = showLocation,
+                        showTeacher = showTeacher,
+                        showNote = showNote,
+                        showNonCurrent = showNonCurrent,
+                        modifier = Modifier
+                            .widthIn(max = 560.dp)
+                            .fillMaxWidth(),
+                    )
+                    Spacer(Modifier.height(12.dp))
+                    LinenSegmentedPillRow(
+                        options = tabLabels,
+                        selectedIndex = selectedTab.ordinal,
+                        onSelect = { idx -> selectedTab = AppearanceTab.entries[idx] },
+                        modifier = Modifier
+                            .widthIn(max = 560.dp)
+                            .fillMaxWidth(),
+                    )
                 }
             }
-            AppearanceLivePreviewCard(
-                weekGrid = previewWeekGrid,
-                slotMap = slotMap,
-                maxNodesPerDay = effectiveMaxNodes,
-                bgPath = bgPath,
-                blurRadius = blurRadius,
-                dimAlpha = dimAlpha,
-                nodeHeightDp = nodeHeightDp,
-                cardCornerDp = cardCornerDp,
-                cardAlpha = cardAlpha,
-                nonCurrentAlpha = nonCurrentAlpha,
-                fontSizeSp = fontSizeSp,
-                centerCardText = centerCardText,
-                showTimeAxisTimes = showTimeAxisTimes,
-                showGridLines = showGridLines,
-                showLocation = showLocation,
-                showTeacher = showTeacher,
-                showNote = showNote,
-                showNonCurrent = showNonCurrent,
-                modifier = Modifier
-                    .widthIn(max = 560.dp)
-                    .fillMaxWidth(),
-            )
-            Spacer(Modifier.height(12.dp))
-            LinenSegmentedPillRow(
-                options = tabLabels,
-                selectedIndex = selectedTab.ordinal,
-                onSelect = { idx -> selectedTab = AppearanceTab.entries[idx] },
-                modifier = Modifier
-                    .widthIn(max = 560.dp)
-                    .fillMaxWidth(),
-            )
-        }
-
-        // 下方分栏内容 + 顶部 6dp 实色延伸衔接 16dp 纵向渐隐遮罩
+        },
+    ) { topBarHeight, _ ->
+        // 下方分栏内容 + 非模糊态保留顶部渐隐遮罩
         val stickyFadeBrush = remember(colors.paper) {
             Brush.verticalGradient(
                 colorStops = arrayOf(
@@ -495,11 +531,7 @@ fun AppearanceScreen(
                 ),
             )
         }
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .weight(1f),
-        ) {
+        Box(modifier = Modifier.fillMaxSize()) {
             AnimatedContent(
                 targetState = selectedTab,
                 transitionSpec = {
@@ -534,7 +566,8 @@ fun AppearanceScreen(
                         .fillMaxSize()
                         .linenEdgeArrivalHaptics(tabScrollState)
                         .verticalScroll(tabScrollState)
-                        .padding(start = LinenCobaltSpacing.margin, end = LinenCobaltSpacing.margin, top = 14.dp, bottom = 6.dp),
+                        .padding(top = topBarHeight)
+                        .padding(start = LinenCobaltSpacing.margin, end = LinenCobaltSpacing.margin, top = 10.dp, bottom = 6.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
                     Column(modifier = Modifier.widthIn(max = 560.dp).fillMaxWidth()) {
@@ -688,6 +721,21 @@ fun AppearanceScreen(
                                                 color = colors.secondary,
                                                 style = LinenCobaltTypography.rowSub,
                                                 maxLines = 1,
+                                            )
+                                        }
+                                        Spacer(Modifier.height(10.dp))
+                                        Box(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .clip(ContinuousRoundedCornerShape(14.dp))
+                                                .background(colors.well),
+                                        ) {
+                                            LinenSwitchRow(
+                                                icon = CadenceLineIcons.Eye,
+                                                label = "背景模糊",
+                                                checked = glassBlurEnabled,
+                                                onCheckedChange = onGlassBlurEnabledChange,
+                                                minHeight = 46.dp,
                                             )
                                         }
                                     }
@@ -933,14 +981,17 @@ fun AppearanceScreen(
                 }
             }
 
-            // 吸顶预览容器下方 6dp 实色延伸 + 16dp 纵向渐隐过渡遮罩（共 22dp，彻底避免底边露弧）
-            Spacer(
-                modifier = Modifier
-                    .align(Alignment.TopCenter)
-                    .fillMaxWidth()
-                    .height(22.dp)
-                    .background(stickyFadeBrush),
-            )
+            // 非模糊态保留吸顶预览容器下方渐隐过渡遮罩
+            if (!appearanceGlassActive) {
+                Spacer(
+                    modifier = Modifier
+                        .align(Alignment.TopCenter)
+                        .padding(top = topBarHeight)
+                        .fillMaxWidth()
+                        .height(22.dp)
+                        .background(stickyFadeBrush),
+                )
+            }
         }
     }
 

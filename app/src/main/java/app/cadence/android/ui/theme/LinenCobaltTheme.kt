@@ -18,6 +18,7 @@ import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.unit.dp
 import androidx.core.view.WindowCompat
+import app.cadence.android.ui.components.LocalGlassBlurEnabled
 import app.cadence.android.ui.haptics.LocalLinenHaptics
 import app.cadence.android.ui.haptics.rememberLinenHapticController
 import app.cadence.android.ui.motion.LocalMotionSpeedPreset
@@ -77,6 +78,7 @@ fun LinenCobaltTheme(
     displayFont: LinenDisplayFont = LinenDisplayFont.Default,
     hapticsEnabled: Boolean = true,
     motionSpeed: MotionSpeedPreset = MotionSpeedPreset.SMOOTH,
+    glassBlurEnabled: Boolean = true,
     content: @Composable () -> Unit,
 ) {
     val dark = resolveDarkTheme(themeMode)
@@ -141,6 +143,7 @@ fun LinenCobaltTheme(
         LocalLinenTypography provides typography,
         LocalReducedMotion provides reducedMotion,
         LocalMotionSpeedPreset provides motionSpeed,
+        LocalGlassBlurEnabled provides glassBlurEnabled,
         LocalLinenHaptics provides haptics,
         LocalOverscrollFactory provides null,
     ) {

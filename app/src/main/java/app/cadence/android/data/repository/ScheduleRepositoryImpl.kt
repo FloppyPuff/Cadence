@@ -508,4 +508,8 @@ class ScheduleRepositoryImpl @Inject constructor(
     override suspend fun setChristmasSnowEnabled(enabled: Boolean) {
         prefsDataStore.setChristmasSnowEnabled(enabled)
     }
+
+    override suspend fun setGlassBlurEnabled(enabled: Boolean) {
+        prefsDataStore.setGlassBlurEnabled(enabled)
+    }
 }

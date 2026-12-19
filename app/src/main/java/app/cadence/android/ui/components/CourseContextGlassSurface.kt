@@ -48,34 +48,36 @@ internal fun Modifier.courseContextGlassSurface(
     elevation: Dp = 24.dp,
     dragOffsetProvider: () -> Offset = { Offset.Zero },
 ): Modifier {
-    val isDark = LocalLinenColors.current.isDark
-    val hasBackdrop = backdrop != null
+    val colors = LocalLinenColors.current
+    val isDark = colors.isDark
+    val blurEnabled = LocalGlassBlurEnabled.current
+    val hasBackdrop = backdrop != null && blurEnabled
 
     val vibrancyFilter = vibrancyColorFilter(isDark = isDark)
     val fillBrush = if (isDark) {
-        val topAlpha = if (hasBackdrop) 0.48f else 0.92f
-        val bottomAlpha = if (hasBackdrop) 0.56f else 0.92f
+        val topAlpha = if (hasBackdrop) 0.42f else 0.96f
+        val bottomAlpha = if (hasBackdrop) 0.50f else 0.96f
         Brush.verticalGradient(
             listOf(
-                Color(0xFF26282E).copy(alpha = topAlpha),
-                Color(0xFF15161A).copy(alpha = bottomAlpha),
+                colors.elevatedIslandTop.copy(alpha = topAlpha),
+                colors.card.copy(alpha = bottomAlpha),
             ),
         )
     } else {
-        val topAlpha = if (hasBackdrop) 0.58f else 0.92f
-        val bottomAlpha = if (hasBackdrop) 0.52f else 0.92f
+        val topAlpha = if (hasBackdrop) 0.48f else 0.98f
+        val bottomAlpha = if (hasBackdrop) 0.42f else 0.98f
         Brush.verticalGradient(
             listOf(
                 Color(0xFFFFFFFF).copy(alpha = topAlpha),
-                Color(0xFFF3F6FB).copy(alpha = bottomAlpha),
+                colors.card.copy(alpha = bottomAlpha),
             ),
         )
     }
     val sheenEnd = Color.Transparent
     val sheenStart = if (isDark) {
-        Color.White.copy(alpha = 0.06f)
+        Color.White.copy(alpha = if (hasBackdrop) 0.10f else 0.04f)
     } else {
-        Color.White.copy(alpha = 0.22f)
+        Color.White.copy(alpha = if (hasBackdrop) 0.28f else 0.12f)
     }
 
     val shadowShape = shape.shadowCompatibleShape()
@@ -139,7 +141,7 @@ internal fun Modifier.courseContextGlassSurface(
             )
             onDrawBehind {
                 val g = geometry.value
-                if (backdrop != null && g != null && g.rootWidth > 0 && g.rootHeight > 0) {
+                if (blurEnabled && backdrop != null && g != null && g.rootWidth > 0 && g.rootHeight > 0) {
                     val dragOffset = dragOffsetProvider()
                     // 世界锁定：菜单容器在 placeWithLayer 中随 dragOffset 平移，采样底图反向平移抵消
                     withTransform({

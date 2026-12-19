@@ -170,6 +170,7 @@ class WidgetConfigActivity : ComponentActivity() {
             var appDisplayFont by remember { mutableStateOf(LinenDisplayFont.Default) }
             var appMotionSpeed by remember { mutableStateOf(MotionSpeedPreset.SMOOTH) }
             var hapticsEnabled by remember { mutableStateOf(true) }
+            var glassBlurEnabled by remember { mutableStateOf(true) }
             var schedules by remember { mutableStateOf<List<ScheduleTableEntity>>(emptyList()) }
             var initialConfig by remember { mutableStateOf<WidgetInstanceConfig?>(null) }
 
@@ -180,6 +181,7 @@ class WidgetConfigActivity : ComponentActivity() {
                 appDisplayFont = prefs.displayFont
                 appMotionSpeed = prefs.motionSpeed
                 hapticsEnabled = prefs.hapticsEnabled
+                glassBlurEnabled = prefs.glassBlurEnabled
                 schedules = database.scheduleTableDao().getAll()
 
                 val loaded = runCatching {
@@ -196,6 +198,7 @@ class WidgetConfigActivity : ComponentActivity() {
                 displayFont = appDisplayFont,
                 hapticsEnabled = hapticsEnabled,
                 motionSpeed = appMotionSpeed,
+                glassBlurEnabled = glassBlurEnabled,
             ) {
                 val loadedConfig = initialConfig
                 if (loadedConfig != null) {

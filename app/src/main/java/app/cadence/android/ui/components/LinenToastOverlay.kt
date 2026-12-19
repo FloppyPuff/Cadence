@@ -1,5 +1,6 @@
 package app.cadence.android.ui.components
 
+import android.os.Build
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.snap
@@ -173,6 +174,12 @@ fun LinenToastOverlay(
     }
     val badgeGlyphColor = if (colors.isDark) Color.White else Color(0xFF121216)
     val toastShape = LinenCobaltRadius.PillShape
+    val toastBackdrop = LocalGlassBackdrop.current
+    val useGlassToast = toastBackdrop != null &&
+        LocalGlassBlurEnabled.current &&
+        !motionOff &&
+        Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
+    val toastGlassTint = if (colors.isDark) Color(0xFFF6F7FB) else Color(0xFF14161D)
 
     Box(
         modifier = modifier
@@ -195,9 +202,21 @@ fun LinenToastOverlay(
                     scaleY = scale
                     translationY = (1f - p) * 22.dp.toPx()
                 }
-                .linenPebbleSurface(
-                    shape = toastShape,
-                    tone = LinenPebbleTone.HIGH_CONTRAST,
+                .then(
+                    if (useGlassToast) {
+                        Modifier.cadenceGlassSurface(
+                            shape = toastShape,
+                            preset = CadenceGlassPreset.TOAST,
+                            backdrop = toastBackdrop,
+                            elevation = 12.dp,
+                            tintColor = toastGlassTint,
+                        )
+                    } else {
+                        Modifier.linenPebbleSurface(
+                            shape = toastShape,
+                            tone = LinenPebbleTone.HIGH_CONTRAST,
+                        )
+                    },
                 )
                 .padding(horizontal = 15.dp, vertical = 11.dp),
             verticalAlignment = Alignment.CenterVertically,

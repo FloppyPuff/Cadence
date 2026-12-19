@@ -1,5 +1,6 @@
 package app.cadence.android.ui.schedule
 
+import android.os.Build
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -11,19 +12,23 @@ import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.PagerState
 import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
@@ -37,12 +42,21 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.zIndex
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
@@ -53,11 +67,18 @@ import app.cadence.android.data.local.db.entity.TimeSlotEntity
 import app.cadence.android.domain.model.CourseConflictGroup
 import app.cadence.android.domain.model.DayScheduleResult
 import app.cadence.android.domain.usecase.GetDayCoursesUseCase
+import app.cadence.android.ui.components.CadenceGlassPreset
 import app.cadence.android.ui.components.CadenceLineIcons
 import app.cadence.android.ui.components.LinenBottomDockContentSpacer
 import app.cadence.android.ui.components.LinenBottomDockScrim
 import app.cadence.android.ui.components.LinenFloatingReturnCapsule
+import app.cadence.android.ui.components.LocalGlassBackdrop
+import app.cadence.android.ui.components.LocalGlassBlurEnabled
+import app.cadence.android.ui.components.LocalMainGlassScrollTracker
+import app.cadence.android.ui.components.cadenceGlassSource
+import app.cadence.android.ui.components.cadenceGlassSurface
 import app.cadence.android.ui.components.linenEdgeArrivalHaptics
+import app.cadence.android.ui.components.rememberCadenceGlassBackdropState
 import app.cadence.android.ui.haptics.LocalLinenHaptics
 import app.cadence.android.ui.motion.BindMotionPagerDismiss
 import app.cadence.android.ui.motion.BindMotionScrollDismiss
@@ -342,57 +363,57 @@ fun TodayScheduleScreen(
     }
 
     val snowBackdropActive = app.cadence.android.ui.components.LocalChristmasSnowBackdropActive.current
+    val todayBackdrop = rememberCadenceGlassBackdropState()
+    val activeDayScrollState = remember { mutableStateOf<ScrollState?>(null) }
+    val mainGlassScrollTracker = LocalMainGlassScrollTracker.current
+    todayBackdrop.invalidationProvider = {
+        val scrollVal = activeDayScrollState.value?.value ?: 0
+        val pagerFrac = (dayPagerState.currentPageOffsetFraction * 2048f).toInt()
+        (dayPagerState.currentPage shl 16) xor (scrollVal shl 3) xor pagerFrac
+    }
+    val glassBlurActive = LocalGlassBlurEnabled.current &&
+        !reducedMotion &&
+        Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
+    val density = LocalDensity.current
+    val statusBarTopPx = WindowInsets.statusBars.getTop(density)
+    val initialHeaderPx = remember(density, statusBarTopPx) {
+        statusBarTopPx + with(density) { 124.dp.roundToPx() }
+    }
+    var headerHeightPx by remember { mutableIntStateOf(initialHeaderPx) }
+    val headerHeightDp = with(density) { headerHeightPx.toDp() }
+    val headerHairline = if (colors.isDark) {
+        Color.White.copy(alpha = 0.06f)
+    } else {
+        colors.shadowTint.copy(alpha = 0.06f)
+    }
+    val headerGlassAlphaProvider = remember(activeDayScrollState, density) {
+        {
+            val fadeSpanPx = with(density) { 18.dp.toPx() }.coerceAtLeast(1f)
+            val scrollVal = activeDayScrollState.value?.value ?: 0
+            (scrollVal / fadeSpanPx).coerceIn(0f, 1f)
+        }
+    }
+
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(if (snowBackdropActive) androidx.compose.ui.graphics.Color.Transparent else colors.paper),
+            .background(if (snowBackdropActive) Color.Transparent else colors.paper),
     ) {
-        // C 版式专属晨昏微光：固定绘制在页面顶部的内容层之下，不随日程滚动
-        if (layoutStyle == TodayLayoutStyle.BENTO) {
-            TodayAmbientGlow(
-                nowTime = nowTime,
-                modifier = Modifier
-                    .align(Alignment.TopCenter)
-                    .fillMaxWidth()
-                    .height(280.dp),
-            )
-        }
-
-        Column(
+        // 兄弟 1：内容滚动源（含晨昏微光与翻日 Pager），供顶部玻璃日期栏与右下角「回到今日」胶囊实时采样
+        Box(
             modifier = Modifier
                 .fillMaxSize()
-                .statusBarsPadding(),
+                .cadenceGlassSource(todayBackdrop),
         ) {
-            // 固定顶部日期块：不随下方日 Pager 横向滚动，也不随日程列表纵向滚动
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 20.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
-            ) {
-                Column(modifier = Modifier.widthIn(max = 560.dp).fillMaxWidth()) {
-                    TodayPageHeader(
-                        pageDate = headerDate,
-                        weekText = headerWeekText,
-                        weekNumber = headerWeekNumber,
-                        totalWeeks = totalWeeks,
-                        canAdd = canAdd,
-                        addAnchorKey = headerTopbarAddKey,
-                        viewportClipProvider = null,
-                        onAdd = { onAddCourse(headerDate.dayOfWeek.value, null, headerTopbarAddKey) },
-                        pagerState = dayPagerState,
-                        dateDisplayProvider = headerDateDisplayProvider,
-                    )
-
-                    TodayWeekStrip(
-                        weekDates = headerWeekDates,
-                        selectedDate = headerDate,
-                        today = today,
-                        hasCourseDates = headerWeekHasCourseDates,
-                        onSelect = stableJumpToDate,
-                        pagerState = dayPagerState,
-                    )
-                }
+            // C 版式专属晨昏微光：固定绘制在页面顶部的内容层之下，不随日程滚动
+            if (layoutStyle == TodayLayoutStyle.BENTO) {
+                TodayAmbientGlow(
+                    nowTime = nowTime,
+                    modifier = Modifier
+                        .align(Alignment.TopCenter)
+                        .fillMaxWidth()
+                        .height(280.dp),
+                )
             }
 
             HorizontalPager(
@@ -400,8 +421,7 @@ fun TodayScheduleScreen(
                 beyondViewportPageCount = innerPreloadPages,
                 key = { page -> page },
                 modifier = Modifier
-                    .fillMaxWidth()
-                    .weight(1f)
+                    .fillMaxSize()
                     .pointerInput(Unit) {
                         awaitEachGesture {
                             // 只取消程序化翻日动画，不消费事件：后续拖拽继续交给 Pager / 页面滚动
@@ -432,6 +452,12 @@ fun TodayScheduleScreen(
                     dayResultCache = dayResultCache,
                     dayPagerState = dayPagerState,
                     page = page,
+                    topContentPadding = headerHeightDp,
+                    topViewportInsetPx = headerHeightPx,
+                    onActiveScrollState = { state ->
+                        activeDayScrollState.value = state
+                        mainGlassScrollTracker?.register(0, state)
+                    },
                     onOpenCourseDetail = openDetailWithSettledDay,
                     onRequestCourseMenu = onRequestCourseMenu,
                     onJumpToDate = stableJumpToDate,
@@ -440,15 +466,77 @@ fun TodayScheduleScreen(
             }
         }
 
-        // 底部纯画布色渐隐遮罩严格绘制在「查看课表 / 回到今日」悬浮按钮之下
+        // 兄弟 2：固定顶部日期与周历玻璃栏（实时模糊下方滚动的课程卡，状态栏无缝延展）
+        Column(
+            modifier = Modifier
+                .align(Alignment.TopCenter)
+                .zIndex(3f)
+                .fillMaxWidth()
+                .onSizeChanged { headerHeightPx = it.height }
+                .then(
+                    if (glassBlurActive) {
+                        Modifier
+                            .cadenceGlassSurface(
+                                shape = RectangleShape,
+                                preset = CadenceGlassPreset.TOP_BAR,
+                                backdrop = todayBackdrop,
+                                activeAlphaProvider = headerGlassAlphaProvider,
+                            )
+                            .drawBehind {
+                                val a = headerGlassAlphaProvider()
+                                if (a > 0.01f) {
+                                    val lineH = 0.5.dp.toPx()
+                                    drawRect(
+                                        color = headerHairline.copy(alpha = headerHairline.alpha * a),
+                                        topLeft = Offset(0f, size.height - lineH),
+                                        size = Size(size.width, lineH),
+                                    )
+                                }
+                            }
+                    } else {
+                        Modifier.background(if (snowBackdropActive) Color.Transparent else colors.paper)
+                    },
+                )
+                .statusBarsPadding()
+                .padding(horizontal = 20.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            Column(modifier = Modifier.widthIn(max = 560.dp).fillMaxWidth()) {
+                TodayPageHeader(
+                    pageDate = headerDate,
+                    weekText = headerWeekText,
+                    weekNumber = headerWeekNumber,
+                    totalWeeks = totalWeeks,
+                    canAdd = canAdd,
+                    addAnchorKey = headerTopbarAddKey,
+                    viewportClipProvider = null,
+                    onAdd = { onAddCourse(headerDate.dayOfWeek.value, null, headerTopbarAddKey) },
+                    pagerState = dayPagerState,
+                    dateDisplayProvider = headerDateDisplayProvider,
+                )
+
+                TodayWeekStrip(
+                    weekDates = headerWeekDates,
+                    selectedDate = headerDate,
+                    today = today,
+                    hasCourseDates = headerWeekHasCourseDates,
+                    onSelect = stableJumpToDate,
+                    pagerState = dayPagerState,
+                )
+            }
+        }
+
+        // 底部纯画布色渐隐遮罩严格绘制在「回到今日」悬浮按钮之下
         LinenBottomDockScrim(modifier = Modifier.align(Alignment.BottomCenter))
 
-        TodayCornerFab(
-            dayPagerState = dayPagerState,
-            today = today,
-            jumpToDate = stableJumpToDate,
-            modifier = Modifier.align(Alignment.BottomEnd),
-        )
+        CompositionLocalProvider(LocalGlassBackdrop provides todayBackdrop) {
+            TodayCornerFab(
+                dayPagerState = dayPagerState,
+                today = today,
+                jumpToDate = stableJumpToDate,
+                modifier = Modifier.align(Alignment.BottomEnd),
+            )
+        }
     }
 }
 
@@ -496,12 +584,20 @@ private fun DaySchedulePageContent(
     dayResultCache: DayResultCache,
     dayPagerState: PagerState,
     page: Int,
+    topContentPadding: Dp,
+    topViewportInsetPx: Int,
+    onActiveScrollState: (ScrollState) -> Unit,
     onOpenCourseDetail: (CourseConflictGroup, sourceTag: String) -> Unit,
     onRequestCourseMenu: (CourseConflictGroup, sourceTag: String, anchorKey: String) -> Unit,
     onJumpToDate: (LocalDate) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val scrollState = rememberScrollState()
+    LaunchedEffect(dayPagerState.currentPage == page, scrollState) {
+        if (dayPagerState.currentPage == page) {
+            onActiveScrollState(scrollState)
+        }
+    }
     // 收起期开始纵向滚动：立即清场，交还真实滚动列表，杜绝原位空洞与跨行快照
     BindMotionScrollDismiss(scrollState)
     // 幕后静默滚动通道：仅当前可见日页响应，预加载的相邻日即使注册也绝不误滚
@@ -516,11 +612,17 @@ private fun DaySchedulePageContent(
     val anchorRegistry = LocalMotionAnchorRegistry.current
     val listViewportHolder = remember { arrayOfNulls<Rect>(1) }
     val listViewportCoordsHolder = remember { arrayOfNulls<LayoutCoordinates>(1) }
-    // 实时视口：优先读取最新 LayoutCoordinates（仅在无景深缩放态被调用），回退到静止缓存
+    val topInsetPxHolder = remember { intArrayOf(topViewportInsetPx) }
+    topInsetPxHolder[0] = topViewportInsetPx
+    // 实时视口：扣除顶部玻璃日期栏高度，避免容器过渡卡片上沿穿透标题栏
     val listViewportProvider = remember {
         {
-            listViewportCoordsHolder[0]?.takeIf { it.isAttached }?.boundsInRoot()
+            val raw = listViewportCoordsHolder[0]?.takeIf { it.isAttached }?.boundsInRoot()
                 ?: listViewportHolder[0]
+            raw?.let { rect ->
+                val clippedTop = (rect.top + topInsetPxHolder[0]).coerceAtMost(rect.bottom)
+                rect.copy(top = clippedTop)
+            }
         }
     }
 
@@ -590,6 +692,7 @@ private fun DaySchedulePageContent(
             .padding(horizontal = 20.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
+        Spacer(Modifier.height(topContentPadding))
         Column(modifier = Modifier.widthIn(max = 560.dp).fillMaxWidth()) {
             AnimatedContent(
                 targetState = contentModeKey,

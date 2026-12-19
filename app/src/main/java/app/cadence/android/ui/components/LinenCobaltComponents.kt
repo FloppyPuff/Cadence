@@ -1,5 +1,6 @@
 package app.cadence.android.ui.components
 
+import android.os.Build
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
@@ -23,6 +24,7 @@ import androidx.compose.ui.node.invalidateDraw
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.onSizeChanged
 import app.cadence.android.ui.motion.LocalMotionAnchorRegistry
 import app.cadence.android.ui.motion.rememberEffectiveMotionSpeed
 import kotlinx.coroutines.Job
@@ -42,17 +44,21 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.defaultMinSize
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
@@ -62,6 +68,7 @@ import androidx.compose.material.icons.automirrored.rounded.OpenInNew
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
@@ -81,6 +88,7 @@ import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Outline
+import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.drawOutline
@@ -355,18 +363,41 @@ fun LinenCollapsingTopBar(
     ) {
         if (showBackdrop) {
             val topHairlineColor = colors.hairline
+            val glassBackdrop = LocalGlassBackdrop.current
+            val useGlassTopBar = glassBackdrop != null &&
+                LocalGlassBlurEnabled.current &&
+                Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
+            val backdropAlphaProvider = {
+                if (reducedMotion) {
+                    reducedCompactAlphaState.value
+                } else {
+                    val p = (scrollState.value / collapsePx).coerceIn(0f, 1f)
+                    ((p - 0.14f) / 0.86f).coerceIn(0f, 1f)
+                }
+            }
             Spacer(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .drawBehind {
-                        val currentAlpha = if (reducedMotion) {
-                            reducedCompactAlphaState.value
+                    .then(
+                        if (useGlassTopBar) {
+                            Modifier.cadenceGlassSurface(
+                                shape = RectangleShape,
+                                preset = CadenceGlassPreset.TOP_BAR,
+                                backdrop = glassBackdrop,
+                                activeAlphaProvider = backdropAlphaProvider,
+                            )
                         } else {
-                            val p = (scrollState.value / collapsePx).coerceIn(0f, 1f)
-                            ((p - 0.14f) / 0.86f).coerceIn(0f, 1f)
-                        }
+                            Modifier.drawBehind {
+                                val currentAlpha = backdropAlphaProvider()
+                                if (currentAlpha > 0.005f) {
+                                    drawRect(topBarSurfaceColor.copy(alpha = topBarSurfaceColor.alpha * currentAlpha))
+                                }
+                            }
+                        },
+                    )
+                    .drawBehind {
+                        val currentAlpha = backdropAlphaProvider()
                         if (currentAlpha > 0.005f) {
-                            drawRect(topBarSurfaceColor.copy(alpha = topBarSurfaceColor.alpha * currentAlpha))
                             val hairlineHeight = LinenCobaltStroke.hairline.toPx()
                             drawRect(
                                 color = topHairlineColor.copy(alpha = topHairlineColor.alpha * currentAlpha),
@@ -488,11 +519,16 @@ fun LinenSecondaryTopBar(
     modifier: Modifier = Modifier,
     subtitle: String? = null,
     showDivider: Boolean = false,
+    backdrop: CadenceGlassBackdropState? = null,
     navigationIcon: (@Composable () -> Unit)? = null,
     actions: (@Composable RowScope.() -> Unit)? = null,
 ) {
     val colors = LocalLinenColors.current
     val reducedMotion = rememberReducedMotion()
+    val resolvedBackdrop = backdrop ?: LocalGlassBackdrop.current
+    val useGlassBar = resolvedBackdrop != null &&
+        LocalGlassBlurEnabled.current &&
+        Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
     val dividerAlpha by animateFloatAsState(
         targetValue = if (showDivider) 1f else 0f,
         animationSpec = if (reducedMotion) {
@@ -508,8 +544,20 @@ fun LinenSecondaryTopBar(
         modifier = modifier
             .fillMaxWidth()
             .zIndex(4f)
+            .then(
+                if (useGlassBar) {
+                    Modifier.cadenceGlassSurface(
+                        shape = RectangleShape,
+                        preset = CadenceGlassPreset.TOP_BAR,
+                        backdrop = resolvedBackdrop,
+                        // 未滚动时完全透明贴合画布纸色，内容滚入顶栏下方时平滑淡入毛玻璃
+                        activeAlphaProvider = { dividerAlpha },
+                    )
+                } else {
+                    Modifier.drawBehind { drawRect(colors.paper) }
+                },
+            )
             .drawBehind {
-                drawRect(colors.paper)
                 if (dividerAlpha > 0.005f) {
                     val lineH = LinenCobaltStroke.hairline.toPx()
                     drawRect(
@@ -523,35 +571,123 @@ fun LinenSecondaryTopBar(
             .padding(horizontal = LinenCobaltSpacing.margin, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        if (navigationIcon != null) {
-            navigationIcon()
-        } else {
-            LinenBackButton(onClick = onBack)
-        }
-        Spacer(Modifier.width(12.dp))
-        Column(modifier = Modifier.weight(1f)) {
-            Text(
-                text = title,
-                color = colors.ink,
-                style = LinenCobaltTypography.sectionHead,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-            if (subtitle != null) {
+        // 顶栏自身已执行单通毛玻璃模糊，内部返回钮与操作钮清空 LocalGlassBackdrop，避免二次模糊且图标更锐利
+        CompositionLocalProvider(LocalGlassBackdrop provides null) {
+            if (navigationIcon != null) {
+                navigationIcon()
+            } else {
+                LinenBackButton(onClick = onBack)
+            }
+            Spacer(Modifier.width(12.dp))
+            Column(modifier = Modifier.weight(1f)) {
                 Text(
-                    text = subtitle,
-                    color = colors.secondary,
-                    style = LinenCobaltTypography.rowSub,
+                    text = title,
+                    color = colors.ink,
+                    style = LinenCobaltTypography.sectionHead,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
+                if (subtitle != null) {
+                    Text(
+                        text = subtitle,
+                        color = colors.secondary,
+                        style = LinenCobaltTypography.rowSub,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
+            if (actions != null) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    content = actions,
+                )
             }
         }
-        if (actions != null) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                content = actions,
-            )
+    }
+}
+
+/**
+ * 统一二级页液态毛玻璃容器（P2）：
+ * - 底层 [content] 作为硬件模糊采样源，接收实时测量的 [topBarHeight] / [bottomBarHeight] 安全留白；
+ * - [topBar] 与可选 [bottomBar] 作为严格兄弟层置顶 / 置底，并自动注入 `LocalGlassBackdrop`；
+ * - 可选 [overlays]（页内底部抽屉 / 模态对话框）与页面内容同源兄弟解耦，自动享受全屏实时背景模糊。
+ */
+@Composable
+fun LinenGlassScaffold(
+    topBar: @Composable () -> Unit,
+    modifier: Modifier = Modifier,
+    contentContainerModifier: Modifier = Modifier,
+    scrollInvalidationProvider: () -> Int = { 0 },
+    bottomBar: (@Composable () -> Unit)? = null,
+    overlays: (@Composable BoxScope.() -> Unit)? = null,
+    content: @Composable BoxScope.(topBarHeight: Dp, bottomBarHeight: Dp) -> Unit,
+) {
+    val colors = LocalLinenColors.current
+    val density = LocalDensity.current
+    val statusTopPx = WindowInsets.statusBars.getTop(density)
+    val initialTopPx = remember(density, statusTopPx) {
+        statusTopPx + with(density) { 64.dp.roundToPx() }
+    }
+    val initialBottomPx = remember(density, bottomBar != null) {
+        if (bottomBar != null) with(density) { 78.dp.roundToPx() } else 0
+    }
+    var topBarHeightPx by remember { mutableIntStateOf(initialTopPx) }
+    var bottomBarHeightPx by remember { mutableIntStateOf(initialBottomPx) }
+    val topBarHeightDp = with(density) { topBarHeightPx.toDp() }
+    val bottomBarHeightDp = with(density) { bottomBarHeightPx.toDp() }
+    val backdrop = rememberCadenceGlassBackdropState()
+    backdrop.invalidationProvider = scrollInvalidationProvider
+
+    Box(
+        modifier = modifier
+            .fillMaxSize()
+            .background(colors.paper),
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .then(contentContainerModifier),
+        ) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .cadenceGlassSource(backdrop),
+            ) {
+                content(topBarHeightDp, bottomBarHeightDp)
+            }
+
+            Box(
+                modifier = Modifier
+                    .align(Alignment.TopCenter)
+                    .fillMaxWidth()
+                    .zIndex(4f)
+                    .onSizeChanged { topBarHeightPx = it.height },
+            ) {
+                CompositionLocalProvider(LocalGlassBackdrop provides backdrop) {
+                    topBar()
+                }
+            }
+
+            if (bottomBar != null) {
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .fillMaxWidth()
+                        .zIndex(4f)
+                        .onSizeChanged { bottomBarHeightPx = it.height },
+                ) {
+                    CompositionLocalProvider(LocalGlassBackdrop provides backdrop) {
+                        bottomBar()
+                    }
+                }
+            }
+        }
+
+        if (overlays != null) {
+            CompositionLocalProvider(LocalGlassBackdrop provides backdrop) {
+                overlays()
+            }
         }
     }
 }
@@ -1692,6 +1828,9 @@ fun LinenTopBarActionCluster(
                 }
             },
     ) {
+        val useGlassCluster = LocalGlassBackdrop.current != null &&
+            LocalGlassBlurEnabled.current &&
+            Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
         Box(
             modifier = Modifier
                 .matchParentSize()
@@ -1702,7 +1841,17 @@ fun LinenTopBarActionCluster(
                     luminousOverlayColor = Color.Transparent,
                     luminousRimColor = Color.Transparent,
                 )
-                .then(Modifier.linenPebbleSurface(CircleShape, LinenPebbleTone.SECONDARY)),
+                .then(
+                    if (useGlassCluster) {
+                        Modifier.cadenceGlassSurface(
+                            shape = CircleShape,
+                            preset = CadenceGlassPreset.PEBBLE_BUTTON,
+                            elevation = 10.dp,
+                        )
+                    } else {
+                        Modifier.linenPebbleSurface(CircleShape, LinenPebbleTone.SECONDARY)
+                    },
+                ),
         )
         Row(
             modifier = Modifier
@@ -1774,13 +1923,22 @@ fun LinenTopBarIconButton(
         else -> colors.ink
     }
 
-    val surfaceModifier = if (surfaceVisible) {
-        Modifier.linenPebbleSurface(
+    val useGlassButton = surfaceVisible &&
+        !isAccent &&
+        LocalGlassBackdrop.current != null &&
+        LocalGlassBlurEnabled.current &&
+        Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
+    val surfaceModifier = when {
+        useGlassButton -> Modifier.cadenceGlassSurface(
+            shape = shape,
+            preset = CadenceGlassPreset.PEBBLE_BUTTON,
+            elevation = 10.dp,
+        )
+        surfaceVisible -> Modifier.linenPebbleSurface(
             shape = shape,
             tone = if (isAccent) LinenPebbleTone.ACCENT else LinenPebbleTone.SECONDARY,
         )
-    } else {
-        Modifier
+        else -> Modifier
     }
 
     JellyInteractive(

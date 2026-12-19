@@ -70,7 +70,10 @@ import app.cadence.android.ui.components.LinenPillTone
 import app.cadence.android.ui.components.LinenPrimaryButton
 import app.cadence.android.ui.components.LinenRuledSectionHead
 import app.cadence.android.ui.components.LinenSecondaryButton
+import app.cadence.android.ui.components.CadenceGlassPreset
+import app.cadence.android.ui.components.LinenGlassScaffold
 import app.cadence.android.ui.components.LinenSecondaryTopBar
+import app.cadence.android.ui.components.cadenceGlassSurface
 import app.cadence.android.ui.components.LinenStaggeredItem
 import app.cadence.android.ui.components.LinenStatusBadge
 import app.cadence.android.ui.components.LinenStatusBadgeTone
@@ -156,34 +159,114 @@ fun PdfImportReviewScreen(
         return true
     }
 
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(colors.paper),
-    ) {
-        LinenSecondaryTopBar(
-            title = "核对课程",
-            onBack = onBack,
-            subtitle = "${editableItems.size} 条 · $uniqueCourseCount 门课",
-            showDivider = showTopDivider,
-            actions = {
-                if (warningCount > 0) {
-                    LinenPill(text = "$warningCount 项待核对", tone = LinenPillTone.DANGER)
-                } else if (editableItems.isNotEmpty()) {
-                    LinenStatusBadge(
-                        text = "识别正常",
-                        tone = LinenStatusBadgeTone.SUCCESS,
+    LinenGlassScaffold(
+        scrollInvalidationProvider = {
+            (listState.firstVisibleItemIndex shl 14) xor listState.firstVisibleItemScrollOffset
+        },
+        topBar = {
+            LinenSecondaryTopBar(
+                title = "核对课程",
+                onBack = onBack,
+                subtitle = "${editableItems.size} 条 · $uniqueCourseCount 门课",
+                showDivider = showTopDivider,
+                actions = {
+                    if (warningCount > 0) {
+                        LinenPill(text = "$warningCount 项待核对", tone = LinenPillTone.DANGER)
+                    } else if (editableItems.isNotEmpty()) {
+                        LinenStatusBadge(
+                            text = "识别正常",
+                            tone = LinenStatusBadgeTone.SUCCESS,
+                        )
+                    }
+                },
+            )
+        },
+        bottomBar = {
+            // 底部毛玻璃导入操作栏
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .cadenceGlassSurface(
+                        shape = androidx.compose.ui.graphics.RectangleShape,
+                        preset = CadenceGlassPreset.BOTTOM_BAR,
+                        tintColor = colors.card,
+                    )
+                    .drawBehind {
+                        if (bottomDividerAlpha > 0.005f) {
+                            drawRect(
+                                color = topHairline.copy(alpha = topHairline.alpha * bottomDividerAlpha),
+                                topLeft = Offset.Zero,
+                                size = Size(size.width, 0.75.dp.toPx()),
+                            )
+                        }
+                    }
+                    .navigationBarsPadding()
+                    .padding(horizontal = LinenCobaltSpacing.margin, vertical = 12.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    LinenSecondaryButton(
+                        text = "导入到当前课表",
+                        onClick = {
+                            if (validateBeforeImport()) {
+                                onImportToCurrent(editableItems.toList(), mergeSameName)
+                            }
+                        },
+                        modifier = Modifier.weight(0.46f),
+                    )
+                    LinenPrimaryButton(
+                        text = "导入为新课表",
+                        onClick = {
+                            if (validateBeforeImport()) {
+                                onImportAsNew(
+                                    editableItems.toList(),
+                                    newScheduleName.trim().ifBlank { "PDF 导入课表" },
+                                    mergeSameName,
+                                )
+                            }
+                        },
+                        modifier = Modifier.weight(0.54f),
                     )
                 }
-            },
-        )
-
+                Text(
+                    text = "当前课表：$activeScheduleName",
+                    color = colors.tertiary,
+                    style = LinenCobaltTypography.caption,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        },
+        overlays = {
+            ParsedItemQuickEditSheet(
+                visible = quickEditVisible,
+                sessionId = quickEditSession,
+                item = quickEditItem,
+                onDismiss = { quickEditVisible = false },
+                onDismissFinished = {
+                    editingIndex = null
+                    quickEditItem = null
+                },
+                onSave = { updated ->
+                    val editIdx = editingIndex
+                    if (editIdx != null && editIdx in editableItems.indices) {
+                        editableItems[editIdx] = updated
+                    }
+                    quickEditVisible = false
+                },
+            )
+        },
+    ) { topBarHeight, bottomBarHeight ->
         // 解析结果滚动列表
         LazyColumn(
             state = listState,
+            contentPadding = PaddingValues(top = topBarHeight, bottom = bottomBarHeight),
             modifier = Modifier
-                .fillMaxWidth()
-                .weight(1f)
+                .fillMaxSize()
                 .padding(horizontal = LinenCobaltSpacing.margin),
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
@@ -311,80 +394,7 @@ fun PdfImportReviewScreen(
                 Spacer(Modifier.height(18.dp))
             }
         }
-
-        // 底部导入操作栏
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .drawBehind {
-                    drawRect(colors.card)
-                    if (bottomDividerAlpha > 0.005f) {
-                        drawRect(
-                            color = topHairline.copy(alpha = topHairline.alpha * bottomDividerAlpha),
-                            topLeft = Offset.Zero,
-                            size = Size(size.width, 0.75.dp.toPx()),
-                        )
-                    }
-                }
-                .navigationBarsPadding()
-                .padding(horizontal = LinenCobaltSpacing.margin, vertical = 12.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                LinenSecondaryButton(
-                    text = "导入到当前课表",
-                    onClick = {
-                        if (validateBeforeImport()) {
-                            onImportToCurrent(editableItems.toList(), mergeSameName)
-                        }
-                    },
-                    modifier = Modifier.weight(0.46f),
-                )
-                LinenPrimaryButton(
-                    text = "导入为新课表",
-                    onClick = {
-                        if (validateBeforeImport()) {
-                            onImportAsNew(
-                                editableItems.toList(),
-                                newScheduleName.trim().ifBlank { "PDF 导入课表" },
-                                mergeSameName,
-                            )
-                        }
-                    },
-                    modifier = Modifier.weight(0.54f),
-                )
-            }
-            Text(
-                text = "当前课表：$activeScheduleName",
-                color = colors.tertiary,
-                style = LinenCobaltTypography.caption,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-        }
     }
-
-    ParsedItemQuickEditSheet(
-        visible = quickEditVisible,
-        sessionId = quickEditSession,
-        item = quickEditItem,
-        onDismiss = { quickEditVisible = false },
-        onDismissFinished = {
-            editingIndex = null
-            quickEditItem = null
-        },
-        onSave = { updated ->
-            val editIdx = editingIndex
-            if (editIdx != null && editIdx in editableItems.indices) {
-                editableItems[editIdx] = updated
-            }
-            quickEditVisible = false
-        },
-    )
 }
 
 @Composable

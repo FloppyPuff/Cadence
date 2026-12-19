@@ -1,5 +1,6 @@
 package app.cadence.android.ui.components
 
+import android.os.Build
 import androidx.activity.compose.PredictiveBackHandler
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animate
@@ -221,7 +222,13 @@ fun LinenModalBottomSheet(
         }
     }
 
-    val scrimAlpha = if (colors.isDark) 0.52f else 0.34f
+    val fallbackScrimAlpha = if (colors.isDark) 0.52f else 0.34f
+    val glassScrimAlpha = if (colors.isDark) 0.38f else 0.18f
+    val sheetGlassBackdrop = LocalGlassBackdrop.current
+    val useGlassSheet = sheetGlassBackdrop != null &&
+        LocalGlassBlurEnabled.current &&
+        !motionOff &&
+        Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
     val dragState = rememberDraggableState { delta ->
         val max = sheetHeightPx.toFloat().coerceAtLeast(1f)
         val next = dragOffset.floatValue + delta
@@ -238,15 +245,20 @@ fun LinenModalBottomSheet(
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .graphicsLayer {
-                    alpha = (
-                        scrimAlpha *
+                .cadenceGlassScrim(
+                    backdrop = sheetGlassBackdrop,
+                    blurRadiusDp = 16.dp,
+                    scrimColor = Color.Black,
+                    scrimMaxAlpha = glassScrimAlpha,
+                    fallbackScrimMaxAlpha = fallbackScrimAlpha,
+                    activeAlphaProvider = {
+                        (
                             progress.value *
-                            (1f - depthState.dragFraction) *
-                            (1f - predictiveFraction.floatValue * 0.35f)
-                        ).coerceIn(0f, 1f)
-                }
-                .background(Color.Black)
+                                (1f - depthState.dragFraction) *
+                                (1f - predictiveFraction.floatValue * 0.35f)
+                            ).coerceIn(0f, 1f)
+                    },
+                )
                 .then(
                     if (visible) {
                         Modifier.clickable(
@@ -284,8 +296,21 @@ fun LinenModalBottomSheet(
                         }
                         drawLayer(sheetSnapshotLayer)
                     }
-                    .clip(LinenSheetShape)
-                    .background(resolvedSheetBg, LinenSheetShape)
+                    .then(
+                        if (useGlassSheet) {
+                            Modifier.cadenceGlassSurface(
+                                shape = LinenSheetShape,
+                                preset = CadenceGlassPreset.SHEET,
+                                backdrop = sheetGlassBackdrop,
+                                elevation = 16.dp,
+                                tintColor = resolvedSheetBg,
+                            )
+                        } else {
+                            Modifier
+                                .clip(LinenSheetShape)
+                                .background(resolvedSheetBg, LinenSheetShape)
+                        },
+                    )
                     .clickable(
                         interactionSource = remember { MutableInteractionSource() },
                         indication = null,

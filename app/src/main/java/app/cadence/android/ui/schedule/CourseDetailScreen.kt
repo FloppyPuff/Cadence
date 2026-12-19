@@ -37,6 +37,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.semantics.Role
@@ -54,12 +55,15 @@ import app.cadence.android.domain.model.DayCourseItem
 import app.cadence.android.domain.util.CourseCardFormatter
 import app.cadence.android.domain.util.CourseNoteFormatter
 import app.cadence.android.domain.util.WeekRangeFormatter
+import app.cadence.android.ui.components.CadenceGlassPreset
 import app.cadence.android.ui.components.CadenceLineIcons
 import app.cadence.android.ui.components.JellyInteractive
 import app.cadence.android.ui.components.JellyTouchSpec
+import app.cadence.android.ui.components.LinenGlassScaffold
 import app.cadence.android.ui.components.LinenPrimaryButton
 import app.cadence.android.ui.components.LinenPrimaryButtonTone
 import app.cadence.android.ui.components.LinenSecondaryTopBar
+import app.cadence.android.ui.components.cadenceGlassSurface
 import app.cadence.android.ui.components.rememberShowTopDivider
 import app.cadence.android.ui.components.LinenSegmentedPillRow
 import app.cadence.android.ui.components.linenBentoCardSurface
@@ -202,106 +206,34 @@ fun CourseDetailScreen(
             .toSet()
     }
 
-    // 顶栏底线仅在内容离开顶部后淡入（6dp 阈值 + 绘制期读值）
+    // 顶栏底线仅在内容离开顶部后淡入（6dp 阈值 + 绘制期读值）；底栏毛玻璃仅在内容可向下滚动时显现
     val showTopDivider = rememberShowTopDivider(scrollState)
+    val bottomGlassAlphaProvider = remember(scrollState) {
+        {
+            if (!scrollState.canScrollForward) 0f
+            else ((scrollState.maxValue - scrollState.value) / 24f).coerceIn(0f, 1f)
+        }
+    }
 
-    Box(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(colors.paper),
-    ) {
-        Column(modifier = Modifier.fillMaxSize()) {
+    LinenGlassScaffold(
+        scrollInvalidationProvider = { scrollState.value },
+        topBar = {
             LinenSecondaryTopBar(
                 title = "课程详情",
                 onBack = onBack,
                 showDivider = showTopDivider,
             )
-
+        },
+        bottomBar = {
+            // 底部常驻操作区：内容未延伸到底栏下方时保持纯净画布色零白线，超出屏高时淡入毛玻璃与极淡分割线
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .weight(1f)
-                    .linenEdgeArrivalHaptics(scrollState)
-                    .verticalScroll(scrollState)
-                    .padding(bottom = 16.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
-            ) {
-                Column(
-                    modifier = Modifier
-                        .widthIn(max = 560.dp)
-                        .fillMaxWidth()
-                        .padding(horizontal = 20.dp)
-                        .padding(top = 14.dp),
-                ) {
-                    // 冲突课程分段切换器（仅同一时段存在多门课 / 多周次安排时出现）
-                    if (displayItems.size > 1) {
-                        val isSameCourseMultiSlot = remember(displayItems) {
-                            displayItems.map { it.course.id }.distinct().size == 1
-                        }
-                        val tabLabels = remember(displayItems, isSameCourseMultiSlot) {
-                            if (isSameCourseMultiSlot) {
-                                displayItems.map { item ->
-                                    formatCourseDetailWeeks(item.node.weeks)
-                                }
-                            } else {
-                                displayItems.mapIndexed { idx, item ->
-                                    val shortName = item.course.name.take(5)
-                                    if (displayItems.size <= 3) shortName else "${idx + 1}.$shortName"
-                                }
-                            }
-                        }
-                        LinenSegmentedPillRow(
-                            options = tabLabels,
-                            selectedIndex = safeIndex,
-                            onSelect = { selectedIdx = it },
-                        )
-                        Spacer(Modifier.height(16.dp))
-                    }
-
-                    // Hero：主题色竖条 + 课程名 + 低饱和状态/短备注微胶囊
-                    CourseDetailHero(
-                        title = activeItem.course.name,
-                        isCurrentWeek = activeItem.isCurrentWeek,
-                        shortNote = shortNote,
-                        isLabCourse = isLabCourse,
-                        accentBarColor = accentBarColor,
-                        accentTextColor = accentTextColor,
+                    .cadenceGlassSurface(
+                        shape = RectangleShape,
+                        preset = CadenceGlassPreset.BOTTOM_BAR,
+                        activeAlphaProvider = bottomGlassAlphaProvider,
                     )
-
-                    Spacer(Modifier.height(24.dp))
-
-                    // 核心信息区 1：双列等高 Bento 卡（左 1.18 时间 / 右 0.82 教室，轻触复制）
-                    CourseDualInfoCards(
-                        timeMainText = timeMainText,
-                        timeDetailText = timeDetailText,
-                        roomText = roomText,
-                        accentTextColor = accentTextColor,
-                        onCopyRoom = onCopyRoom,
-                    )
-
-                    Spacer(Modifier.height(12.dp))
-
-                    // 核心信息区 2：单张分组元数据卡（周次 + 周次光谱 + 教师 / 学分 / 备注）
-                    CourseMetaCard(
-                        weeksText = weeksText,
-                        courseWeeks = courseWeeks,
-                        totalWeeks = resolvedTotalWeeks,
-                        currentWeek = resolvedCurrentWeek,
-                        teacherText = teacherText,
-                        creditText = creditText,
-                        noteText = actualNote,
-                        accentColor = accentBarColor,
-                        accentTextColor = accentTextColor,
-                    )
-                }
-            }
-
-            // 底部常驻操作区：单行编辑主 CTA + 圆形危险删除按钮；
-            // 仅在展开入场做错峰显现，收起/侧滑/提交状态保持 100% 不透明，由宿主 targetContentAlpha 统一淡出
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .background(colors.paper)
                     .navigationBarsPadding(),
             ) {
                 Box(
@@ -353,6 +285,84 @@ fun CourseDetailScreen(
                         )
                     }
                 }
+            }
+        },
+    ) { topBarHeight, bottomBarHeight ->
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .linenEdgeArrivalHaptics(scrollState)
+                .verticalScroll(scrollState)
+                .padding(top = topBarHeight, bottom = bottomBarHeight + 16.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            Column(
+                modifier = Modifier
+                    .widthIn(max = 560.dp)
+                    .fillMaxWidth()
+                    .padding(horizontal = 20.dp)
+                    .padding(top = 14.dp),
+            ) {
+                // 冲突课程分段切换器（仅同一时段存在多门课 / 多周次安排时出现）
+                if (displayItems.size > 1) {
+                    val isSameCourseMultiSlot = remember(displayItems) {
+                        displayItems.map { it.course.id }.distinct().size == 1
+                    }
+                    val tabLabels = remember(displayItems, isSameCourseMultiSlot) {
+                        if (isSameCourseMultiSlot) {
+                            displayItems.map { item ->
+                                formatCourseDetailWeeks(item.node.weeks)
+                            }
+                        } else {
+                            displayItems.mapIndexed { idx, item ->
+                                val shortName = item.course.name.take(5)
+                                if (displayItems.size <= 3) shortName else "${idx + 1}.$shortName"
+                            }
+                        }
+                    }
+                    LinenSegmentedPillRow(
+                        options = tabLabels,
+                        selectedIndex = safeIndex,
+                        onSelect = { selectedIdx = it },
+                    )
+                    Spacer(Modifier.height(16.dp))
+                }
+
+                // Hero：主题色竖条 + 课程名 + 低饱和状态/短备注微胶囊
+                CourseDetailHero(
+                    title = activeItem.course.name,
+                    isCurrentWeek = activeItem.isCurrentWeek,
+                    shortNote = shortNote,
+                    isLabCourse = isLabCourse,
+                    accentBarColor = accentBarColor,
+                    accentTextColor = accentTextColor,
+                )
+
+                Spacer(Modifier.height(24.dp))
+
+                // 核心信息区 1：双列等高 Bento 卡（左 1.18 时间 / 右 0.82 教室，轻触复制）
+                CourseDualInfoCards(
+                    timeMainText = timeMainText,
+                    timeDetailText = timeDetailText,
+                    roomText = roomText,
+                    accentTextColor = accentTextColor,
+                    onCopyRoom = onCopyRoom,
+                )
+
+                Spacer(Modifier.height(12.dp))
+
+                // 核心信息区 2：单张分组元数据卡（周次 + 周次光谱 + 教师 / 学分 / 备注）
+                CourseMetaCard(
+                    weeksText = weeksText,
+                    courseWeeks = courseWeeks,
+                    totalWeeks = resolvedTotalWeeks,
+                    currentWeek = resolvedCurrentWeek,
+                    teacherText = teacherText,
+                    creditText = creditText,
+                    noteText = actualNote,
+                    accentColor = accentBarColor,
+                    accentTextColor = accentTextColor,
+                )
             }
         }
     }

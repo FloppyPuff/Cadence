@@ -69,6 +69,7 @@ import app.cadence.android.ui.components.LinenPrimaryButton
 import app.cadence.android.ui.components.LinenPrimaryButtonStyle
 import app.cadence.android.ui.components.LinenRuledSectionHead
 import app.cadence.android.ui.components.LinenSecondaryButton
+import app.cadence.android.ui.components.LinenGlassScaffold
 import app.cadence.android.ui.components.LinenSecondaryTopBar
 import app.cadence.android.ui.components.LinenSegmentedPillRow
 import app.cadence.android.ui.components.LinenStatusBadge
@@ -218,17 +219,10 @@ fun ScheduleManagerScreen(
     val sheetDepth = rememberLinenSheetDepthState()
     val showTopDivider = rememberShowTopDivider(scrollState)
 
-    Box(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(colors.paper),
-    ) {
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .linenSheetDepth(sheetDepth),
-        ) {
-        Column(modifier = Modifier.fillMaxSize()) {
+    LinenGlassScaffold(
+        contentContainerModifier = Modifier.linenSheetDepth(sheetDepth),
+        scrollInvalidationProvider = { scrollState.value },
+        topBar = {
             LinenSecondaryTopBar(
                 title = "课表管理",
                 onBack = onBack,
@@ -246,16 +240,61 @@ fun ScheduleManagerScreen(
                     )
                 },
             )
+        },
+        overlays = {
+            ScheduleEditorBottomSheet(
+                visible = sheetVisible,
+                existing = editingSchedule,
+                sessionId = editorSession,
+                templates = templates,
+                onDismiss = { sheetVisible = false },
+                onDismissFinished = {
+                    editingSchedule = null
+                },
+                onValidationError = onValidationError,
+                onSave = { entity, switchToIt ->
+                    onSaveSchedule(entity, switchToIt)
+                    sheetVisible = false
+                },
+                depthState = sheetDepth,
+            )
 
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .weight(1f)
-                    .linenEdgeArrivalHaptics(scrollState)
-                    .verticalScroll(scrollState)
-                    .padding(horizontal = LinenCobaltSpacing.margin, vertical = 16.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
-            ) {
+            val toDelete = pendingDelete
+            LinenModalDialog(
+                visible = toDelete != null,
+                onDismissRequest = { pendingDelete = null },
+                title = if (toDelete != null) "删除「${toDelete.name}」" else "",
+                dismissButton = {
+                    LinenSecondaryButton(
+                        text = "取消",
+                        onClick = { pendingDelete = null },
+                    )
+                },
+                confirmButton = {
+                    LinenSecondaryButton(
+                        text = "删除",
+                        isDanger = true,
+                        hapticOnClick = false,
+                        onClick = {
+                            val item = toDelete ?: return@LinenSecondaryButton
+                            haptics.confirm()
+                            pendingDelete = null
+                            onDeleteSchedule(item)
+                        },
+                    )
+                },
+            ) { }
+        },
+    ) { topBarHeight, _ ->
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .linenEdgeArrivalHaptics(scrollState)
+                .verticalScroll(scrollState)
+                .padding(top = topBarHeight)
+                .padding(horizontal = LinenCobaltSpacing.margin, vertical = 16.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
                 Column(
                     modifier = Modifier.widthIn(max = 560.dp).fillMaxWidth(),
                     verticalArrangement = Arrangement.spacedBy(12.dp),
@@ -360,53 +399,7 @@ fun ScheduleManagerScreen(
                 Spacer(Modifier.navigationBarsPadding().height(32.dp))
             }
         }
-
-        }
-
-        ScheduleEditorBottomSheet(
-            visible = sheetVisible,
-            existing = editingSchedule,
-            sessionId = editorSession,
-            templates = templates,
-            onDismiss = { sheetVisible = false },
-            onDismissFinished = {
-                editingSchedule = null
-            },
-            onValidationError = onValidationError,
-            onSave = { entity, switchToIt ->
-                onSaveSchedule(entity, switchToIt)
-                sheetVisible = false
-            },
-            depthState = sheetDepth,
-        )
-
-        val toDelete = pendingDelete
-        LinenModalDialog(
-            visible = toDelete != null,
-            onDismissRequest = { pendingDelete = null },
-            title = if (toDelete != null) "删除「${toDelete.name}」" else "",
-            dismissButton = {
-                LinenSecondaryButton(
-                    text = "取消",
-                    onClick = { pendingDelete = null },
-                )
-            },
-            confirmButton = {
-                LinenSecondaryButton(
-                    text = "删除",
-                    isDanger = true,
-                    hapticOnClick = false,
-                    onClick = {
-                        val item = toDelete ?: return@LinenSecondaryButton
-                        haptics.confirm()
-                        pendingDelete = null
-                        onDeleteSchedule(item)
-                    },
-                )
-            },
-        ) { }
     }
-}
 
 @Composable
 private fun ScheduleEditorBottomSheet(

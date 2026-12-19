@@ -66,6 +66,7 @@ import app.cadence.android.ui.components.LinenPrimaryButton
 import app.cadence.android.ui.components.LinenPrimaryButtonStyle
 import app.cadence.android.ui.components.LinenRuledSectionHead
 import app.cadence.android.ui.components.LinenSecondaryButton
+import app.cadence.android.ui.components.LinenGlassScaffold
 import app.cadence.android.ui.components.LinenSecondaryTopBar
 import app.cadence.android.ui.components.LinenSheetDepthState
 import app.cadence.android.ui.components.LinenStatusBadge
@@ -121,47 +122,82 @@ fun TimeTemplateScreen(
         sheetVisible = true
     }
 
-    Box(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(colors.paper),
-    ) {
-        Box(
+    LinenGlassScaffold(
+        contentContainerModifier = Modifier.linenSheetDepth(sheetDepth),
+        scrollInvalidationProvider = { scrollState.value },
+        topBar = {
+            LinenSecondaryTopBar(
+                title = "作息时间",
+                onBack = onBack,
+                showDivider = showTopDivider,
+                actions = {
+                    LinenTopBarTonalButton(
+                        text = "新建",
+                        leadingIcon = CadenceLineIcons.Plus,
+                        onClick = {
+                            openTemplateEditor(
+                                TemplateEditorSeed(
+                                    templateId = 0L,
+                                    initialName = "夏令时作息",
+                                    initialSlots = DefaultScheduleSeeder.buildDefaultTimeSlots(0L),
+                                ),
+                            )
+                        },
+                    )
+                },
+            )
+        },
+        overlays = {
+            TemplateEditorBottomSheet(
+                visible = sheetVisible,
+                seed = editingSeed,
+                sessionId = editorSession,
+                onDismiss = { sheetVisible = false },
+                onDismissFinished = { editingSeed = null },
+                onValidationError = onValidationError,
+                onSave = { entity, slots ->
+                    onSaveTemplate(entity, slots)
+                    sheetVisible = false
+                },
+                depthState = sheetDepth,
+            )
+
+            val toDelete = pendingDelete
+            LinenModalDialog(
+                visible = toDelete != null,
+                onDismissRequest = { pendingDelete = null },
+                title = if (toDelete != null) "删除「${toDelete.name}」" else "",
+                dismissButton = {
+                    LinenSecondaryButton(
+                        text = "取消",
+                        onClick = { pendingDelete = null },
+                    )
+                },
+                confirmButton = {
+                    LinenSecondaryButton(
+                        text = "删除",
+                        isDanger = true,
+                        hapticOnClick = false,
+                        onClick = {
+                            val tpl = toDelete ?: return@LinenSecondaryButton
+                            haptics.confirm()
+                            pendingDelete = null
+                            onDeleteTemplate(tpl)
+                        },
+                    )
+                },
+            ) { }
+        },
+    ) { topBarHeight, _ ->
+        Column(
             modifier = Modifier
                 .fillMaxSize()
-                .linenSheetDepth(sheetDepth),
+                .linenEdgeArrivalHaptics(scrollState)
+                .verticalScroll(scrollState)
+                .padding(top = topBarHeight)
+                .padding(horizontal = LinenCobaltSpacing.margin, vertical = 16.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-            Column(modifier = Modifier.fillMaxSize()) {
-                LinenSecondaryTopBar(
-                    title = "作息时间",
-                    onBack = onBack,
-                    showDivider = showTopDivider,
-                    actions = {
-                        LinenTopBarTonalButton(
-                            text = "新建",
-                            leadingIcon = CadenceLineIcons.Plus,
-                            onClick = {
-                                openTemplateEditor(
-                                    TemplateEditorSeed(
-                                        templateId = 0L,
-                                        initialName = "夏令时作息",
-                                        initialSlots = DefaultScheduleSeeder.buildDefaultTimeSlots(0L),
-                                    ),
-                                )
-                            },
-                        )
-                    },
-                )
-
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .weight(1f)
-                        .linenEdgeArrivalHaptics(scrollState)
-                        .verticalScroll(scrollState)
-                        .padding(horizontal = LinenCobaltSpacing.margin, vertical = 16.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                ) {
                     Column(
                         modifier = Modifier.widthIn(max = 560.dp).fillMaxWidth(),
                         verticalArrangement = Arrangement.spacedBy(12.dp),
@@ -289,48 +325,6 @@ fun TimeTemplateScreen(
                     Spacer(Modifier.navigationBarsPadding().height(32.dp))
                 }
             }
-        }
-
-        TemplateEditorBottomSheet(
-            visible = sheetVisible,
-            seed = editingSeed,
-            sessionId = editorSession,
-            onDismiss = { sheetVisible = false },
-            onDismissFinished = { editingSeed = null },
-            onValidationError = onValidationError,
-            onSave = { entity, slots ->
-                onSaveTemplate(entity, slots)
-                sheetVisible = false
-            },
-            depthState = sheetDepth,
-        )
-
-        val toDelete = pendingDelete
-        LinenModalDialog(
-            visible = toDelete != null,
-            onDismissRequest = { pendingDelete = null },
-            title = if (toDelete != null) "删除「${toDelete.name}」" else "",
-            dismissButton = {
-                LinenSecondaryButton(
-                    text = "取消",
-                    onClick = { pendingDelete = null },
-                )
-            },
-            confirmButton = {
-                LinenSecondaryButton(
-                    text = "删除",
-                    isDanger = true,
-                    hapticOnClick = false,
-                    onClick = {
-                        val tpl = toDelete ?: return@LinenSecondaryButton
-                        haptics.confirm()
-                        pendingDelete = null
-                        onDeleteTemplate(tpl)
-                    },
-                )
-            },
-        ) { }
-    }
 }
 
 private data class TimeSlotDraft(
