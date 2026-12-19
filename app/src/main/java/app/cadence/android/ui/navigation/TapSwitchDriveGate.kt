@@ -25,6 +25,13 @@ internal class TapSwitchDriveGate {
         return token
     }
 
+    /** 底栏拖拽松手后的 Pager 弹性吸附：与点击共用跟手驰动态，但语义独立便于后续区分。 */
+    fun beginPagerSyncedSettlement(): Long {
+        token += 1L
+        isDriven = true
+        return token
+    }
+
     fun invalidateForInterception(): Long {
         token += 1L
         isDriven = false

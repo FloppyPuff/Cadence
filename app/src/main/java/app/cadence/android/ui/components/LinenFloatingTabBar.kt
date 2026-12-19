@@ -560,6 +560,7 @@ fun LinenFloatingTabBar(
     modifier: Modifier = Modifier,
     onSelectWithSource: ((targetIndex: Int, fromDragRelease: Boolean) -> Unit)? = null,
     onDragTabChanged: ((Int) -> Unit)? = null,
+    onDragProgressChanged: ((Float) -> Unit)? = null,
     onDragStateChanged: ((Boolean) -> Unit)? = null,
     swipePositionProvider: (() -> Float)? = null,
     isSwipeActive: Boolean = false,
@@ -630,6 +631,7 @@ fun LinenFloatingTabBar(
     val latestOnSelect by rememberUpdatedState(onSelect)
     val latestOnSelectWithSource by rememberUpdatedState(onSelectWithSource)
     val latestOnDragTabChanged by rememberUpdatedState(onDragTabChanged)
+    val latestOnDragProgressChanged by rememberUpdatedState(onDragProgressChanged)
     val latestOnDragStateChanged by rememberUpdatedState(onDragStateChanged)
     val latestHaptics by rememberUpdatedState(haptics)
     val latestSwipeProvider by rememberUpdatedState(swipePositionProvider)
@@ -1102,6 +1104,8 @@ fun LinenFloatingTabBar(
                                     dragOverrideActive = true
                                     isDragging = true
                                     lastPreviewIndex = dragStartVisualIndex
+                                    // 拖拽开始即把当前连续进度单向镜像到 Pager，避免起手空窗
+                                    latestOnDragProgressChanged?.invoke(startVisual)
                                     animateScaleTo(1.035f)
                                     change.consume()
                                 }
@@ -1123,18 +1127,15 @@ fun LinenFloatingTabBar(
                                     lastDragProgress = nextProgress
                                     dragProgressOverride = nextProgress
                                     applyDockDrag(nextProgress, dy)
+                                    // 单向实时镜像：底栏 dragProgress 为唯一数据源，逐帧同步 Pager 连续位置
+                                    latestOnDragProgressChanged?.invoke(nextProgress)
 
                                     val previewIndex = nextProgress.coerceIn(0f, maxIndex.toFloat()).roundToInt()
                                     if (previewIndex != lastPreviewIndex) {
                                         lastPreviewIndex = previewIndex
                                         lastAnimatedTarget = previewIndex
                                         latestHaptics.tick()
-                                        val liveCb = latestOnDragTabChanged
-                                        if (liveCb != null) {
-                                            liveCb(previewIndex)
-                                        } else {
-                                            dispatchSelect(previewIndex, fromDragRelease = true)
-                                        }
+                                        latestOnDragTabChanged?.invoke(previewIndex)
                                     }
                                 }
                             }
@@ -1154,28 +1155,57 @@ fun LinenFloatingTabBar(
                                 if (completedCleanly && finalTarget != lastPreviewIndex) {
                                     latestHaptics.tick()
                                 }
+                                // 松手前把最后一帧连续进度精确镜像到 Pager，消除松手瞬间 1 帧微跳
+                                latestOnDragProgressChanged?.invoke(lastDragProgress)
+                                val rawProgress = lastDragProgress
+                                val clampedProgress = rawProgress.coerceIn(0f, maxIndex.toFloat())
+                                val overscrolled = rawProgress < 0f || rawProgress > maxIndex.toFloat()
+                                val pagerSettlementNeeded = !latestMotionOff &&
+                                    !overscrolled &&
+                                    abs(clampedProgress - finalTarget.toFloat()) > 0.001f
                                 isDragging = false
                                 latestOnDragStateChanged?.invoke(false)
                                 dragVelocityDpPerSec = 0f
                                 animateScaleTo(1f)
                                 releaseDock()
                                 activeTransitionJob?.cancel()
-                                activeTransitionJob = scope.launch(start = CoroutineStart.UNDISPATCHED) {
-                                    progress.snapTo(lastDragProgress)
-                                    dragOverrideActive = false
-                                    progress.animateTo(
-                                        targetValue = finalTarget.toFloat(),
-                                        animationSpec = latestBarSpring,
-                                        initialVelocity = (vx / unselectedWidthPx).coerceIn(-15f, 15f),
-                                    )
+                                if (latestMotionOff) {
+                                    // 减弱动态效果：底栏无过冲直接落到目标页，Pager 立即同步对齐
+                                    activeTransitionJob = scope.launch(start = CoroutineStart.UNDISPATCHED) {
+                                        progress.snapTo(finalTarget.toFloat())
+                                        dragOverrideActive = false
+                                    }
+                                    runIconDelight(finalTarget)
+                                } else if (pagerSettlementNeeded) {
+                                    // 正常拖拽松手：交出自身弹簧，保持与 Pager 起始连续进度完全一致，
+                                    // 由父级 navigateToTab 走 Pager 同步吸附通道，底栏直接跟随 Pager 连续进度落位
+                                    activeTransitionJob = scope.launch(start = CoroutineStart.UNDISPATCHED) {
+                                        progress.snapTo(clampedProgress)
+                                        dragOverrideActive = false
+                                    }
                                     if (finalTarget != dragStartVisualIndex) {
                                         runIconDelight(finalTarget)
                                     }
+                                } else {
+                                    // 越界橡皮筋区（p<0 / p>2）或恰好停在整页：Pager 已在边界页，
+                                    // 底栏仅执行自身橡皮筋/弹簧回弹归位，不触发多余翻页动画
+                                    activeTransitionJob = scope.launch(start = CoroutineStart.UNDISPATCHED) {
+                                        progress.snapTo(rawProgress)
+                                        dragOverrideActive = false
+                                        progress.animateTo(
+                                            targetValue = finalTarget.toFloat(),
+                                            animationSpec = latestBarSpring,
+                                            initialVelocity = (vx / unselectedWidthPx).coerceIn(-15f, 15f),
+                                        )
+                                        if (finalTarget != dragStartVisualIndex) {
+                                            runIconDelight(finalTarget)
+                                        }
+                                    }
                                 }
                                 lastAnimatedTarget = finalTarget
-                                if (finalTarget != lastPreviewIndex || finalTarget != latestSelected) {
-                                    dispatchSelect(finalTarget, fromDragRelease = true)
-                                }
+                                // 始终通知父级结算：Pager 精确在目标页时由父级静默对齐 activeTabIndex，
+                                // 存在连续偏移时则由父级启动 Pager 动画并由 gate 跟手驱动底栏
+                                dispatchSelect(finalTarget, fromDragRelease = true)
                             } else if (completedCleanly) {
                                 animateScaleTo(1f)
                                 releaseDock()

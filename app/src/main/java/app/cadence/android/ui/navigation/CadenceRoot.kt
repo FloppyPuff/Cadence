@@ -325,31 +325,46 @@ fun CadenceRoot(
         liveDragSwitch: Boolean = false,
     ) {
         val clamped = targetTab.coerceIn(TAB_TODAY, TAB_SETTINGS)
-        if (clamped == activeTabIndex &&
-            tabPagerState.currentPage == clamped &&
+        val pagerExactAtTarget = tabPagerState.currentPage == clamped &&
             tabPagerState.targetPage == clamped &&
-            !isProgrammaticTabSwitch
-        ) {
+            abs(tabPagerState.currentPageOffsetFraction) < 0.001f
+        if (!isProgrammaticTabSwitch && pagerExactAtTarget) {
+            if (clamped == activeTabIndex) return
+            // 例如底栏拖到越界橡皮筋区后松手：Pager 已在边界目标页，仅静默对齐 activeTabIndex，
+            // 不启动额外翻页动画，让底栏执行自身的橡皮筋回弹
+            activeTabIndex = clamped
+            lastProgrammaticTarget = clamped
+            tabSwitchJob?.cancel()
+            tabSwitchJob = null
+            tabSwitchToken += 1L
+            tapSwitchGate.beginNonTapDriven()
+            isTapPagerDriven = tapSwitchGate.isDriven
+            tabSwitchTargetPage = -1
+            isProgrammaticTabSwitch = false
             return
         }
         val motionEnabled = !reducedMotion
-        val isTapDriven = animate && motionEnabled && !fromDragRelease && !liveDragSwitch
-        // 防松手顿挫：同目标滚动动画仍在途时直接复用；
-        // 仅当原任务本身就是点击驱动（isDriven 仍为 true）才复用，否则点击需重启为跟手驱动
-        if (animate && motionEnabled && tabSwitchJob?.isActive == true && tabSwitchTargetPage == clamped) {
+        val isPagerSynced = animate && motionEnabled && !liveDragSwitch
+        // 防松手顿挫：同目标跟手动画仍在途时直接复用；非跟手任务需重启为受控驱动
+        if (
+            isPagerSynced &&
+            tabSwitchJob?.isActive == true &&
+            tabSwitchTargetPage == clamped &&
+            tapSwitchGate.isDriven
+        ) {
             activeTabIndex = clamped
             lastProgrammaticTarget = clamped
-            if (!isTapDriven || tapSwitchGate.isDriven) return
+            return
         }
         activeTabIndex = clamped
         lastProgrammaticTarget = clamped
-        // 单一可取消协程 Job：每次新点击立即取消上一次未完成的 animateScrollToPage，并从当前位置直投新目标页
+        // 单一可取消协程 Job：每次新点击/松手立即取消上一次未完成的 animateScrollToPage，并从当前位置直投新目标页
         tabSwitchJob?.cancel()
         val myToken = ++tabSwitchToken
-        val tapToken = if (isTapDriven) {
-            tapSwitchGate.beginTapDriven()
-        } else {
-            tapSwitchGate.beginNonTapDriven()
+        val tapToken = when {
+            !isPagerSynced -> tapSwitchGate.beginNonTapDriven()
+            fromDragRelease -> tapSwitchGate.beginPagerSyncedSettlement()
+            else -> tapSwitchGate.beginTapDriven()
         }
         isTapPagerDriven = tapSwitchGate.isDriven
         tabSwitchTargetPage = clamped
@@ -1430,12 +1445,6 @@ fun CadenceRoot(
                             if (primaryController.isVisible) primaryController.dismissImmediate()
                             navigateToTab(tab, animate = true, fromDragRelease = fromDragRelease)
                         },
-                        onDragTabChanged = { tab ->
-                            // 滑动跨档实时切页（无需松手）
-                            if (editorController.isVisible) editorController.dismissImmediate()
-                            if (primaryController.isVisible) primaryController.dismissImmediate()
-                            navigateToTab(tab, animate = true, fromDragRelease = false, liveDragSwitch = true)
-                        },
                         onDragStateChanged = { dragging ->
                             isDraggingTabBar = dragging
                             if (dragging) {
@@ -2019,7 +2028,6 @@ private fun CadenceFloatingTabOverlay(
     isTapPagerDriven: Boolean,
     items: List<LinenTabItem>,
     onSelect: (targetIndex: Int, fromDragRelease: Boolean) -> Unit,
-    onDragTabChanged: (Int) -> Unit,
     onDragStateChanged: (Boolean) -> Unit,
     onBarTopPositioned: (Float) -> Unit,
     modifier: Modifier = Modifier,
@@ -2044,7 +2052,15 @@ private fun CadenceFloatingTabOverlay(
         selectedIndex = activeTabIndex,
         onSelect = { target -> onSelect(target, false) },
         onSelectWithSource = onSelect,
-        onDragTabChanged = onDragTabChanged,
+        onDragProgressChanged = { rawProgress ->
+            // 底栏拖拽期间：底栏 dragProgress 为唯一数据源，单向逐帧镜像驱动 Pager，
+            // 使用 Compose Foundation 1.12.1 同步 API requestScrollToPage 避免协程风暴
+            val (page, offsetFraction) = mapContinuousProgressToPager(
+                progress = rawProgress,
+                pageCount = TAB_SETTINGS + 1,
+            )
+            tabPagerState.requestScrollToPage(page, offsetFraction)
+        },
         onDragStateChanged = onDragStateChanged,
         swipePositionProvider = { tabPagerState.currentPage + tabPagerState.currentPageOffsetFraction },
         isSwipeActive = isPagerDriven,

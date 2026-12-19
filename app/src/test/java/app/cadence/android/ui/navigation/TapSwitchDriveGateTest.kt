@@ -47,6 +47,50 @@ class TapSwitchDriveGateTest {
     }
 
     @Test
+    fun `drag release settlement stays driven and is invalidated by tap or second drag`() {
+        val gate = TapSwitchDriveGate()
+        // 底栏拖拽中断点击切页
+        val oldTap = gate.beginTapDriven()
+        gate.invalidateForInterception()
+        assertFalse(gate.isDriven)
+
+        // 松手后进入 Pager 同步吸附
+        val settlement = gate.beginPagerSyncedSettlement()
+        assertTrue(gate.isDriven)
+        assertTrue(gate.isCurrent(settlement))
+        gate.release(oldTap)
+        assertTrue("cancelled old tap must not clear settlement", gate.isDriven)
+
+        // 吸附途中新点击：新令牌生效，旧 settlement 结束时不能误清
+        val newTap = gate.beginTapDriven()
+        assertTrue(gate.isDriven)
+        assertFalse(gate.isCurrent(settlement))
+        gate.release(settlement)
+        assertTrue("old settlement finally must not clear new tap", gate.isDriven)
+        assertTrue(gate.isCurrent(newTap))
+
+        // 吸附途中再次拖拽介入
+        val secondInterception = gate.invalidateForInterception()
+        assertFalse(gate.isDriven)
+        assertFalse(gate.isCurrent(newTap))
+        gate.release(newTap)
+        assertFalse(gate.isDriven)
+        assertEquals(secondInterception, gate.token)
+    }
+
+    @Test
+    fun `page swipe intervention invalidates in-flight settlement token`() {
+        val gate = TapSwitchDriveGate()
+        val settlement = gate.beginPagerSyncedSettlement()
+        val intercepted = gate.invalidateForInterception()
+        assertFalse(gate.isDriven)
+        assertFalse(gate.isCurrent(settlement))
+        gate.release(settlement)
+        assertFalse(gate.isDriven)
+        assertEquals(intercepted, gate.token)
+    }
+
+    @Test
     fun `user interception or drag release invalidates in-flight tap token`() {
         val gate = TapSwitchDriveGate()
         val tapToken = gate.beginTapDriven()
