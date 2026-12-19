@@ -375,8 +375,8 @@ object ScheduleTextParser {
 
             val warnings = buildList {
                 if (courseName.isBlank()) add("缺少课程名")
-                if (weeks.isEmpty()) add("未能识别上课周次")
-                if (room.isBlank()) add("缺少上课地点")
+                if (weeks.isEmpty()) add("缺少周次")
+                if (room.isBlank()) add("缺少教室")
             }
 
             items.add(
@@ -478,8 +478,8 @@ object ScheduleTextParser {
             if (weeks.isEmpty() && room.isEmpty()) return@mapNotNull null
 
             val warnings = buildList {
-                if (weeks.isEmpty()) add("未能识别周次，请手动核对")
-                add("节次由启发式推断，请确认")
+                if (weeks.isEmpty()) add("周次待核对")
+                add("节次待确认")
             }
             ParsedCourseItem(
                 localId = id++,

@@ -1,5 +1,15 @@
 package app.cadence.android.ui.components
 
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.SizeTransform
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -35,13 +45,18 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.cadence.android.domain.util.WeekRangeFormatter
 import app.cadence.android.ui.haptics.LocalLinenHaptics
+import app.cadence.android.ui.motion.rememberEffectiveMotionSpeed
+import app.cadence.android.ui.theme.CadenceMotion
 import app.cadence.android.ui.theme.ContinuousRoundedCornerShape
 import app.cadence.android.ui.theme.DisplayFontFamily
 import app.cadence.android.ui.theme.LinenCobaltRadius
 import app.cadence.android.ui.theme.LinenCobaltTypography
 import app.cadence.android.ui.theme.LocalLinenColors
+import app.cadence.android.ui.theme.animateCadenceColorAsState
+import app.cadence.android.ui.theme.rememberReducedMotion
 import java.time.LocalDate
 import java.time.YearMonth
+import kotlin.math.roundToInt
 
 private const val CALENDAR_GRID_CELL_COUNT = 42
 private val CalendarWeekdayLabels = listOf("一", "二", "三", "四", "五", "六", "日")
@@ -164,9 +179,35 @@ private fun LinenDatePickerBody(
 ) {
     val colors = LocalLinenColors.current
     val haptics = LocalLinenHaptics.current
+    val effectiveSpeed = rememberEffectiveMotionSpeed()
+    val reducedMotion = rememberReducedMotion()
 
-    Column(modifier = Modifier.fillMaxWidth()) {
-        if (showMonthYearPicker) {
+    AnimatedContent(
+        targetState = showMonthYearPicker,
+        transitionSpec = {
+            if (reducedMotion) {
+                fadeIn(tween(CadenceMotion.REDUCED_MOTION_FADE_MS)) togetherWith
+                    fadeOut(tween(CadenceMotion.REDUCED_MOTION_FADE_MS))
+            } else {
+                (fadeIn(CadenceMotion.Effects.enterSpec(effectiveSpeed, CadenceMotion.Spatial.Compact)) +
+                    scaleIn(
+                        initialScale = 0.96f,
+                        animationSpec = CadenceMotion.spatialSpec(CadenceMotion.Spatial.Compact, effectiveSpeed),
+                    )) togetherWith
+                    (fadeOut(CadenceMotion.Effects.exitSpec(effectiveSpeed, CadenceMotion.Spatial.Compact)) +
+                        scaleOut(
+                            targetScale = 0.96f,
+                            animationSpec = CadenceMotion.spatialSpec(CadenceMotion.Spatial.Compact, effectiveSpeed),
+                        )) using SizeTransform(clip = false) { _, _ ->
+                    CadenceMotion.spatialSpecIntSize(CadenceMotion.Spatial.Compact, effectiveSpeed)
+                }
+            }
+        },
+        modifier = Modifier.fillMaxWidth(),
+        label = "datePickerModeSwap",
+    ) { pickerMode ->
+        Column(modifier = Modifier.fillMaxWidth()) {
+        if (pickerMode) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
@@ -177,13 +218,35 @@ private fun LinenDatePickerBody(
                     onClick = { onShiftYear(-1L) },
                 )
                 Spacer(Modifier.width(8.dp))
-                Text(
-                    text = "${displayedMonth.year}年",
-                    color = colors.ink,
-                    style = LinenCobaltTypography.optionTitle,
-                    textAlign = TextAlign.Center,
+                AnimatedContent(
+                    targetState = displayedMonth.year,
+                    transitionSpec = {
+                        if (reducedMotion) {
+                            fadeIn(tween(CadenceMotion.REDUCED_MOTION_FADE_MS)) togetherWith
+                                fadeOut(tween(CadenceMotion.REDUCED_MOTION_FADE_MS))
+                        } else {
+                            val dir = if (targetState >= initialState) 1 else -1
+                            (slideInHorizontally(
+                                initialOffsetX = { (it * 0.24f * dir).roundToInt() },
+                                animationSpec = CadenceMotion.spatialSpecIntOffset(CadenceMotion.Spatial.Compact, effectiveSpeed),
+                            ) + fadeIn(CadenceMotion.Effects.enterSpec(effectiveSpeed, CadenceMotion.Spatial.Compact))) togetherWith
+                                (slideOutHorizontally(
+                                    targetOffsetX = { (-it * 0.24f * dir).roundToInt() },
+                                    animationSpec = CadenceMotion.spatialSpecIntOffset(CadenceMotion.Spatial.Compact, effectiveSpeed),
+                                ) + fadeOut(CadenceMotion.Effects.exitSpec(effectiveSpeed, CadenceMotion.Spatial.Compact)))
+                        }
+                    },
                     modifier = Modifier.weight(1f),
-                )
+                    label = "datePickerYearHeader",
+                ) { year ->
+                    Text(
+                        text = "${year}年",
+                        color = colors.ink,
+                        style = LinenCobaltTypography.optionTitle,
+                        textAlign = TextAlign.Center,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
                 Spacer(Modifier.width(8.dp))
                 CalendarNavButton(
                     icon = CadenceLineIcons.ChevronRight,
@@ -205,21 +268,30 @@ private fun LinenDatePickerBody(
                             val isCurrentMonth = today.year == displayedMonth.year &&
                                 today.monthValue == month
                             val interaction = remember { MutableInteractionSource() }
-                            val bg = when {
-                                isSelected -> colors.cobaltFill
-                                isCurrentMonth -> colors.cobaltSoft
-                                else -> colors.fieldFill
-                            }
-                            val fg = when {
-                                isSelected -> colors.onCobalt
-                                isCurrentMonth -> colors.cobalt
-                                else -> colors.ink
-                            }
-                            val border = when {
-                                isSelected -> colors.cobaltFill
-                                isCurrentMonth -> colors.cobaltRest
-                                else -> colors.hairline
-                            }
+                            val bg by animateCadenceColorAsState(
+                                when {
+                                    isSelected -> colors.cobaltFill
+                                    isCurrentMonth -> colors.cobaltSoft
+                                    else -> colors.fieldFill
+                                },
+                                label = "monthCellBg_$month",
+                            )
+                            val fg by animateCadenceColorAsState(
+                                when {
+                                    isSelected -> colors.onCobalt
+                                    isCurrentMonth -> colors.cobalt
+                                    else -> colors.ink
+                                },
+                                label = "monthCellFg_$month",
+                            )
+                            val border by animateCadenceColorAsState(
+                                when {
+                                    isSelected -> colors.cobaltFill
+                                    isCurrentMonth -> colors.cobaltRest
+                                    else -> colors.hairline
+                                },
+                                label = "monthCellBorder_$month",
+                            )
                             Box(
                                 modifier = Modifier
                                     .weight(1f)
@@ -284,12 +356,33 @@ private fun LinenDatePickerBody(
                     horizontalArrangement = Arrangement.Center,
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Text(
-                        text = "${displayedMonth.year}年${displayedMonth.monthValue}月",
-                        color = colors.ink,
-                        style = LinenCobaltTypography.optionTitle,
-                        maxLines = 1,
-                    )
+                    AnimatedContent(
+                        targetState = displayedMonth,
+                        transitionSpec = {
+                            if (reducedMotion) {
+                                fadeIn(tween(CadenceMotion.REDUCED_MOTION_FADE_MS)) togetherWith
+                                    fadeOut(tween(CadenceMotion.REDUCED_MOTION_FADE_MS))
+                            } else {
+                                val dir = if (targetState >= initialState) 1 else -1
+                                (slideInHorizontally(
+                                    initialOffsetX = { (it * 0.22f * dir).roundToInt() },
+                                    animationSpec = CadenceMotion.spatialSpecIntOffset(CadenceMotion.Spatial.Compact, effectiveSpeed),
+                                ) + fadeIn(CadenceMotion.Effects.enterSpec(effectiveSpeed, CadenceMotion.Spatial.Compact))) togetherWith
+                                    (slideOutHorizontally(
+                                        targetOffsetX = { (-it * 0.22f * dir).roundToInt() },
+                                        animationSpec = CadenceMotion.spatialSpecIntOffset(CadenceMotion.Spatial.Compact, effectiveSpeed),
+                                    ) + fadeOut(CadenceMotion.Effects.exitSpec(effectiveSpeed, CadenceMotion.Spatial.Compact)))
+                            }
+                        },
+                        label = "datePickerMonthTitle",
+                    ) { monthState ->
+                        Text(
+                            text = "${monthState.year}年${monthState.monthValue}月",
+                            color = colors.ink,
+                            style = LinenCobaltTypography.optionTitle,
+                            maxLines = 1,
+                        )
+                    }
                     Spacer(Modifier.width(4.dp))
                     Icon(
                         imageVector = CadenceLineIcons.ChevronDown,
@@ -328,22 +421,43 @@ private fun LinenDatePickerBody(
 
             Spacer(Modifier.height(2.dp))
 
-            val gridDates = remember(displayedMonth) { buildMonthCalendarDates(displayedMonth) }
-            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                for (row in 0 until 6) {
-                    Row(modifier = Modifier.fillMaxWidth()) {
-                        for (col in 0 until 7) {
-                            val date = gridDates[row * 7 + col]
-                            CalendarDayCell(
-                                date = date,
-                                inDisplayedMonth = date.year == displayedMonth.year &&
-                                    date.monthValue == displayedMonth.monthValue,
-                                selected = date == selectedDate,
-                                today = date == today,
-                                weekend = date.dayOfWeek.value >= 6,
-                                onClick = { onSelectDate(date) },
-                                modifier = Modifier.weight(1f),
-                            )
+            AnimatedContent(
+                targetState = displayedMonth,
+                transitionSpec = {
+                    if (reducedMotion) {
+                        fadeIn(tween(CadenceMotion.REDUCED_MOTION_FADE_MS)) togetherWith
+                            fadeOut(tween(CadenceMotion.REDUCED_MOTION_FADE_MS))
+                    } else {
+                        val dir = if (targetState >= initialState) 1 else -1
+                        (slideInHorizontally(
+                            initialOffsetX = { (it * 0.24f * dir).roundToInt() },
+                            animationSpec = CadenceMotion.spatialSpecIntOffset(CadenceMotion.Spatial.Compact, effectiveSpeed),
+                        ) + fadeIn(CadenceMotion.Effects.enterSpec(effectiveSpeed, CadenceMotion.Spatial.Compact))) togetherWith
+                            (slideOutHorizontally(
+                                targetOffsetX = { (-it * 0.24f * dir).roundToInt() },
+                                animationSpec = CadenceMotion.spatialSpecIntOffset(CadenceMotion.Spatial.Compact, effectiveSpeed),
+                            ) + fadeOut(CadenceMotion.Effects.exitSpec(effectiveSpeed, CadenceMotion.Spatial.Compact)))
+                    }
+                },
+                label = "datePickerMonthGrid",
+            ) { monthState ->
+                val gridDates = remember(monthState) { buildMonthCalendarDates(monthState) }
+                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    for (row in 0 until 6) {
+                        Row(modifier = Modifier.fillMaxWidth()) {
+                            for (col in 0 until 7) {
+                                val date = gridDates[row * 7 + col]
+                                CalendarDayCell(
+                                    date = date,
+                                    inDisplayedMonth = date.year == monthState.year &&
+                                        date.monthValue == monthState.monthValue,
+                                    selected = date == selectedDate,
+                                    today = date == today,
+                                    weekend = date.dayOfWeek.value >= 6,
+                                    onClick = { onSelectDate(date) },
+                                    modifier = Modifier.weight(1f),
+                                )
+                            }
                         }
                     }
                 }
@@ -375,6 +489,7 @@ private fun LinenDatePickerBody(
                 )
             }
         }
+        }
     }
 }
 
@@ -392,23 +507,29 @@ private fun CalendarDayCell(
     val haptics = LocalLinenHaptics.current
     val interaction = remember { MutableInteractionSource() }
     val todayInMonth = today && inDisplayedMonth
-    val bg = when {
-        selected -> colors.cobaltFill
-        todayInMonth -> colors.cobaltSoft
-        else -> Color.Transparent
-    }
+    val bg by animateCadenceColorAsState(
+        when {
+            selected -> colors.cobaltFill
+            todayInMonth -> colors.cobaltSoft
+            else -> Color.Transparent
+        },
+        label = "dayCellBg",
+    )
     val border = when {
         selected -> Color.Transparent
         todayInMonth -> colors.cobaltRest
         else -> Color.Transparent
     }
-    val textColor = when {
-        selected -> colors.onCobalt
-        !inDisplayedMonth -> colors.tertiary.copy(alpha = 0.42f)
-        todayInMonth -> colors.cobalt
-        weekend -> colors.secondary
-        else -> colors.ink
-    }
+    val textColor by animateCadenceColorAsState(
+        when {
+            selected -> colors.onCobalt
+            !inDisplayedMonth -> colors.tertiary.copy(alpha = 0.42f)
+            todayInMonth -> colors.cobalt
+            weekend -> colors.secondary
+            else -> colors.ink
+        },
+        label = "dayCellFg",
+    )
     val fontWeight = if (selected || todayInMonth) FontWeight.SemiBold else FontWeight.Medium
 
     Box(

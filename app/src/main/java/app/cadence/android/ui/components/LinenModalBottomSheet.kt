@@ -5,7 +5,6 @@ import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animate
 import androidx.compose.animation.core.snap
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.gestures.draggable
@@ -52,7 +51,6 @@ import app.cadence.android.ui.motion.rememberEffectiveMotionSpeed
 import app.cadence.android.ui.theme.CadenceMotion
 import app.cadence.android.ui.theme.ContinuousRoundedCornerShape
 import app.cadence.android.ui.theme.LinenCobaltSpacing
-import app.cadence.android.ui.theme.LinenCobaltStroke
 import app.cadence.android.ui.theme.LocalLinenColors
 import app.cadence.android.ui.theme.rememberReducedMotion
 import kotlinx.coroutines.CancellationException

@@ -135,6 +135,7 @@ fun LinenCobaltTheme(
 
     CompositionLocalProvider(
         LocalLinenColors provides colors,
+        LocalColorScheme provides colorScheme,
         LocalDarkTheme provides dark,
         LocalDisplayFontFamily provides displayFontFamily,
         LocalLinenTypography provides typography,

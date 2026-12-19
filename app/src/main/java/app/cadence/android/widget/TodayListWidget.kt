@@ -31,7 +31,6 @@ import androidx.glance.state.PreferencesGlanceStateDefinition
 import androidx.glance.text.FontWeight
 import androidx.glance.text.Text
 import androidx.glance.text.TextStyle
-import androidx.glance.unit.ColorProvider
 import app.cadence.android.domain.model.TermPhase
 import app.cadence.android.domain.util.WeekRangeFormatter
 import java.time.LocalDate
@@ -51,8 +50,8 @@ class TodayListWidget : GlanceAppWidget() {
             viewDayOffset = 0,
             suppressAutoTomorrowDate = null,
         )
-        val palette = WidgetThemeResolver.resolvePair(context, config)
         val source = WidgetDataLoader.loadForConfig(context, config)
+        val palette = WidgetThemeResolver.resolvePair(context, config, source.appColorScheme)
         val mapper = WidgetDataLoader.entryPoint(context).widgetDataMapper()
         val projection = source.schedule?.let { schedule ->
             mapper.projectDay(
@@ -102,7 +101,7 @@ private fun TodayListContent(
                     contentAlignment = Alignment.Center,
                 ) {
                     Text(
-                        text = "点击创建第一个课表",
+                        text = "点击创建课表",
                         style = TextStyle(
                             color = palette.textSecondary,
                             fontSize = (13 + fontDelta).sp,
@@ -221,12 +220,12 @@ private fun TodayListContent(
                     horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
                     val emptyMain = when {
-                        projection.isDayOff -> projection.swapReason ?: "今日放假调休"
+                        projection.isDayOff -> projection.swapReason ?: "今日放假"
                         projection.termPhase == TermPhase.NOT_STARTED -> "未开学 · 距第 1 周 ${projection.daysUntilStart} 天"
                         projection.termPhase == TermPhase.ENDED -> "本学期已结课"
-                        projection.isTodayFinishedHidden -> "✓ 今日课程已完"
-                        projection.isTomorrow -> "明日无排课"
-                        else -> "今日无排课"
+                        projection.isTodayFinishedHidden -> "今日已上完"
+                        projection.isTomorrow -> "明日无课"
+                        else -> "今日无课"
                     }
                     Text(
                         text = emptyMain,

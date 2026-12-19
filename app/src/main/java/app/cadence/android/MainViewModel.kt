@@ -203,10 +203,10 @@ class MainViewModel @Inject constructor(
                 if (switchToIt) {
                     repository.selectActiveSchedule(createdId)
                 }
-                onCompleted("已创建课表「${schedule.name}」")
+                onCompleted("已创建「${schedule.name}」")
             } else {
                 repository.updateSchedule(schedule)
-                onCompleted("课表「${schedule.name}」已更新")
+                onCompleted("已保存")
             }
         }
     }
@@ -262,7 +262,7 @@ class MainViewModel @Inject constructor(
         viewModelScope.launch {
             val isNew = template.id == 0L
             repository.saveTemplateWithSlots(template, slots)
-            onCompleted(if (isNew) "已创建作息模板「${template.name}」" else "作息模板「${template.name}」已保存")
+            onCompleted(if (isNew) "已创建「${template.name}」" else "已保存")
         }
     }
 
@@ -331,7 +331,7 @@ class MainViewModel @Inject constructor(
 
     suspend fun buildIcsForActiveSchedule(): Result<Pair<String, Int>> = runCatching {
         val state = uiState.value
-        val schedule = state.activeSchedule ?: error("当前没有可用课表")
+        val schedule = state.activeSchedule ?: error("暂无课表")
         val slots = state.activeTemplate?.sortedSlots.orEmpty()
         val exported = icsCalendarExporter.export(
             schedule = schedule,
@@ -381,6 +381,12 @@ class MainViewModel @Inject constructor(
     fun markNotificationGuideCompleted() {
         viewModelScope.launch {
             repository.setNotificationGuideCompleted(true)
+        }
+    }
+
+    fun setChristmasSnowEnabled(enabled: Boolean) {
+        viewModelScope.launch {
+            repository.setChristmasSnowEnabled(enabled)
         }
     }
 }

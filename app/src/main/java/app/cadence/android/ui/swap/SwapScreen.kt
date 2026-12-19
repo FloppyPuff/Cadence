@@ -1,11 +1,23 @@
 package app.cadence.android.ui.swap
 
-import androidx.activity.compose.BackHandler
-import app.cadence.android.ui.motion.LocalContainerHandlesBack
+import app.cadence.android.ui.components.rememberShowTopDivider
+import app.cadence.android.ui.motion.CadenceSubScreenBackHandler
+import app.cadence.android.ui.motion.rememberEffectiveMotionSpeed
+import app.cadence.android.ui.theme.CadenceMotion
+import app.cadence.android.ui.theme.animateCadenceColorAsState
+import app.cadence.android.ui.theme.cadenceExpandEnter
+import app.cadence.android.ui.theme.cadenceShrinkExit
+import app.cadence.android.ui.theme.rememberReducedMotion
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.SizeTransform
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -20,23 +32,15 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.EditCalendar
-import androidx.compose.material.icons.rounded.Add
-import androidx.compose.material.icons.rounded.DateRange
-import androidx.compose.material.icons.rounded.DeleteOutline
-import androidx.compose.material.icons.rounded.EventRepeat
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -44,13 +48,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.zIndex
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -64,7 +63,6 @@ import app.cadence.android.domain.util.WeekRangeFormatter
 import app.cadence.android.ui.components.CadenceLineIcons
 import app.cadence.android.ui.components.JellyInteractive
 import app.cadence.android.ui.components.JellyTouchSpec
-import app.cadence.android.ui.components.LinenBackButton
 import app.cadence.android.ui.components.LinenDatePickerDialog
 import app.cadence.android.ui.components.LinenFormCaption
 import app.cadence.android.ui.components.LinenGroupedCard
@@ -80,7 +78,6 @@ import app.cadence.android.ui.components.LinenSecondaryTopBar
 import app.cadence.android.ui.components.LinenSegmentedPillRow
 import app.cadence.android.ui.components.LinenTopBarTonalButton
 import app.cadence.android.ui.components.linenEdgeArrivalHaptics
-import app.cadence.android.ui.components.linenPressScale
 import app.cadence.android.ui.components.linenSheetDepth
 import app.cadence.android.ui.components.rememberLinenSheetDepthState
 import app.cadence.android.ui.haptics.LocalLinenHaptics
@@ -102,17 +99,12 @@ fun SwapScreen(
     onValidationError: (String) -> Unit,
     onDismissToast: () -> Unit,
 ) {
-    if (!LocalContainerHandlesBack.current) {
-        BackHandler(onBack = onBack)
-    }
+    CadenceSubScreenBackHandler(onBack = onBack)
 
     val colors = LocalLinenColors.current
     val haptics = LocalLinenHaptics.current
     val scrollState = rememberScrollState()
-    val topDividerThresholdPx = with(LocalDensity.current) { 6.dp.toPx() }
-    val showTopDivider by remember(scrollState, topDividerThresholdPx) {
-        derivedStateOf { scrollState.value > topDividerThresholdPx }
-    }
+    val showTopDivider = rememberShowTopDivider(scrollState)
     val startDate = remember(schedule.startDate) {
         runCatching { LocalDate.parse(schedule.startDate) }.getOrDefault(LocalDate.now())
     }
@@ -163,11 +155,31 @@ fun SwapScreen(
             ) {
                 Column(modifier = Modifier.widthIn(max = 560.dp).fillMaxWidth()) {
                     LinenRuledSectionHead(
-                        title = "已生效调休记录",
+                        title = "调休记录",
                         countText = "${swaps.size} 条",
                     )
 
-                    if (swaps.isEmpty()) {
+                    val effectiveSpeed = rememberEffectiveMotionSpeed()
+                    val reducedMotion = rememberReducedMotion()
+                    AnimatedContent(
+                        targetState = swaps.isEmpty(),
+                        transitionSpec = {
+                            if (reducedMotion) {
+                                fadeIn(tween(CadenceMotion.REDUCED_MOTION_FADE_MS)) togetherWith
+                                    fadeOut(tween(CadenceMotion.REDUCED_MOTION_FADE_MS))
+                            } else {
+                                fadeIn(
+                                    CadenceMotion.Effects.enterSpec(effectiveSpeed, CadenceMotion.Spatial.Surface),
+                                ) togetherWith fadeOut(
+                                    CadenceMotion.Effects.exitSpec(effectiveSpeed, CadenceMotion.Spatial.Surface),
+                                ) using SizeTransform(clip = false) { _, _ ->
+                                    CadenceMotion.spatialSpecIntSize(CadenceMotion.Spatial.Surface, effectiveSpeed)
+                                }
+                            }
+                        },
+                        label = "swapEmptyListToggle",
+                    ) { isEmpty ->
+                    if (isEmpty) {
                         LinenGroupedCard(clipContent = false) {
                             Column(
                                 modifier = Modifier
@@ -183,14 +195,14 @@ fun SwapScreen(
                                 )
                                 Spacer(Modifier.height(10.dp))
                                 Text(
-                                    text = "暂无调休或放假记录",
+                                    text = "暂无记录",
                                     color = colors.ink,
                                     style = LinenCobaltTypography.cardTitle,
                                     textAlign = TextAlign.Center,
                                 )
                                 Spacer(Modifier.height(16.dp))
                                 LinenPrimaryButton(
-                                    text = "添加第一条调休",
+                                    text = "添加调休",
                                     leadingIcon = CadenceLineIcons.CalendarClock,
                                     style = LinenPrimaryButtonStyle.PILL,
                                     onClick = {
@@ -217,6 +229,7 @@ fun SwapScreen(
                             }
                             Spacer(Modifier.height(LinenCobaltSpacing.cardListVerticalPadding))
                         }
+                    }
                     }
                 }
                 Spacer(Modifier.navigationBarsPadding().height(32.dp))
@@ -245,7 +258,7 @@ fun SwapScreen(
         LinenModalDialog(
             visible = toDelete != null,
             onDismissRequest = { pendingDelete = null },
-            title = "移除调休记录",
+            title = "删除调休",
             dismissButton = {
                 LinenSecondaryButton(
                     text = "取消",
@@ -257,7 +270,7 @@ fun SwapScreen(
             },
             confirmButton = {
                 LinenSecondaryButton(
-                    text = "确认移除",
+                    text = "删除",
                     isDanger = true,
                     onClick = {
                         val item = toDelete ?: return@LinenSecondaryButton
@@ -293,11 +306,11 @@ private fun SwapListRow(
         targetDate?.let { formatDateWithWeek(startDate, it, calculateCurrentWeek) } ?: swap.targetDate
     }
     val detailText = when (swap.swapType) {
-        SwapType.DAY_OFF -> "当天放假停课"
+        SwapType.DAY_OFF -> "放假停课"
         SwapType.REPLACE_WITH_DATE -> {
             val srcText = sourceDate?.let { formatDateWithWeek(startDate, it, calculateCurrentWeek) }
                 ?: (swap.sourceDate ?: "--")
-            "按 $srcText 课表上课"
+            "按 $srcText 上课"
         }
     }
 
@@ -401,7 +414,7 @@ private fun SwapEditorBottomSheet(
         containerColor = if (colors.isDark) colors.paper else colors.card,
     ) {
         Text(
-            text = "添加临时调休 / 放假",
+            text = "添加调休 / 放假",
             color = colors.ink,
             style = LinenCobaltTypography.sectionHead,
         )
@@ -428,7 +441,7 @@ private fun SwapEditorBottomSheet(
                     },
                 ),
         ) {
-            LinenFormCaption(text = if (typeIndex == 0) "放假日期" else "受影响的目标日期")
+            LinenFormCaption(text = if (typeIndex == 0) "放假日期" else "调休日期")
             DateFieldRow(
                 text = formatDateWithWeek(startDate, targetDate, calculateCurrentWeek),
                 onClick = {
@@ -437,20 +450,26 @@ private fun SwapEditorBottomSheet(
                 },
             )
 
-            if (typeIndex == 1) {
-                Spacer(Modifier.height(14.dp))
-                LinenFormCaption(text = "借用哪一天的课程安排")
-                DateFieldRow(
-                    text = formatDateWithWeek(startDate, sourceDate, calculateCurrentWeek),
-                    onClick = {
-                        haptics.click()
-                        pickingField = "source"
-                    },
-                )
+            AnimatedVisibility(
+                visible = typeIndex == 1,
+                enter = cadenceExpandEnter(),
+                exit = cadenceShrinkExit(),
+            ) {
+                Column {
+                    Spacer(Modifier.height(14.dp))
+                    LinenFormCaption(text = "改上哪天的课")
+                    DateFieldRow(
+                        text = formatDateWithWeek(startDate, sourceDate, calculateCurrentWeek),
+                        onClick = {
+                            haptics.click()
+                            pickingField = "source"
+                        },
+                    )
+                }
             }
 
             Spacer(Modifier.height(14.dp))
-            LinenFormCaption(text = "原因备注")
+            LinenFormCaption(text = "备注")
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -483,16 +502,20 @@ private fun SwapEditorBottomSheet(
             ) {
                 reasonPresets.forEach { preset ->
                     val selected = reason == preset
+                    val pillBg by animateCadenceColorAsState(
+                        if (selected) colors.cardActionAccentBg else colors.cardActionNeutralBg,
+                        label = "swapReasonBg_$preset",
+                    )
+                    val pillFg by animateCadenceColorAsState(
+                        if (selected) colors.cardActionAccentFg else colors.secondary,
+                        label = "swapReasonFg_$preset",
+                    )
                     LinenPill(
                         text = preset,
                         tone = if (selected) LinenPillTone.COBALT else LinenPillTone.NEUTRAL,
-                        containerColor = if (selected) {
-                            colors.cardActionAccentBg
-                        } else {
-                            colors.cardActionNeutralBg
-                        },
+                        containerColor = pillBg,
                         borderColor = Color.Transparent,
-                        contentColor = if (selected) colors.cardActionAccentFg else colors.secondary,
+                        contentColor = pillFg,
                         onClick = {
                             haptics.tick()
                             reason = preset
@@ -505,12 +528,12 @@ private fun SwapEditorBottomSheet(
         Spacer(Modifier.height(18.dp))
 
         LinenPrimaryButton(
-            text = "保存调休规则",
+            text = "保存",
             style = LinenPrimaryButtonStyle.WIDE,
             onClick = {
                 if (typeIndex == 1 && sourceDate == targetDate) {
                     haptics.reject()
-                    onValidationError("目标日期与借用来源日期不能相同")
+                    onValidationError("两个日期不能相同")
                     return@LinenPrimaryButton
                 }
                 val swapType = if (typeIndex == 0) SwapType.DAY_OFF else SwapType.REPLACE_WITH_DATE
@@ -531,9 +554,9 @@ private fun SwapEditorBottomSheet(
 
     val pickerDate = if (pickingField == "source") sourceDate else targetDate
     val pickerTitle = when {
-        pickingField == "source" -> "选择借用课程的日期"
+        pickingField == "source" -> "选择课表日期"
         typeIndex == 0 -> "选择放假日期"
-        else -> "选择受影响的目标日期"
+        else -> "选择调休日期"
     }
     LinenDatePickerDialog(
         visible = pickingField != null,

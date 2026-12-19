@@ -1,14 +1,9 @@
 package app.cadence.android.ui.components
 
-import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.AnimationVector1D
-import androidx.compose.foundation.IndicationNodeFactory
 import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.text.TextAutoSize
-import androidx.compose.foundation.interaction.InteractionSource
-import androidx.compose.foundation.interaction.PressInteraction
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -33,14 +28,7 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.drawOutline
-import androidx.compose.ui.graphics.drawscope.ContentDrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.graphics.drawscope.scale
-import androidx.compose.ui.node.CompositionLocalConsumerModifierNode
-import androidx.compose.ui.node.DelegatableNode
-import androidx.compose.ui.node.DrawModifierNode
-import androidx.compose.ui.node.currentValueOf
-import androidx.compose.ui.node.invalidateDraw
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -53,19 +41,14 @@ import androidx.compose.ui.unit.sp
 import app.cadence.android.domain.util.CourseCardFormatter
 import app.cadence.android.domain.util.CourseNoteFormatter
 import app.cadence.android.ui.motion.LocalMotionAnchorRegistry
-import app.cadence.android.ui.motion.LocalMotionSpeedPreset
 import app.cadence.android.ui.theme.CONTINUOUS_CORNER_MIN_RADIUS_DP
-import app.cadence.android.ui.theme.CadenceMotion
 import app.cadence.android.ui.theme.ContinuousRoundedCornerShape
 import app.cadence.android.ui.theme.DisplayFontFamily
 import app.cadence.android.ui.theme.LinenCobaltTypography
 import app.cadence.android.ui.theme.LinenCoursePalette
 import app.cadence.android.ui.theme.LinenUiFont
 import app.cadence.android.ui.theme.LocalLinenColors
-import app.cadence.android.ui.theme.LocalReducedMotion
 import app.cadence.android.ui.theme.buildContinuousRoundedRectPath
-import kotlinx.coroutines.Job
-import kotlinx.coroutines.launch
 import kotlin.math.sqrt
 
 private val ConflictBadgeTextStyle: TextStyle
@@ -121,14 +104,16 @@ fun CourseGridCard(
     onLongClick: (() -> Unit)? = null,
 ) {
     val colors = LocalLinenColors.current
+    val colorScheme = app.cadence.android.ui.theme.LocalColorScheme.current
     val motionRegistry = LocalMotionAnchorRegistry.current
     val clampedNonCurrent = nonCurrentWeekAlpha.coerceIn(0.25f, 0.80f)
-    val style = resolvedStyle ?: remember(colorHex, isCurrentWeek, colors.isDark, cardAlpha, clampedNonCurrent, colors.well) {
+    val style = resolvedStyle ?: remember(colorHex, isCurrentWeek, colors.isDark, cardAlpha, clampedNonCurrent, colors.well, colorScheme) {
         if (isCurrentWeek) {
             LinenCoursePalette.resolveCardStyle(
                 colorHex = colorHex,
                 isDark = colors.isDark,
                 cardAlpha = cardAlpha,
+                scheme = colorScheme,
             )
         } else {
             LinenCoursePalette.resolveNonCurrentWeekStyle(

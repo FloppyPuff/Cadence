@@ -65,4 +65,5 @@ interface ScheduleRepository {
     suspend fun setMotionSpeed(preset: MotionSpeedPreset)
     suspend fun setTodayLayoutStyle(style: TodayLayoutStyle)
     suspend fun setNotificationGuideCompleted(completed: Boolean)
+    suspend fun setChristmasSnowEnabled(enabled: Boolean)
 }

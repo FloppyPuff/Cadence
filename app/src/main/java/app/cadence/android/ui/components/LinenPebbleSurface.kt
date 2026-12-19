@@ -6,9 +6,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.draw.shadow
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
@@ -17,7 +15,6 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import app.cadence.android.ui.theme.LinenCobaltColors
 import app.cadence.android.ui.theme.LinenCobaltRadius
-import app.cadence.android.ui.theme.LinenCobaltStroke
 import app.cadence.android.ui.theme.LocalLinenColors
 import app.cadence.android.ui.theme.shadowCompatibleShape
 

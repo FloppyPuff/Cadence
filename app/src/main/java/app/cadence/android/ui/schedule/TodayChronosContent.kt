@@ -19,14 +19,12 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -61,8 +59,6 @@ import app.cadence.android.ui.motion.motionPressScale
 import app.cadence.android.ui.motion.rememberEffectiveMotionSpeed
 import app.cadence.android.ui.theme.CadenceMotion
 import app.cadence.android.ui.theme.ContinuousRoundedCornerShape
-import app.cadence.android.ui.theme.LinenCobaltRadius
-import app.cadence.android.ui.theme.LinenCobaltStroke
 import app.cadence.android.ui.theme.LinenCobaltTypography
 import app.cadence.android.ui.theme.LinenCoursePalette
 import app.cadence.android.ui.theme.LocalLinenColors
@@ -192,7 +188,7 @@ internal fun TodayChronosBody(
     if (remainingCourses.isNotEmpty()) {
         Spacer(Modifier.height(20.dp))
         Text(
-            text = if (isToday) "稍后课程" else "其余时段",
+            text = if (isToday) "稍后" else "其余课程",
             color = colors.secondary,
             style = LinenCobaltTypography.rowSub.copy(fontWeight = FontWeight.SemiBold),
             modifier = Modifier.padding(start = 2.dp, bottom = 10.dp),
@@ -272,7 +268,7 @@ private fun TodayChronosPastCollapsed(
                 }
                 Spacer(Modifier.width(8.dp))
                 Text(
-                    text = "已完成 ${doneCourses.size} 个时段",
+                    text = "已上完 ${doneCourses.size} 节",
                     color = colors.secondary,
                     style = LinenCobaltTypography.rowSub.copy(fontWeight = FontWeight.SemiBold),
                     maxLines = 1,
@@ -356,11 +352,13 @@ private fun TodayCompletedCourseRow(
     }
     val anchorKey = course.anchorKey(sourceTag)
     val isMenuFocused = LocalActiveContextMenuAnchorKey.current == anchorKey
-    val courseAccent = remember(course.item.course.colorHex, colors.isDark) {
+    val colorScheme = app.cadence.android.ui.theme.LocalColorScheme.current
+    val courseAccent = remember(course.item.course.colorHex, colors.isDark, colorScheme) {
         LinenCoursePalette.resolveCardStyle(
             colorHex = course.item.course.colorHex,
             isDark = colors.isDark,
             cardAlpha = 1f,
+            scheme = colorScheme,
         ).accentBar
     }
     Row(
@@ -457,11 +455,13 @@ private fun TodayChronosHero(
     val roomPillBg = if (!isDark) fg.copy(alpha = 0.18f) else colors.card
     val progressTrackBg = if (!isDark) fg.copy(alpha = 0.20f) else colors.card
     val footerDividerColor = if (!isDark) fg.copy(alpha = 0.16f) else colors.borderControl
-    val courseAccent = remember(course.item.course.colorHex, isDark) {
+    val colorScheme = app.cadence.android.ui.theme.LocalColorScheme.current
+    val courseAccent = remember(course.item.course.colorHex, isDark, colorScheme) {
         LinenCoursePalette.resolveCardStyle(
             colorHex = course.item.course.colorHex,
             isDark = isDark,
             cardAlpha = 1f,
+            scheme = colorScheme,
         ).accentBar
     }
     val badgeText = when {
@@ -597,7 +597,7 @@ private fun TodayChronosHero(
                 )
                 Spacer(Modifier.width(5.dp))
                 Text(
-                    text = course.room.ifBlank { "地点待定" },
+                    text = course.room.ifBlank { "未填教室" },
                     color = fg,
                     style = LinenCobaltTypography.action.copy(
                         fontSize = 12.sp,
@@ -653,7 +653,7 @@ private fun TodayChronosHero(
             Spacer(Modifier.height(6.dp))
             Row {
                 Text(
-                    text = "已进行 ${(progress * 100f).roundToInt()}%",
+                    text = "进度 ${(progress * 100f).roundToInt()}%",
                     color = mutedFg,
                     style = LinenCobaltTypography.monoSmall.copy(fontSize = 10.sp),
                     maxLines = 1,
@@ -677,7 +677,7 @@ private fun TodayChronosHero(
             Spacer(Modifier.height(10.dp))
             Row {
                 Text(
-                    text = "授课教师：${course.teacher.ifBlank { "—" }}",
+                    text = "教师：${course.teacher.ifBlank { "—" }}",
                     color = footerFg,
                     style = LinenCobaltTypography.caption.copy(fontSize = 11.sp),
                     maxLines = 1,
@@ -703,14 +703,16 @@ private fun TodayChronosRail(
     onRequestMenu: (TodayCourseUi) -> Unit,
 ) {
     val colors = LocalLinenColors.current
+    val colorScheme = app.cadence.android.ui.theme.LocalColorScheme.current
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         courses.forEachIndexed { index, course ->
             val isLast = index == courses.lastIndex
-            val courseAccent = remember(course.item.course.colorHex, colors.isDark) {
+            val courseAccent = remember(course.item.course.colorHex, colors.isDark, colorScheme) {
                 LinenCoursePalette.resolveCardStyle(
                     colorHex = course.item.course.colorHex,
                     isDark = colors.isDark,
                     cardAlpha = 1f,
+                    scheme = colorScheme,
                 ).accentBar
             }
             Row(
@@ -818,7 +820,7 @@ private fun TodayChronosRailCard(
                 text = listOfNotNull(
                     course.room.takeIf { it.isNotBlank() },
                     course.teacher.takeIf { it.isNotBlank() },
-                ).joinToString(" · ").ifBlank { "地点与教师待补充" },
+                ).joinToString(" · ").ifBlank { "未填写" },
                 color = colors.secondary,
                 style = LinenCobaltTypography.rowSub.copy(fontSize = 11.5.sp),
                 maxLines = 1,
@@ -892,16 +894,16 @@ private fun TodayChronosAllDone(
     ) {
         Text(
             text = if (isToday) {
-                "今日 ${courses.size} 个时段已全部完成"
+                "今日 ${courses.size} 节课已上完"
             } else {
-                "当日 ${courses.size} 个时段已全部完成"
+                "当日 ${courses.size} 节课已结束"
             },
             color = colors.ink,
             style = LinenCobaltTypography.sectionHead.copy(fontSize = 20.sp, lineHeight = 27.sp),
         )
         Spacer(Modifier.height(6.dp))
         Text(
-            text = "累计 $totalPeriods 课时",
+            text = "共 $totalPeriods 课时",
             color = colors.secondary,
             style = LinenCobaltTypography.rowSub,
         )
@@ -924,7 +926,7 @@ private fun TodayChronosAllDone(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Text(
-                text = if (reviewExpanded) "收起课程回顾" else "展开课程回顾",
+                text = if (reviewExpanded) "收起课程" else "查看课程",
                 color = colors.ink,
                 style = LinenCobaltTypography.rowSub,
                 modifier = Modifier.weight(1f),
@@ -991,7 +993,7 @@ private fun TodayChronosAllDone(
     if (isToday && tomorrowCourses.isNotEmpty()) {
         Spacer(Modifier.height(20.dp))
         TodayNextClassPreviewSection(
-            label = "明日预告",
+            label = "明日课程",
             date = tomorrowDate,
             firstCourse = tomorrowCourses.first(),
             courseCount = tomorrowCourses.size,

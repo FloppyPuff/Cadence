@@ -510,39 +510,6 @@ fun Modifier.jellyContentTransform(
 }
 
 /**
- * 便捷单层果冻修饰符（供无前景分离需求的简单图形控件直接复用）。
- */
-fun Modifier.jellyTouch(
-    spec: JellyTouchSpec,
-    shape: Shape,
-    luminousOverlayColor: Color,
-    luminousRimColor: Color = Color.Unspecified,
-    enabled: Boolean = true,
-    hapticOnPress: Boolean = false,
-    hapticOnClick: Boolean = true,
-    onClick: () -> Unit,
-): Modifier = composed {
-    val state = rememberJellyTouchState()
-    this
-        .zIndex(if (state.isElevated) 16f else 0f)
-        .jellyTouchInput(
-            state = state,
-            spec = spec,
-            enabled = enabled,
-            hapticOnPress = hapticOnPress,
-            hapticOnClick = hapticOnClick,
-            onClick = onClick,
-        )
-        .jellySurfaceTransform(
-            state = state,
-            spec = spec,
-            shape = shape,
-            luminousOverlayColor = luminousOverlayColor,
-            luminousRimColor = luminousRimColor,
-        )
-}
-
-/**
  * 背景与前景解耦的通用果冻交互容器：
  * - [surfaceModifier] 绘制阴影、渐变背景与高光描边，承接 100% 360° 果冻形变与光学提亮；
  * - [content] 仅跟随平滑位移与轻微等比缩放，保证文字与图标锐利无畸变。

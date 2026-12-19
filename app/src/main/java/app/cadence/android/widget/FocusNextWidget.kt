@@ -33,7 +33,6 @@ import androidx.glance.text.FontWeight
 import androidx.glance.text.Text
 import androidx.glance.text.TextStyle
 import androidx.glance.unit.ColorProvider
-import app.cadence.android.R
 import app.cadence.android.domain.util.CourseNoteFormatter
 import app.cadence.android.domain.util.WeekRangeFormatter
 
@@ -64,8 +63,8 @@ class FocusNextWidget : GlanceAppWidget() {
     override suspend fun provideGlance(context: Context, id: GlanceId) {
         val prefs = getAppWidgetState(context, PreferencesGlanceStateDefinition, id)
         val config = WidgetInstanceConfig.fromPreferences(prefs)
-        val palette = WidgetThemeResolver.resolvePair(context, config)
         val source = WidgetDataLoader.loadForConfig(context, config)
+        val palette = WidgetThemeResolver.resolvePair(context, config, source.appColorScheme)
         val mapper = WidgetDataLoader.entryPoint(context).widgetDataMapper()
         val projection = source.schedule?.let { schedule ->
             mapper.projectFocus(
@@ -560,7 +559,7 @@ private fun FocusEmptyCard(
     val fallbackTitle = when (projection.state) {
         FocusWidgetState.DAY_OFF -> "今日休息"
         FocusWidgetState.NOT_STARTED -> "距第 1 周 ${projection.daysUntilStart} 天"
-        FocusWidgetState.ENDED -> "本学期课程已完"
+        FocusWidgetState.ENDED -> "本学期已结课"
         else -> "近期无课"
     }
     val fallbackSubtitle = if (projection.state == FocusWidgetState.DAY_OFF) {
@@ -741,7 +740,7 @@ private fun FocusTypeBadge(
 private fun focusStatusLabel(projection: WidgetFocusProjection): String = when (projection.state) {
     FocusWidgetState.IN_PROGRESS -> "进行中"
     FocusWidgetState.UPCOMING -> "下一节"
-    FocusWidgetState.TODAY_FINISHED -> if (projection.hasTomorrowClasses) "明日预告" else "今日已完"
+    FocusWidgetState.TODAY_FINISHED -> if (projection.hasTomorrowClasses) "明日课程" else "已上完"
     FocusWidgetState.TODAY_EMPTY -> "今日无课"
     FocusWidgetState.DAY_OFF -> "放假"
     FocusWidgetState.NOT_STARTED -> "未开学"

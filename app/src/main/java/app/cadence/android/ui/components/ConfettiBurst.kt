@@ -14,11 +14,16 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.unit.dp
 import app.cadence.android.ui.theme.CadenceMotion
+import app.cadence.android.ui.theme.LinenColorScheme
+import app.cadence.android.ui.theme.LocalColorScheme
 import app.cadence.android.ui.theme.LocalLinenColors
 import app.cadence.android.ui.theme.rememberReducedMotion
+import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.sin
 import kotlin.random.Random
@@ -41,6 +46,7 @@ fun ConfettiBurstOverlay(
     if (trigger <= 0) return
 
     val colors = LocalLinenColors.current
+    val isChristmas = LocalColorScheme.current == LinenColorScheme.CHRISTMAS
     val reducedMotion = rememberReducedMotion()
     val progress = remember { Animatable(0f) }
     var active by remember { mutableStateOf(false) }
@@ -68,6 +74,13 @@ fun ConfettiBurstOverlay(
 
     val cobalt = colors.cobalt
     val cobaltSoft = colors.cobaltSoft
+    val christmasPalette = remember(colors.isDark) {
+        if (colors.isDark) {
+            listOf(Color(0xFFEA7180), Color(0xFF52B788), Color(0xFFE6B86A), Color(0xFFF6F2EC))
+        } else {
+            listOf(Color(0xFFC03A4B), Color(0xFF2A6F55), Color(0xFFC48F36), Color(0xFFE598A3))
+        }
+    }
 
     Canvas(modifier = modifier) {
         val p = progress.value
@@ -77,9 +90,9 @@ fun ConfettiBurstOverlay(
         val originY = h * 0.42f
         val gravity = h * 1.90f
 
-        pieces.forEach { piece ->
+        pieces.forEachIndexed { idx, piece ->
             val local = ((p - piece.delay) / (1f - piece.delay)).coerceIn(0f, 1f)
-            if (local <= 0f) return@forEach
+            if (local <= 0f) return@forEachIndexed
 
             val spread = 1f - (1f - local) * (1f - local)
             val x = originX + piece.dx * w * spread
@@ -90,18 +103,42 @@ fun ConfettiBurstOverlay(
                 local > 0.72f -> ((1f - local) / 0.28f).coerceIn(0f, 1f)
                 else -> 1f
             }
-            if (alpha <= 0.01f) return@forEach
+            if (alpha <= 0.01f) return@forEachIndexed
 
             val pieceW = piece.widthDp.dp.toPx()
             val pieceH = piece.heightDp.dp.toPx()
+            val pieceColor = if (isChristmas) {
+                christmasPalette[idx % christmasPalette.size]
+            } else if (piece.soft) {
+                cobaltSoft
+            } else {
+                cobalt
+            }
             rotate(degrees = piece.spin * local * 360f, pivot = Offset(x, y)) {
-                drawRoundRect(
-                    color = if (piece.soft) cobaltSoft else cobalt,
-                    topLeft = Offset(x - pieceW / 2f, y - pieceH / 2f),
-                    size = Size(pieceW, pieceH),
-                    cornerRadius = CornerRadius(pieceW * 0.35f),
-                    alpha = alpha,
-                )
+                if (isChristmas && idx % 4 == 3) {
+                    val r = (pieceH * 0.55f).coerceAtLeast(3.dp.toPx())
+                    val stroke = 1.25.dp.toPx()
+                    for (spoke in 0 until 3) {
+                        val angle = spoke * 60.0 * PI / 180.0
+                        val dx = (cos(angle) * r).toFloat()
+                        val dy = (sin(angle) * r).toFloat()
+                        drawLine(
+                            color = pieceColor.copy(alpha = alpha),
+                            start = Offset(x - dx, y - dy),
+                            end = Offset(x + dx, y + dy),
+                            strokeWidth = stroke,
+                            cap = StrokeCap.Round,
+                        )
+                    }
+                } else {
+                    drawRoundRect(
+                        color = pieceColor,
+                        topLeft = Offset(x - pieceW / 2f, y - pieceH / 2f),
+                        size = Size(pieceW, pieceH),
+                        cornerRadius = CornerRadius(pieceW * 0.35f),
+                        alpha = alpha,
+                    )
+                }
             }
         }
     }

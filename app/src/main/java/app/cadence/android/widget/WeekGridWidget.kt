@@ -32,7 +32,6 @@ import androidx.glance.state.PreferencesGlanceStateDefinition
 import androidx.glance.text.FontWeight
 import androidx.glance.text.Text
 import androidx.glance.text.TextStyle
-import androidx.glance.unit.ColorProvider
 import app.cadence.android.domain.model.CourseConflictGroup
 import app.cadence.android.domain.usecase.WeekDayColumn
 import app.cadence.android.domain.util.WeekRangeFormatter
@@ -50,8 +49,8 @@ class WeekGridWidget : GlanceAppWidget() {
     override suspend fun provideGlance(context: Context, id: GlanceId) {
         val prefs = getAppWidgetState(context, PreferencesGlanceStateDefinition, id)
         val config = WidgetInstanceConfig.fromPreferences(prefs)
-        val palette = WidgetThemeResolver.resolvePair(context, config)
         val source = WidgetDataLoader.loadForConfig(context, config)
+        val palette = WidgetThemeResolver.resolvePair(context, config, source.appColorScheme)
         val mapper = WidgetDataLoader.entryPoint(context).widgetDataMapper()
         val projection = source.schedule?.let { schedule ->
             mapper.projectWeek(

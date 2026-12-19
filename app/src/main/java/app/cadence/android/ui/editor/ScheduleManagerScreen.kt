@@ -1,9 +1,14 @@
 package app.cadence.android.ui.editor
 
-import androidx.activity.compose.BackHandler
-import app.cadence.android.ui.motion.LocalContainerHandlesBack
+import app.cadence.android.ui.components.rememberShowTopDivider
+import app.cadence.android.ui.motion.CadenceSubScreenBackHandler
+import app.cadence.android.ui.theme.animateCadenceColorAsState
+import app.cadence.android.ui.theme.cadenceFadeEnter
+import app.cadence.android.ui.theme.cadenceFadeExit
+import app.cadence.android.ui.theme.cadenceScaleFadeEnter
+import app.cadence.android.ui.theme.cadenceScaleFadeExit
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
@@ -18,7 +23,6 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
@@ -26,19 +30,13 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.Edit
-import androidx.compose.material.icons.rounded.Add
-import androidx.compose.material.icons.rounded.CalendarMonth
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.DateRange
-import androidx.compose.material.icons.rounded.Remove
-import androidx.compose.material.icons.rounded.Visibility
 import androidx.compose.material.icons.rounded.Weekend
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
@@ -47,13 +45,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.zIndex
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -63,7 +56,6 @@ import app.cadence.android.data.local.db.entity.ScheduleTableEntity
 import app.cadence.android.data.local.db.entity.TimeTableTemplateWithSlots
 import app.cadence.android.domain.util.WeekRangeFormatter
 import app.cadence.android.ui.components.CadenceLineIcons
-import app.cadence.android.ui.components.LinenBackButton
 import app.cadence.android.ui.components.LinenCardActionButton
 import app.cadence.android.ui.components.LinenCardActionTone
 import app.cadence.android.ui.components.LinenDatePickerDialog
@@ -84,14 +76,12 @@ import app.cadence.android.ui.components.LinenStatusBadgeTone
 import app.cadence.android.ui.components.LinenSwitchRow
 import app.cadence.android.ui.components.LinenTopBarTonalButton
 import app.cadence.android.ui.components.linenEdgeArrivalHaptics
-import app.cadence.android.ui.components.linenPressScale
 import app.cadence.android.ui.components.linenSheetDepth
 import app.cadence.android.ui.components.rememberLinenSheetDepthState
 import app.cadence.android.ui.haptics.LocalLinenHaptics
 import app.cadence.android.ui.theme.DisplayFontFamily
 import app.cadence.android.ui.theme.LinenCobaltRadius
 import app.cadence.android.ui.theme.LinenCobaltSpacing
-import app.cadence.android.ui.theme.LinenCobaltStroke
 import app.cadence.android.ui.theme.LinenCobaltTypography
 import app.cadence.android.ui.theme.LocalLinenColors
 import java.time.DayOfWeek
@@ -191,7 +181,7 @@ fun QuickScheduleSwitchSheet(
         Spacer(Modifier.height(16.dp))
 
         LinenPrimaryButton(
-            text = "管理与新建课表",
+            text = "管理课表",
             style = LinenPrimaryButtonStyle.WIDE,
             onClick = {
                 onDismiss()
@@ -214,9 +204,7 @@ fun ScheduleManagerScreen(
     onValidationError: (String) -> Unit,
     onDismissToast: () -> Unit,
 ) {
-    if (!LocalContainerHandlesBack.current) {
-        BackHandler(onBack = onBack)
-    }
+    CadenceSubScreenBackHandler(onBack = onBack)
 
     val colors = LocalLinenColors.current
     val haptics = LocalLinenHaptics.current
@@ -228,11 +216,7 @@ fun ScheduleManagerScreen(
     var editorSession by remember { mutableIntStateOf(0) }
     var pendingDelete by remember { mutableStateOf<ScheduleTableEntity?>(null) }
     val sheetDepth = rememberLinenSheetDepthState()
-
-    val topDividerThresholdPx = with(LocalDensity.current) { 6.dp.toPx() }
-    val showTopDivider by remember(scrollState, topDividerThresholdPx) {
-        derivedStateOf { scrollState.value > topDividerThresholdPx }
-    }
+    val showTopDivider = rememberShowTopDivider(scrollState)
 
     Box(
         modifier = Modifier
@@ -298,23 +282,29 @@ fun ScheduleManagerScreen(
                                         overflow = TextOverflow.Ellipsis,
                                         modifier = Modifier.weight(1f),
                                     )
-                                    if (isActive) {
-                                        Spacer(Modifier.width(8.dp))
-                                        LinenStatusBadge(
-                                            text = "当前使用",
-                                            tone = LinenStatusBadgeTone.ACTIVE,
-                                        )
+                                    AnimatedVisibility(
+                                        visible = isActive,
+                                        enter = cadenceScaleFadeEnter(),
+                                        exit = cadenceScaleFadeExit(),
+                                    ) {
+                                        Row {
+                                            Spacer(Modifier.width(8.dp))
+                                            LinenStatusBadge(
+                                                text = "当前",
+                                                tone = LinenStatusBadgeTone.ACTIVE,
+                                            )
+                                        }
                                     }
                                 }
                                 Spacer(Modifier.height(6.dp))
                                 Text(
-                                    text = "开学 ${schedule.startDate} · 共 ${schedule.totalWeeks} 周 · 每日 ${schedule.maxNodesPerDay} 节",
+                                    text = "${schedule.startDate} 开学 · ${schedule.totalWeeks} 周 · ${schedule.maxNodesPerDay} 节/天",
                                     color = colors.secondary,
                                     style = LinenCobaltTypography.rowSub,
                                 )
                                 Spacer(Modifier.height(2.dp))
                                 Text(
-                                    text = "$boundTemplateName · ${if (schedule.firstDayOfWeek == 7) "周日" else "周一"}为周首日",
+                                    text = "$boundTemplateName · 周${if (schedule.firstDayOfWeek == 7) "日" else "一"}开始",
                                     color = colors.tertiary,
                                     style = LinenCobaltTypography.rowSub,
                                 )
@@ -324,7 +314,11 @@ fun ScheduleManagerScreen(
                                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                                     verticalAlignment = Alignment.CenterVertically,
                                 ) {
-                                    if (!isActive) {
+                                    AnimatedVisibility(
+                                        visible = !isActive,
+                                        enter = cadenceFadeEnter(),
+                                        exit = cadenceFadeExit(),
+                                    ) {
                                         LinenCardActionButton(
                                             label = "设为当前",
                                             tone = LinenCardActionTone.ACCENT,
@@ -351,7 +345,7 @@ fun ScheduleManagerScreen(
                                         onClick = {
                                             if (schedules.size <= 1) {
                                                 haptics.reject()
-                                                onValidationError("至少需要保留一个课表")
+                                                onValidationError("至少保留一个课表")
                                             } else {
                                                 haptics.reject()
                                                 pendingDelete = schedule
@@ -399,7 +393,7 @@ fun ScheduleManagerScreen(
             },
             confirmButton = {
                 LinenSecondaryButton(
-                    text = "确认删除",
+                    text = "删除",
                     isDanger = true,
                     hapticOnClick = false,
                     onClick = {
@@ -508,8 +502,12 @@ private fun ScheduleEditorBottomSheet(
                             modifier = Modifier.fillMaxWidth(),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            LinenFormCaption(text = "开学第一周周一", modifier = Modifier.weight(1f))
-                            if (startDate.dayOfWeek != DayOfWeek.MONDAY) {
+                            LinenFormCaption(text = "第一周周一", modifier = Modifier.weight(1f))
+                            AnimatedVisibility(
+                                visible = startDate.dayOfWeek != DayOfWeek.MONDAY,
+                                enter = cadenceScaleFadeEnter(),
+                                exit = cadenceScaleFadeExit(),
+                            ) {
                                 LinenPill(
                                     text = "对齐周一",
                                     tone = LinenPillTone.COBALT,
@@ -595,13 +593,17 @@ private fun ScheduleEditorBottomSheet(
             // 绑定作息时间模板
             if (templates.isNotEmpty()) {
                 Column {
-                    LinenFormCaption(text = "绑定作息时间模板")
+                    LinenFormCaption(text = "作息时间")
                     LinenGroupedCard {
                         Spacer(Modifier.height(LinenCobaltSpacing.cardListVerticalPadding))
                         templates.forEachIndexed { idx, tpl ->
                             val selected = tpl.template.id == selectedTemplateId
                             val firstStart = tpl.sortedSlots.firstOrNull()?.startTime ?: "--:--"
                             val lastEnd = tpl.sortedSlots.lastOrNull()?.endTime ?: "--:--"
+                            val titleColor by animateCadenceColorAsState(
+                                if (selected) colors.cobalt else colors.ink,
+                                label = "tplNameColor_${tpl.template.id}",
+                            )
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
@@ -618,7 +620,7 @@ private fun ScheduleEditorBottomSheet(
                                 Column(modifier = Modifier.weight(1f)) {
                                     Text(
                                         text = tpl.template.name,
-                                        color = if (selected) colors.cobalt else colors.ink,
+                                        color = titleColor,
                                         style = LinenCobaltTypography.rowLabel.copy(
                                             fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
                                         ),
@@ -629,7 +631,11 @@ private fun ScheduleEditorBottomSheet(
                                         style = LinenCobaltTypography.rowSub,
                                     )
                                 }
-                                if (selected) {
+                                AnimatedVisibility(
+                                    visible = selected,
+                                    enter = cadenceScaleFadeEnter(0.78f),
+                                    exit = cadenceScaleFadeExit(0.78f),
+                                ) {
                                     Icon(
                                         imageVector = Icons.Rounded.Check,
                                         contentDescription = null,
@@ -646,9 +652,9 @@ private fun ScheduleEditorBottomSheet(
 
             // 一周首日与显示开关
             Column {
-                LinenFormCaption(text = "周视图首日")
+                LinenFormCaption(text = "每周起始日")
                 LinenSegmentedPillRow(
-                    options = listOf("周一为首日", "周日为首日"),
+                    options = listOf("周一", "周日"),
                     selectedIndex = if (firstDayOfWeek == 7) 1 else 0,
                     onSelect = { idx -> firstDayOfWeek = if (idx == 1) 7 else 1 },
                 )
@@ -675,7 +681,7 @@ private fun ScheduleEditorBottomSheet(
         Spacer(Modifier.height(16.dp))
 
         LinenPrimaryButton(
-            text = if (isEditing) "保存修改" else "创建并切换至该课表",
+            text = if (isEditing) "保存" else "创建并切换",
             style = LinenPrimaryButtonStyle.WIDE,
             onClick = {
                 val trimmed = name.trim()
@@ -712,7 +718,7 @@ private fun ScheduleEditorBottomSheet(
 
     LinenDatePickerDialog(
         visible = showDatePicker,
-        title = "选择开学第一周周一",
+        title = "选择第一周周一",
         initialDate = startDate,
         onDismiss = { showDatePicker = false },
         onConfirm = { picked ->

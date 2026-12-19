@@ -101,6 +101,71 @@ object LinenCoursePalette {
         mineralTealStone,
     )
 
+    // 北欧冬日圣诞调和 6 色矿物盘（保持低饱和清晰可读，避免高饱和红绿刺眼）
+    private val christmasFrostBlue = MineralColorSpec(
+        seedHex = "#3B6FD4",
+        lightBg = Color(0xFFE8EFF6),
+        lightBar = Color(0xFF4E76A8),
+        lightTitle = Color(0xFF1D3554),
+        darkBg = Color(0xFF1C2733),
+        darkBar = Color(0xFF7CA5D6),
+        darkTitle = Color(0xFFD8E6F5),
+    )
+    private val christmasFirPine = MineralColorSpec(
+        seedHex = "#2E855E",
+        lightBg = Color(0xFFE5F1EA),
+        lightBar = Color(0xFF2A6F55),
+        lightTitle = Color(0xFF153D2E),
+        darkBg = Color(0xFF182923),
+        darkBar = Color(0xFF52B788),
+        darkTitle = Color(0xFFD1EFE0),
+    )
+    private val christmasGingerGold = MineralColorSpec(
+        seedHex = "#C87A19",
+        lightBg = Color(0xFFFAF0DE),
+        lightBar = Color(0xFFC48F36),
+        lightTitle = Color(0xFF5E3C0C),
+        darkBg = Color(0xFF2D2518),
+        darkBar = Color(0xFFE6B86A),
+        darkTitle = Color(0xFFF7E7C8),
+    )
+    private val christmasCranberry = MineralColorSpec(
+        seedHex = "#C94D65",
+        lightBg = Color(0xFFFBEAEC),
+        lightBar = Color(0xFFC03A4B),
+        lightTitle = Color(0xFF631924),
+        darkBg = Color(0xFF2E1B20),
+        darkBar = Color(0xFFEA7180),
+        darkTitle = Color(0xFFF9D8DD),
+    )
+    private val christmasMulledPlum = MineralColorSpec(
+        seedHex = "#725AC1",
+        lightBg = Color(0xFFF2E8F0),
+        lightBar = Color(0xFF8F4A70),
+        lightTitle = Color(0xFF4B1D37),
+        darkBg = Color(0xFF2A1D28),
+        darkBar = Color(0xFFC683A8),
+        darkTitle = Color(0xFFF0DCE8),
+    )
+    private val christmasHollyTeal = MineralColorSpec(
+        seedHex = "#277F8C",
+        lightBg = Color(0xFFE4F0EE),
+        lightBar = Color(0xFF2F7B78),
+        lightTitle = Color(0xFF153E3D),
+        darkBg = Color(0xFF192929),
+        darkBar = Color(0xFF5BB3AF),
+        darkTitle = Color(0xFFD3EEEE),
+    )
+
+    private val defaultToChristmasSpec: Map<MineralColorSpec, MineralColorSpec> = mapOf(
+        mineralFogBlue to christmasFrostBlue,
+        mineralSageGreen to christmasFirPine,
+        mineralWarmAmber to christmasGingerGold,
+        mineralDustyRose to christmasCranberry,
+        mineralSmokyPurple to christmasMulledPlum,
+        mineralTealStone to christmasHollyTeal,
+    )
+
     /** 6 色低饱和矿物课程种子色（用于自动轮换与课程编辑器色板） */
     val presetHexColors: List<String> = mineralSpecs.map { it.seedHex }
 
@@ -139,15 +204,21 @@ object LinenCoursePalette {
         return presetHexColors[index]
     }
 
-    /** 将课程 HEX 种子色解析为适配浅/暗模式与透明度的矿物课程块令牌 */
+    /** 将课程 HEX 种子色解析为适配浅/暗模式与当前配色方案的矿物课程块令牌 */
     fun resolveCardStyle(
         colorHex: String,
         isDark: Boolean,
         cardAlpha: Float = 0.94f,
+        scheme: LinenColorScheme = LinenColorScheme.SOFT_BENTO,
     ): CourseCardVisualStyle {
         val normalizedKey = "#" + colorHex.trim().removePrefix("#").uppercase()
         val clampedAlpha = cardAlpha.coerceIn(0.30f, 1.0f)
-        val matched = hexToMineralSpec[normalizedKey]
+        val rawMatched = hexToMineralSpec[normalizedKey]
+        val matched = if (scheme == LinenColorScheme.CHRISTMAS && rawMatched != null) {
+            defaultToChristmasSpec[rawMatched] ?: rawMatched
+        } else {
+            rawMatched
+        }
 
         if (matched != null) {
             return if (isDark) {

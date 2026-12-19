@@ -1,10 +1,9 @@
 package app.cadence.android.ui.editor
 
-import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -20,7 +19,6 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
@@ -29,7 +27,6 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateListOf
@@ -38,19 +35,13 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
-import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.zIndex
 import app.cadence.android.data.local.db.DefaultScheduleSeeder
 import app.cadence.android.data.local.db.entity.ScheduleTableEntity
 import app.cadence.android.data.local.db.entity.TimeSlotEntity
@@ -58,9 +49,13 @@ import app.cadence.android.data.local.db.entity.TimeTableTemplateEntity
 import app.cadence.android.data.local.db.entity.TimeTableTemplateWithSlots
 import app.cadence.android.domain.util.TimeSlotHelper
 import app.cadence.android.ui.components.CadenceLineIcons
+import app.cadence.android.ui.components.rememberShowTopDivider
+import app.cadence.android.ui.motion.CadenceSubScreenBackHandler
+import app.cadence.android.ui.theme.cadenceScaleFadeEnter
+import app.cadence.android.ui.theme.cadenceScaleFadeExit
+import app.cadence.android.ui.theme.rememberCadenceSizeSpec
 import app.cadence.android.ui.components.JellyInteractive
 import app.cadence.android.ui.components.JellyTouchSpec
-import app.cadence.android.ui.components.LinenBackButton
 import app.cadence.android.ui.components.LinenCardActionButton
 import app.cadence.android.ui.components.LinenCardActionTone
 import app.cadence.android.ui.components.LinenFormCaption
@@ -78,15 +73,12 @@ import app.cadence.android.ui.components.LinenStatusBadgeTone
 import app.cadence.android.ui.components.LinenTopBarTonalButton
 import app.cadence.android.ui.components.LinenWheelTimePickerDialog
 import app.cadence.android.ui.components.linenEdgeArrivalHaptics
-import app.cadence.android.ui.components.linenPressScale
 import app.cadence.android.ui.components.linenSheetDepth
 import app.cadence.android.ui.components.rememberLinenSheetDepthState
 import app.cadence.android.ui.haptics.LocalLinenHaptics
-import app.cadence.android.ui.motion.LocalContainerHandlesBack
 import app.cadence.android.ui.theme.DisplayFontFamily
 import app.cadence.android.ui.theme.LinenCobaltRadius
 import app.cadence.android.ui.theme.LinenCobaltSpacing
-import app.cadence.android.ui.theme.LinenCobaltStroke
 import app.cadence.android.ui.theme.LinenCobaltTypography
 import app.cadence.android.ui.theme.LocalLinenColors
 
@@ -108,17 +100,12 @@ fun TimeTemplateScreen(
     onDeleteTemplate: (TimeTableTemplateEntity) -> Unit,
     onValidationError: (String) -> Unit,
 ) {
-    if (!LocalContainerHandlesBack.current) {
-        BackHandler(onBack = onBack)
-    }
+    CadenceSubScreenBackHandler(onBack = onBack)
 
     val colors = LocalLinenColors.current
     val haptics = LocalLinenHaptics.current
     val scrollState = rememberScrollState()
-    val topDividerThresholdPx = with(LocalDensity.current) { 6.dp.toPx() }
-    val showTopDivider by remember(scrollState, topDividerThresholdPx) {
-        derivedStateOf { scrollState.value > topDividerThresholdPx }
-    }
+    val showTopDivider = rememberShowTopDivider(scrollState)
     val usageByTemplate = remember(allSchedules) {
         allSchedules.groupingBy { it.timeTableTemplateId }.eachCount()
     }
@@ -180,7 +167,7 @@ fun TimeTemplateScreen(
                         verticalArrangement = Arrangement.spacedBy(12.dp),
                     ) {
                         LinenRuledSectionHead(
-                            title = "作息模板列表",
+                            title = "全部模板",
                             countText = "${templates.size} 套",
                         )
 
@@ -205,23 +192,29 @@ fun TimeTemplateScreen(
                                             overflow = TextOverflow.Ellipsis,
                                             modifier = Modifier.weight(1f),
                                         )
-                                        if (isBoundActive) {
-                                            Spacer(Modifier.width(8.dp))
-                                            LinenStatusBadge(
-                                                text = "当前使用",
-                                                tone = LinenStatusBadgeTone.ACTIVE,
-                                            )
+                                        AnimatedVisibility(
+                                            visible = isBoundActive,
+                                            enter = cadenceScaleFadeEnter(),
+                                            exit = cadenceScaleFadeExit(),
+                                        ) {
+                                            Row {
+                                                Spacer(Modifier.width(8.dp))
+                                                LinenStatusBadge(
+                                                    text = "当前",
+                                                    tone = LinenStatusBadgeTone.ACTIVE,
+                                                )
+                                            }
                                         }
                                     }
                                     Spacer(Modifier.height(6.dp))
                                     Text(
-                                        text = "共 ${sorted.size} 节 · $firstStart – $lastEnd",
+                                        text = "${sorted.size} 节 · $firstStart – $lastEnd",
                                         color = colors.secondary,
                                         style = LinenCobaltTypography.rowSub,
                                     )
                                     Spacer(Modifier.height(2.dp))
                                     Text(
-                                        text = if (boundCount > 0) "已绑定 $boundCount 个课表" else "未绑定课表",
+                                        text = if (boundCount > 0) "$boundCount 个课表使用中" else "未使用",
                                         color = colors.tertiary,
                                         style = LinenCobaltTypography.rowSub,
                                     )
@@ -275,11 +268,11 @@ fun TimeTemplateScreen(
                                                 when {
                                                     templates.size <= 1 -> {
                                                         haptics.reject()
-                                                        onValidationError("至少需要保留一套作息模板")
+                                                        onValidationError("至少保留一套作息")
                                                     }
                                                     boundCount > 0 -> {
                                                         haptics.reject()
-                                                        onValidationError("有 $boundCount 个课表正在使用该模板，请先切换课表作息后再删除")
+                                                        onValidationError("有 $boundCount 个课表正在使用，请先切换后再删")
                                                     }
                                                     else -> {
                                                         haptics.reject()
@@ -325,7 +318,7 @@ fun TimeTemplateScreen(
             },
             confirmButton = {
                 LinenSecondaryButton(
-                    text = "确认删除",
+                    text = "删除",
                     isDanger = true,
                     hapticOnClick = false,
                     onClick = {
@@ -388,7 +381,7 @@ private fun TemplateEditorBottomSheet(
         val trimmedName = name.trim()
         if (trimmedName.isEmpty()) {
             haptics.reject()
-            onValidationError("请输入作息模板名称")
+            onValidationError("请输入名称")
             return
         }
         val normalizedSlots = mutableListOf<TimeSlotEntity>()
@@ -397,7 +390,7 @@ private fun TemplateEditorBottomSheet(
             val end = TimeSlotHelper.parseTimeOrNull(d.endTime)
             if (start == null || end == null || !end.isAfter(start)) {
                 haptics.reject()
-                onValidationError("第 ${idx + 1} 节时间格式有误或结束时间早于开始时间（应为 HH:mm）")
+                onValidationError("第 ${idx + 1} 节时间无效，结束须晚于开始")
                 return
             }
             normalizedSlots.add(
@@ -426,7 +419,7 @@ private fun TemplateEditorBottomSheet(
         depthState = depthState,
     ) {
         Text(
-            text = if (isEditing) "编辑作息模板" else "新建作息模板",
+            text = if (isEditing) "编辑作息" else "新建作息",
             color = colors.ink,
             style = LinenCobaltTypography.sectionHead,
         )
@@ -466,10 +459,12 @@ private fun TemplateEditorBottomSheet(
             }
 
             Column {
-                LinenFormCaption(text = "每日节次时间 · 共 ${drafts.size} 节")
+                LinenFormCaption(text = "节次时间 · ${drafts.size} 节")
                 LinenGroupedCard(clipContent = false) {
                     Column(
-                        modifier = Modifier.fillMaxWidth(),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .animateContentSize(animationSpec = rememberCadenceSizeSpec()),
                         verticalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
                     drafts.forEachIndexed { idx, slot ->
@@ -564,7 +559,7 @@ private fun TemplateEditorBottomSheet(
                     onClick = {
                         if (drafts.size >= 16) {
                             haptics.reject()
-                            onValidationError("最多支持 16 节作息时间")
+                            onValidationError("最多 16 节")
                         } else {
                             haptics.click()
                             val existingEntities = drafts.mapIndexed { i, d ->
@@ -587,7 +582,7 @@ private fun TemplateEditorBottomSheet(
         Spacer(Modifier.height(16.dp))
 
         LinenPrimaryButton(
-            text = if (isEditing) "保存修改" else "创建作息模板",
+            text = if (isEditing) "保存" else "创建",
             style = LinenPrimaryButtonStyle.WIDE,
             onClick = { attemptSave() },
             modifier = Modifier.fillMaxWidth(),
@@ -623,7 +618,7 @@ private fun TemplateEditorBottomSheet(
                     } else {
                         if (!TimeSlotHelper.isValidSlotRange(slot.startTime, formatted)) {
                             haptics.reject()
-                            onValidationError("结束时间必须晚于开始时间（${slot.startTime}）")
+                            onValidationError("结束时间须晚于 ${slot.startTime}")
                             return@LinenWheelTimePickerDialog
                         }
                         drafts[idx] = slot.copy(endTime = formatted)

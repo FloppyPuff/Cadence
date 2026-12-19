@@ -20,7 +20,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
@@ -46,7 +45,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.zIndex
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
@@ -64,7 +62,6 @@ import app.cadence.android.data.parser.WeeksExpressionParser
 import app.cadence.android.domain.util.WeekRangeFormatter
 import app.cadence.android.ui.components.JellyInteractive
 import app.cadence.android.ui.components.JellyTouchSpec
-import app.cadence.android.ui.components.LinenBackButton
 import app.cadence.android.ui.components.LinenFormCaption
 import app.cadence.android.ui.components.LinenGroupedCard
 import app.cadence.android.ui.components.LinenModalBottomSheet
@@ -147,13 +144,13 @@ fun PdfImportReviewScreen(
     fun validateBeforeImport(): Boolean {
         if (editableItems.isEmpty()) {
             haptics.reject()
-            onValidationError("没有可导入的课程时段")
+            onValidationError("没有可导入的课程")
             return false
         }
         val missingWeeks = editableItems.indexOfFirst { it.weeks.isEmpty() }
         if (missingWeeks >= 0) {
             haptics.reject()
-            onValidationError("第 ${missingWeeks + 1} 条「${editableItems[missingWeeks].name}」缺少上课周次，请先编辑补齐")
+            onValidationError("「${editableItems[missingWeeks].name}」缺少周次，请先补充")
             return false
         }
         return true
@@ -165,16 +162,16 @@ fun PdfImportReviewScreen(
             .background(colors.paper),
     ) {
         LinenSecondaryTopBar(
-            title = "核对解析结果",
+            title = "核对课程",
             onBack = onBack,
-            subtitle = "共 ${editableItems.size} 条时段 · 合并为 $uniqueCourseCount 门课",
+            subtitle = "${editableItems.size} 条 · $uniqueCourseCount 门课",
             showDivider = showTopDivider,
             actions = {
                 if (warningCount > 0) {
                     LinenPill(text = "$warningCount 项待核对", tone = LinenPillTone.DANGER)
                 } else if (editableItems.isNotEmpty()) {
                     LinenStatusBadge(
-                        text = "全部高置信度",
+                        text = "识别正常",
                         tone = LinenStatusBadgeTone.SUCCESS,
                     )
                 }
@@ -224,7 +221,7 @@ fun PdfImportReviewScreen(
                         Spacer(Modifier.height(LinenCobaltSpacing.cardBlockGap))
                         LinenSwitchRow(
                             icon = Icons.AutoMirrored.Rounded.MergeType,
-                            label = "同名课程自动归并",
+                            label = "合并同名课程",
                             checked = mergeSameName,
                             onCheckedChange = { mergeSameName = it },
                         )
@@ -240,7 +237,7 @@ fun PdfImportReviewScreen(
                         ) {
                             Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
                                 Text(
-                                    text = "无固定节次「其他课程」${parseResult.unscheduledNotes.size} 门：",
+                                    text = "其他课程（${parseResult.unscheduledNotes.size} 门，无固定时间）：",
                                     color = colors.cobalt,
                                     style = LinenCobaltTypography.caption.copy(fontWeight = FontWeight.SemiBold),
                                 )
@@ -257,7 +254,7 @@ fun PdfImportReviewScreen(
 
                     Spacer(Modifier.height(16.dp))
                     LinenRuledSectionHead(
-                        title = "已解析课程时段",
+                        title = "课程列表",
                         countText = "${editableItems.size} 条",
                     )
                 }
@@ -273,13 +270,13 @@ fun PdfImportReviewScreen(
                             horizontalAlignment = Alignment.CenterHorizontally,
                         ) {
                             Text(
-                                text = "未解析出有效排课时段",
+                                text = "未识别到课程",
                                 color = colors.ink,
                                 style = LinenCobaltTypography.cardTitle,
                             )
                             Spacer(Modifier.height(4.dp))
                             Text(
-                                text = "仅支持包含可选中文本的 PDF",
+                                text = "暂不支持扫描版 PDF",
                                 color = colors.secondary,
                                 style = LinenCobaltTypography.rowSub,
                             )
@@ -442,9 +439,9 @@ private fun ParsedCourseReviewCard(
             Spacer(Modifier.height(6.dp))
             Text(
                 text = listOfNotNull(
-                    item.room.takeIf { it.isNotBlank() }?.let { "地点：$it" },
+                    item.room.takeIf { it.isNotBlank() }?.let { "教室：$it" },
                     item.teacher.takeIf { it.isNotBlank() }?.let { "教师：$it" },
-                ).joinToString("  ·  ").ifEmpty { "地点与教师未识别" },
+                ).joinToString("  ·  ").ifEmpty { "未识别教室和教师" },
                 color = colors.secondary,
                 style = LinenCobaltTypography.rowSub,
                 maxLines = 2,
@@ -543,7 +540,7 @@ private fun ParsedItemQuickEditSheet(
         onDismissFinished = onDismissFinished,
     ) {
         Text(
-            text = "修正解析条目",
+            text = "编辑课程",
             color = colors.ink,
             style = LinenCobaltTypography.sectionHead,
         )
@@ -553,7 +550,7 @@ private fun ParsedItemQuickEditSheet(
         SheetFieldInput(value = name, onValueChange = { name = it })
 
         Spacer(Modifier.height(12.dp))
-        LinenFormCaption(text = "上课星期")
+        LinenFormCaption(text = "星期")
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -606,7 +603,7 @@ private fun ParsedItemQuickEditSheet(
         SheetFieldInput(value = weeksExpr, onValueChange = { weeksExpr = it }, placeholder = "1-16周")
         Spacer(Modifier.height(4.dp))
         Text(
-            text = if (previewWeeks.isEmpty()) "未能解析周次" else "解析结果：${WeekRangeFormatter.format(previewWeeks)}（共 ${previewWeeks.size} 周）",
+            text = if (previewWeeks.isEmpty()) "周次格式无法识别" else "${WeekRangeFormatter.format(previewWeeks)}（共 ${previewWeeks.size} 周）",
             color = if (previewWeeks.isEmpty()) colors.danger else colors.cobalt,
             style = LinenCobaltTypography.caption,
         )
@@ -625,7 +622,7 @@ private fun ParsedItemQuickEditSheet(
 
         Spacer(Modifier.height(18.dp))
         LinenPrimaryButton(
-            text = "确认修改",
+            text = "保存",
             style = app.cadence.android.ui.components.LinenPrimaryButtonStyle.WIDE,
             onClick = {
                 val start = (startNodeText.trim().toIntOrNull() ?: current.startNode).coerceIn(1, 16)
@@ -633,8 +630,8 @@ private fun ParsedItemQuickEditSheet(
                 val parsedW = WeeksExpressionParser.parse(weeksExpr)
                 val newWarnings = buildList {
                     if (name.isBlank()) add("缺少课程名")
-                    if (parsedW.isEmpty()) add("未能识别上课周次")
-                    if (room.isBlank()) add("缺少上课地点")
+                    if (parsedW.isEmpty()) add("缺少周次")
+                    if (room.isBlank()) add("缺少教室")
                 }
                 haptics.confirm()
                 onSave(

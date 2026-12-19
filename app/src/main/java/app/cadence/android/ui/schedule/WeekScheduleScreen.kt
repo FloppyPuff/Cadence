@@ -138,13 +138,14 @@ import app.cadence.android.ui.motion.rememberEffectiveMotionSpeed
 import app.cadence.android.ui.theme.CadenceMotion
 import app.cadence.android.ui.theme.ContinuousRoundedCornerShape
 import app.cadence.android.ui.theme.DisplayFontFamily
-import app.cadence.android.ui.theme.LinenCobaltRadius
 import app.cadence.android.ui.theme.LinenCobaltSpacing
 import app.cadence.android.ui.theme.LinenCobaltStroke
 import app.cadence.android.ui.theme.LinenCobaltTypography
 import app.cadence.android.ui.theme.LinenCoursePalette
 import app.cadence.android.ui.theme.LinenUiFont
 import app.cadence.android.ui.theme.LocalLinenColors
+import app.cadence.android.ui.theme.cadenceScaleFadeEnter
+import app.cadence.android.ui.theme.cadenceScaleFadeExit
 import app.cadence.android.ui.theme.rememberReducedMotion
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -156,7 +157,6 @@ import java.time.LocalTime
 
 private val TIME_AXIS_WIDTH_FULL = 42.dp
 private val TIME_AXIS_WIDTH_COMPACT = 26.dp
-private val TodayColumnHighlightShape = ContinuousRoundedCornerShape(10.dp)
 
 private val HeaderDateNormalStyle
     @Composable
@@ -263,6 +263,7 @@ fun WeekScheduleScreen(
     onOpenCourseDetail: (CourseConflictGroup, sourceTag: String) -> Unit,
     onRequestCourseMenu: (CourseConflictGroup, sourceTag: String, anchorKey: String) -> Unit,
     onSwitchScheduleHint: () -> Unit,
+    onRequestOpenWeekPicker: (WeekPickerSheetRequest) -> Unit,
 ) {
     val colors = LocalLinenColors.current
     val haptics = LocalLinenHaptics.current
@@ -271,15 +272,16 @@ fun WeekScheduleScreen(
     val screenDensity = LocalDensity.current
     val scope = rememberCoroutineScope()
 
+    val snowBackdropActive = app.cadence.android.ui.components.LocalChristmasSnowBackdropActive.current
     if (schedule == null) {
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .background(colors.paper),
+                .background(if (snowBackdropActive) Color.Transparent else colors.paper),
             contentAlignment = Alignment.Center,
         ) {
             Text(
-                text = "正在加载课表…",
+                text = "加载中…",
                 color = colors.secondary,
                 style = LinenCobaltTypography.body,
             )
@@ -370,8 +372,6 @@ fun WeekScheduleScreen(
         withFrameNanos { }
         innerPreloadPages = 1
     }
-
-    var showWeekPicker by remember { mutableStateOf(false) }
 
     val hasCustomBg = !schedule.appearance.backgroundUri.isNullOrBlank()
     val chromeBgColor = if (hasCustomBg) colors.paper.copy(alpha = 0.88f) else colors.paper
@@ -495,7 +495,7 @@ fun WeekScheduleScreen(
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(colors.paper),
+            .background(if (!hasCustomBg && snowBackdropActive) Color.Transparent else colors.paper),
     ) {
         // 自定义背景图 + 静态缓存模糊层：严格置于 HorizontalPager 外底层，120Hz 翻周零重算
         if (hasCustomBg) {
@@ -518,7 +518,17 @@ fun WeekScheduleScreen(
                 topHairline = topHairline,
                 animationsEnabled = !reducedMotion,
                 isProgrammaticJump = { weekJumpAnimator.isAnimatingJump },
-                onOpenWeekPicker = { showWeekPicker = true },
+                onOpenWeekPicker = {
+                    onRequestOpenWeekPicker(
+                        WeekPickerSheetRequest(
+                            totalWeeks = totalWeeks,
+                            selectedWeek = pagerState.currentPage + 1,
+                            currentWeekInfo = currentWeekInfo,
+                            onSelectWeek = { targetWeek -> stableRequestWeekJump(targetWeek) },
+                            onBackToCurrentWeek = { stableRequestWeekJump(realCurrentWeek) },
+                        ),
+                    )
+                },
                 onJumpToCurrentWeek = { stableRequestWeekJump(realCurrentWeek) },
                 onJumpToTodayTab = onJumpToTodayTab,
                 onAddCourseClick = { onAddCourse(null, null, null) },
@@ -580,17 +590,6 @@ fun WeekScheduleScreen(
                     end = LinenCobaltSpacing.margin,
                     bottom = LinenCobaltSpacing.bottomNavHeight + LinenCobaltSpacing.floatingDockBottomMargin + 14.dp,
                 ),
-        )
-    }
-
-    if (showWeekPicker) {
-        WeekPickerBottomSheet(
-            totalWeeks = totalWeeks,
-            selectedWeek = pagerState.currentPage + 1,
-            currentWeekInfo = currentWeekInfo,
-            onSelectWeek = { targetWeek -> stableRequestWeekJump(targetWeek) },
-            onBackToCurrentWeek = { stableRequestWeekJump(realCurrentWeek) },
-            onDismiss = { showWeekPicker = false },
         )
     }
 }
@@ -934,34 +933,11 @@ private fun WeekGridPage(
             }
             weekGrid.columns.forEach { col ->
                 val secondaryColor = if (col.isToday) colors.lavenderPeak else colors.secondary
-                val todayPillShape = TodayColumnHighlightShape
 
                 Column(
                     modifier = Modifier
                         .weight(1f)
-                        .padding(horizontal = 2.dp)
-                        .then(
-                            if (col.isToday) {
-                                Modifier
-                                    .clip(todayPillShape)
-                                    .drawBehind {
-                                        // 呼应今日页 7 日条：顶部圆角亮紫 cap + 向下消融紫雾光柱
-                                        drawRect(brush = colors.lavenderMistBrush)
-                                        val capH = 2.5.dp.toPx()
-                                        val capInset = 5.dp.toPx()
-                                        val capW = (size.width - capInset * 2f).coerceAtLeast(0f)
-                                        drawRoundRect(
-                                            color = colors.lavenderPeak,
-                                            topLeft = Offset(capInset, 0f),
-                                            size = Size(capW, capH),
-                                            cornerRadius = CornerRadius(capH / 2f, capH / 2f),
-                                        )
-                                    }
-                            } else {
-                                Modifier
-                            },
-                        )
-                        .padding(vertical = 4.dp),
+                        .padding(horizontal = 2.dp, vertical = 4.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
                     Row(
@@ -988,7 +964,7 @@ private fun WeekGridPage(
                             )
                         }
                     }
-                    Spacer(Modifier.height(2.dp))
+                    Spacer(Modifier.height(3.dp))
                     if (col.isToday) {
                         TodayDateBadge(
                             day = col.date.dayOfMonth,
@@ -996,7 +972,7 @@ private fun WeekGridPage(
                         )
                     } else {
                         Box(
-                            modifier = Modifier.size(22.dp),
+                            modifier = Modifier.size(24.dp),
                             contentAlignment = Alignment.Center,
                         ) {
                             Text(
@@ -1263,6 +1239,7 @@ private fun WeekGridPage(
                                     dayOfWeek = primary.node.dayOfWeek,
                                     startSection = primary.startNode,
                                 )
+                                val colorScheme = app.cadence.android.ui.theme.LocalColorScheme.current
                                 val anchorStyle = remember(
                                     primary.course.colorHex,
                                     primary.isCurrentWeek,
@@ -1272,12 +1249,14 @@ private fun WeekGridPage(
                                     colors.paper,
                                     colors.ink,
                                     colors.secondary,
+                                    colorScheme,
                                 ) {
                                     if (primary.isCurrentWeek) {
                                         LinenCoursePalette.resolveCardStyle(
                                             colorHex = primary.course.colorHex,
                                             isDark = colors.isDark,
                                             cardAlpha = cardAlpha,
+                                            scheme = colorScheme,
                                         )
                                     } else {
                                         LinenCoursePalette.resolveNonCurrentWeekStyle(
@@ -1350,77 +1329,95 @@ private fun WeekGridPage(
                             }
                         }
 
-                        // 空白格预选加号格（仅点击空白格后按需组合，平时翻周零开销）
-                        val activePending = pendingSlot
-                        if (activePending != null && activePending.colIndex in 0 until colCount && gridWidthPx > 0) {
+                        // 空白格预选加号格（仅点击空白格后按需组合，平时翻周零开销；进出走 Micro 轻缩淡变）
+                        var lastPendingSlot by remember { mutableStateOf<PendingAddSlot?>(null) }
+                        val currentPending = pendingSlot
+                        if (currentPending != null) {
+                            lastPendingSlot = currentPending
+                        }
+                        val renderPending = currentPending ?: lastPendingSlot
+                        if (renderPending != null && renderPending.colIndex in 0 until colCount && gridWidthPx > 0) {
                             val colWidthDp = with(density) { (gridWidthPx.toFloat() / colCount).toDp() }
+                            val slotSpeed = rememberEffectiveMotionSpeed()
+                            val slotTopY = rowMetrics.spanTopDp(renderPending.startNode)
+                            val targetSlotHeight = rowMetrics.spanHeightDp(renderPending.startNode, renderPending.span)
+                            val animatedSlotHeight by animateDpAsState(
+                                targetValue = targetSlotHeight,
+                                animationSpec = if (reducedMotion) {
+                                    snap()
+                                } else {
+                                    CadenceMotion.spatialSpecDp(
+                                        token = CadenceMotion.Spatial.Micro,
+                                        preset = slotSpeed,
+                                    )
+                                },
+                                label = "pendingSlotHeight",
+                            )
+                            val pendingVisible = currentPending != null
+
                             Box(modifier = Modifier.fillMaxSize()) {
-                                val slotTopY = rowMetrics.spanTopDp(activePending.startNode)
-                                val targetSlotHeight = rowMetrics.spanHeightDp(activePending.startNode, activePending.span)
-                                val slotSpeed = rememberEffectiveMotionSpeed()
-                                val animatedSlotHeight by animateDpAsState(
-                                    targetValue = targetSlotHeight,
-                                    animationSpec = if (reducedMotion) {
-                                        snap()
-                                    } else {
-                                        CadenceMotion.spatialSpecDp(
-                                            token = CadenceMotion.Spatial.Micro,
-                                            preset = slotSpeed,
-                                        )
-                                    },
-                                    label = "pendingSlotHeight",
-                                )
                                 val slotInteraction = remember { MutableInteractionSource() }
 
-                                Box(
+                                androidx.compose.animation.AnimatedVisibility(
+                                    visible = pendingVisible,
+                                    enter = cadenceScaleFadeEnter(0.88f),
+                                    exit = cadenceScaleFadeExit(0.90f),
                                     modifier = Modifier
                                         .zIndex(6f)
                                         .offset {
                                             IntOffset(
-                                                x = (colWidthDp * activePending.colIndex).roundToPx(),
+                                                x = (colWidthDp * renderPending.colIndex).roundToPx(),
                                                 y = slotTopY.roundToPx(),
                                             )
                                         }
-                                        .size(width = colWidthDp, height = animatedSlotHeight)
-                                        .padding(horizontal = cardHorizontalPad, vertical = 1.5.dp)
-                                        .linenPressScale(slotInteraction, pressedScale = 0.985f)
-                                        .clip(sharedCardShape)
-                                        .background(colors.cobaltFill)
-                                        .clickable(
-                                            interactionSource = slotInteraction,
-                                            indication = null,
-                                            role = Role.Button,
-                                        ) {
-                                            haptics.click()
-                                            val confirmed = activePending
-                                            pendingSlot = null
-                                            onEmptyCellConfirmAdd(confirmed.dayOfWeek, confirmed.startNode, confirmed.span)
-                                        },
-                                    contentAlignment = Alignment.Center,
+                                        .size(width = colWidthDp, height = animatedSlotHeight),
                                 ) {
-                                    Icon(
-                                        imageVector = CadenceLineIcons.Plus,
-                                        contentDescription = "再次点击添加课程",
-                                        tint = colors.onCobalt,
-                                        modifier = Modifier.size(20.dp),
-                                    )
+                                    Box(
+                                        modifier = Modifier
+                                            .fillMaxSize()
+                                            .padding(horizontal = cardHorizontalPad, vertical = 1.5.dp)
+                                            .linenPressScale(slotInteraction, pressedScale = 0.985f)
+                                            .clip(sharedCardShape)
+                                            .background(colors.cobaltFill)
+                                            .clickable(
+                                                interactionSource = slotInteraction,
+                                                indication = null,
+                                                role = Role.Button,
+                                            ) {
+                                                val confirmed = pendingSlot ?: return@clickable
+                                                haptics.click()
+                                                pendingSlot = null
+                                                onEmptyCellConfirmAdd(confirmed.dayOfWeek, confirmed.startNode, confirmed.span)
+                                            },
+                                        contentAlignment = Alignment.Center,
+                                    ) {
+                                        Icon(
+                                            imageVector = CadenceLineIcons.Plus,
+                                            contentDescription = "再次点击添加课程",
+                                            tint = colors.onCobalt,
+                                            modifier = Modifier.size(20.dp),
+                                        )
+                                    }
                                 }
 
                                 // 旁侧 ↑/↓ 节数微调扁平条（最右列自动贴左侧，其余列贴右侧防越界，零阴影）
                                 val stepperW = 28.dp
                                 val stepperH = 58.dp
-                                val placeOnLeft = activePending.colIndex >= colCount - 1 && colCount > 1
+                                val placeOnLeft = renderPending.colIndex >= colCount - 1 && colCount > 1
                                 val stepperX = if (placeOnLeft) {
-                                    (colWidthDp * activePending.colIndex - stepperW - 4.dp).coerceAtLeast(2.dp)
+                                    (colWidthDp * renderPending.colIndex - stepperW - 4.dp).coerceAtLeast(2.dp)
                                 } else {
-                                    colWidthDp * (activePending.colIndex + 1) + 4.dp
+                                    colWidthDp * (renderPending.colIndex + 1) + 4.dp
                                 }
                                 val stepperY = (slotTopY + (animatedSlotHeight - stepperH) / 2f)
                                     .coerceIn(2.dp, (totalGridHeight - stepperH - 2.dp).coerceAtLeast(2.dp))
-                                val canShrink = activePending.span > 1
-                                val canExpand = activePending.startNode + activePending.span - 1 < maxNodes
+                                val canShrink = renderPending.span > 1
+                                val canExpand = renderPending.startNode + renderPending.span - 1 < maxNodes
 
-                                Column(
+                                androidx.compose.animation.AnimatedVisibility(
+                                    visible = pendingVisible,
+                                    enter = cadenceScaleFadeEnter(0.86f, delayMillis = 25),
+                                    exit = cadenceScaleFadeExit(0.88f),
                                     modifier = Modifier
                                         .zIndex(7f)
                                         .offset {
@@ -1429,50 +1426,57 @@ private fun WeekGridPage(
                                                 y = stepperY.roundToPx(),
                                             )
                                         }
-                                        .size(width = stepperW, height = stepperH)
-                                        .clip(CircleShape)
-                                        .background(colors.card)
-                                        .border(LinenCobaltStroke.control, colors.borderControl, CircleShape),
-                                    horizontalAlignment = Alignment.CenterHorizontally,
-                                    verticalArrangement = Arrangement.SpaceEvenly,
+                                        .size(width = stepperW, height = stepperH),
                                 ) {
-                                    Box(
+                                    Column(
                                         modifier = Modifier
-                                            .weight(1f)
-                                            .fillMaxWidth()
-                                            .clickable(enabled = canShrink, role = Role.Button) {
-                                                haptics.tick()
-                                                pendingSlot = activePending.copy(
-                                                    span = (activePending.span - 1).coerceAtLeast(1),
-                                                )
-                                            },
-                                        contentAlignment = Alignment.Center,
+                                            .fillMaxSize()
+                                            .clip(CircleShape)
+                                            .background(colors.card)
+                                            .border(LinenCobaltStroke.control, colors.borderControl, CircleShape),
+                                        horizontalAlignment = Alignment.CenterHorizontally,
+                                        verticalArrangement = Arrangement.SpaceEvenly,
                                     ) {
-                                        Icon(
-                                            imageVector = Icons.Rounded.ArrowUpward,
-                                            contentDescription = "减少节数",
-                                            tint = if (canShrink) colors.ink else colors.tertiary.copy(alpha = 0.45f),
-                                            modifier = Modifier.size(14.dp),
-                                        )
-                                    }
-                                    Box(
-                                        modifier = Modifier
-                                            .weight(1f)
-                                            .fillMaxWidth()
-                                            .clickable(enabled = canExpand, role = Role.Button) {
-                                                haptics.tick()
-                                                pendingSlot = activePending.copy(
-                                                    span = (activePending.span + 1).coerceAtMost(maxNodes - activePending.startNode + 1),
-                                                )
-                                            },
-                                        contentAlignment = Alignment.Center,
-                                    ) {
-                                        Icon(
-                                            imageVector = Icons.Rounded.ArrowDownward,
-                                            contentDescription = "增加节数",
-                                            tint = if (canExpand) colors.ink else colors.tertiary.copy(alpha = 0.45f),
-                                            modifier = Modifier.size(14.dp),
-                                        )
+                                        Box(
+                                            modifier = Modifier
+                                                .weight(1f)
+                                                .fillMaxWidth()
+                                                .clickable(enabled = canShrink && pendingVisible, role = Role.Button) {
+                                                    val cur = pendingSlot ?: return@clickable
+                                                    haptics.tick()
+                                                    pendingSlot = cur.copy(
+                                                        span = (cur.span - 1).coerceAtLeast(1),
+                                                    )
+                                                },
+                                            contentAlignment = Alignment.Center,
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Rounded.ArrowUpward,
+                                                contentDescription = "减少节数",
+                                                tint = if (canShrink) colors.ink else colors.tertiary.copy(alpha = 0.45f),
+                                                modifier = Modifier.size(14.dp),
+                                            )
+                                        }
+                                        Box(
+                                            modifier = Modifier
+                                                .weight(1f)
+                                                .fillMaxWidth()
+                                                .clickable(enabled = canExpand && pendingVisible, role = Role.Button) {
+                                                    val cur = pendingSlot ?: return@clickable
+                                                    haptics.tick()
+                                                    pendingSlot = cur.copy(
+                                                        span = (cur.span + 1).coerceAtMost(maxNodes - cur.startNode + 1),
+                                                    )
+                                                },
+                                            contentAlignment = Alignment.Center,
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Rounded.ArrowDownward,
+                                                contentDescription = "增加节数",
+                                                tint = if (canExpand) colors.ink else colors.tertiary.copy(alpha = 0.45f),
+                                                modifier = Modifier.size(14.dp),
+                                            )
+                                        }
                                     }
                                 }
                             }
@@ -1579,16 +1583,17 @@ private fun TodayDateBadge(
 
     Box(
         modifier = Modifier
-            .size(22.dp)
+            .size(24.dp)
             .graphicsLayer {
                 scaleX = scale.value
                 scaleY = scale.value
-            },
+            }
+            .background(colors.lavenderPeak, CircleShape),
         contentAlignment = Alignment.Center,
     ) {
         Text(
             text = day.toString(),
-            color = colors.ink,
+            color = colors.onCobalt,
             style = HeaderDateTodayStyle,
             maxLines = 1,
         )

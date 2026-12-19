@@ -4,16 +4,26 @@ import android.database.ContentObserver
 import android.os.Handler
 import android.os.Looper
 import android.provider.Settings
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.Easing
 import androidx.compose.animation.core.FiniteAnimationSpec
 import androidx.compose.animation.core.SpringSpec
-import androidx.compose.animation.core.TweenSpec
+import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.ReadOnlyComposable
+import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -26,6 +36,7 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import app.cadence.android.ui.motion.MotionSpeedPreset
+import app.cadence.android.ui.motion.rememberEffectiveMotionSpeed
 import kotlin.math.PI
 import kotlin.math.roundToInt
 
@@ -103,13 +114,6 @@ object CadenceMotion {
     const val REDUCED_MOTION_FADE_MS = 150
     const val STAGGER_STEP_MS = 25
     const val CONFETTI_MS = 1500
-
-    /** 颜色切换：临界阻尼，连点打断无跳色。 */
-    val ColorShift: SpringSpec<Float> = spring(
-        dampingRatio = 1f,
-        stiffness = 900f,
-        visibilityThreshold = EFFECT_VISIBILITY,
-    )
 
     /** 系统「移除动画」等瞬切场景兜底弹簧（调用方应优先使用 snap() / snapTo）。 */
     val Snap: SpringSpec<Float> = spring(
@@ -237,11 +241,6 @@ object CadenceMotion {
         preset: MotionSpeedPreset,
     ): FiniteAnimationSpec<Float> = spatialSpec(token, preset, PIXEL_VISIBILITY)
 
-    fun angleSpring(
-        token: Spatial,
-        preset: MotionSpeedPreset,
-    ): SpringSpec<Float> = spatialSpring(token, preset, DEGREE_VISIBILITY)
-
     fun angleSpec(
         token: Spatial,
         preset: MotionSpeedPreset,
@@ -298,9 +297,6 @@ object CadenceMotion {
     // ===== 特效轨道（透明度 / 遮罩 / 颜色） =====
 
     object Effects {
-        val EnterEasing: Easing get() = EffectsEnterEasing
-        val ExitEasing: Easing get() = EffectsExitEasing
-
         /**
          * 耦合配对空间弹簧周期 T 的 35%–50% 计算特效时长，确保淡入淡出早于位移收尾。
          */
@@ -337,27 +333,6 @@ object CadenceMotion {
             easing = EffectsExitEasing,
         )
 
-        fun enterTween(
-            preset: MotionSpeedPreset,
-            baseMs: Int = EFFECTS_ENTER_BASE_MS,
-            delayMillis: Int = 0,
-        ): FiniteAnimationSpec<Float> {
-            val scaledDelay = (delayMillis * effectiveEffectsScale(preset)).roundToInt()
-            return tween(
-                durationMillis = effectsEnterMs(preset, baseMs),
-                delayMillis = scaledDelay,
-                easing = EffectsEnterEasing,
-            )
-        }
-
-        fun exitTween(
-            preset: MotionSpeedPreset,
-            baseMs: Int = EFFECTS_EXIT_BASE_MS,
-        ): FiniteAnimationSpec<Float> = tween(
-            durationMillis = effectsExitMs(preset, baseMs),
-            easing = EffectsExitEasing,
-        )
-
         fun colorSpec(
             preset: MotionSpeedPreset,
             spatial: Spatial = Spatial.Compact,
@@ -376,26 +351,130 @@ object CadenceMotion {
         )
     }
 
-    // ===== 兼容保留的顶层特效助手 =====
+    // ===== 顶层特效时长换算 =====
     fun effectsEnterMs(preset: MotionSpeedPreset, baseMs: Int = EFFECTS_ENTER_BASE_MS): Int =
         (baseMs * effectiveEffectsScale(preset)).roundToInt()
 
     fun effectsExitMs(preset: MotionSpeedPreset, baseMs: Int = EFFECTS_EXIT_BASE_MS): Int =
         (baseMs * effectiveEffectsScale(preset)).roundToInt()
+}
 
-    fun effectsEnter(
-        preset: MotionSpeedPreset,
-        baseMs: Int = EFFECTS_ENTER_BASE_MS,
-    ): TweenSpec<Float> = tween(
-        durationMillis = effectsEnterMs(preset, baseMs),
-        easing = EffectsEnterEasing,
-    )
+// ===== 全局复用过渡助手（自动联动三档速度 + 系统「移除动画」降级，消除页面重复样板） =====
 
-    fun effectsExit(
-        preset: MotionSpeedPreset,
-        baseMs: Int = EFFECTS_EXIT_BASE_MS,
-    ): TweenSpec<Float> = tween(
-        durationMillis = effectsExitMs(preset, baseMs),
-        easing = EffectsExitEasing,
+/** 颜色平滑过渡：跟随三档动画速度，减弱动态效果时退化为 snap()。 */
+@Composable
+fun animateCadenceColorAsState(
+    targetValue: Color,
+    spatial: CadenceMotion.Spatial = CadenceMotion.Spatial.Micro,
+    label: String = "cadenceColor",
+): State<Color> {
+    val speed = rememberEffectiveMotionSpeed()
+    val reduced = rememberReducedMotion()
+    return animateColorAsState(
+        targetValue = targetValue,
+        animationSpec = if (reduced) snap() else CadenceMotion.Effects.colorSpec(speed, spatial),
+        label = label,
     )
+}
+
+/** 尺寸弹性过渡规范：用于 animateContentSize / SizeTransform。 */
+@Composable
+fun rememberCadenceSizeSpec(
+    spatial: CadenceMotion.Spatial = CadenceMotion.Spatial.Compact,
+): FiniteAnimationSpec<IntSize> {
+    val speed = rememberEffectiveMotionSpeed()
+    val reduced = rememberReducedMotion()
+    return remember(speed, reduced, spatial) {
+        if (reduced) snap() else CadenceMotion.spatialSpecIntSize(spatial, speed)
+    }
+}
+
+/** 纯淡入过渡（降级时采用 REDUCED_MOTION_FADE_MS）。 */
+@Composable
+fun cadenceFadeEnter(
+    spatial: CadenceMotion.Spatial = CadenceMotion.Spatial.Micro,
+    delayMillis: Int = 0,
+): EnterTransition {
+    val speed = rememberEffectiveMotionSpeed()
+    val reduced = rememberReducedMotion()
+    return fadeIn(
+        if (reduced) tween(CadenceMotion.REDUCED_MOTION_FADE_MS)
+        else CadenceMotion.Effects.enterSpec(speed, spatial, delayMillis = delayMillis),
+    )
+}
+
+/** 纯淡出过渡。 */
+@Composable
+fun cadenceFadeExit(
+    spatial: CadenceMotion.Spatial = CadenceMotion.Spatial.Micro,
+): ExitTransition {
+    val speed = rememberEffectiveMotionSpeed()
+    val reduced = rememberReducedMotion()
+    return fadeOut(
+        if (reduced) tween(CadenceMotion.REDUCED_MOTION_FADE_MS)
+        else CadenceMotion.Effects.exitSpec(speed, spatial),
+    )
+}
+
+/** 轻缩放 + 淡入过渡（用于徽标、浮层、空白格预选块等）。 */
+@Composable
+fun cadenceScaleFadeEnter(
+    initialScale: Float = 0.88f,
+    spatial: CadenceMotion.Spatial = CadenceMotion.Spatial.Micro,
+    delayMillis: Int = 0,
+): EnterTransition {
+    val speed = rememberEffectiveMotionSpeed()
+    val reduced = rememberReducedMotion()
+    return if (reduced) {
+        fadeIn(tween(CadenceMotion.REDUCED_MOTION_FADE_MS))
+    } else {
+        fadeIn(CadenceMotion.Effects.enterSpec(speed, spatial, delayMillis = delayMillis)) +
+            scaleIn(initialScale = initialScale, animationSpec = CadenceMotion.spatialSpec(spatial, speed))
+    }
+}
+
+/** 轻缩放 + 淡出过渡。 */
+@Composable
+fun cadenceScaleFadeExit(
+    targetScale: Float = 0.88f,
+    spatial: CadenceMotion.Spatial = CadenceMotion.Spatial.Micro,
+): ExitTransition {
+    val speed = rememberEffectiveMotionSpeed()
+    val reduced = rememberReducedMotion()
+    return if (reduced) {
+        fadeOut(tween(CadenceMotion.REDUCED_MOTION_FADE_MS))
+    } else {
+        fadeOut(CadenceMotion.Effects.exitSpec(speed, spatial)) +
+            scaleOut(targetScale = targetScale, animationSpec = CadenceMotion.spatialSpec(spatial, speed))
+    }
+}
+
+/** 纵向弹性展开 + 淡入（用于条件表单项、卡片扩展区）。 */
+@Composable
+fun cadenceExpandEnter(
+    spatial: CadenceMotion.Spatial = CadenceMotion.Spatial.Surface,
+): EnterTransition {
+    val speed = rememberEffectiveMotionSpeed()
+    val reduced = rememberReducedMotion()
+    return if (reduced) {
+        fadeIn(tween(CadenceMotion.REDUCED_MOTION_FADE_MS))
+    } else {
+        expandVertically(CadenceMotion.spatialSpecIntSize(spatial, speed)) +
+            fadeIn(CadenceMotion.Effects.enterSpec(speed, spatial))
+    }
+}
+
+/** 纵向弹性收起 + 淡出。 */
+@Composable
+fun cadenceShrinkExit(
+    spatial: CadenceMotion.Spatial = CadenceMotion.Spatial.ContainerExit,
+): ExitTransition {
+    val speed = rememberEffectiveMotionSpeed()
+    val reduced = rememberReducedMotion()
+    return if (reduced) {
+        fadeOut(tween(CadenceMotion.REDUCED_MOTION_FADE_MS))
+    } else {
+        shrinkVertically(CadenceMotion.spatialSpecIntSize(spatial, speed)) +
+            fadeOut(CadenceMotion.Effects.exitSpec(speed, spatial))
+    }
 }

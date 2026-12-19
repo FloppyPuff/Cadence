@@ -1,8 +1,12 @@
 package app.cadence.android.ui.schedule
 
+import androidx.compose.animation.core.Animatable
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.interaction.DragInteraction
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -19,31 +23,41 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
-import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithCache
-import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.geometry.CornerRadius
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
-import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.drawscope.clipPath
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.graphics.drawscope.translate
-import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.util.VelocityTracker
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.cadence.android.domain.model.DayScheduleResult
@@ -56,17 +70,28 @@ import app.cadence.android.ui.components.linenPebbleAnchorColor
 import app.cadence.android.ui.components.linenPressScale
 import app.cadence.android.ui.haptics.LocalLinenHaptics
 import app.cadence.android.ui.motion.motionAnchor
+import app.cadence.android.ui.motion.rememberEffectiveMotionSpeed
 import app.cadence.android.ui.theme.CONTINUOUS_CORNER_MIN_RADIUS_DP
+import app.cadence.android.ui.theme.CadenceMotion
 import app.cadence.android.ui.theme.ContinuousRoundedCornerShape
 import app.cadence.android.ui.theme.DisplayFontFamily
 import app.cadence.android.ui.theme.LinenCobaltRadius
-import app.cadence.android.ui.theme.LinenCobaltStroke
 import app.cadence.android.ui.theme.LinenCobaltTypography
 import app.cadence.android.ui.theme.LinenUiFont
 import app.cadence.android.ui.theme.LocalLinenColors
+import app.cadence.android.ui.theme.animateCadenceColorAsState
 import app.cadence.android.ui.theme.buildContinuousRoundedRectPath
+import app.cadence.android.ui.theme.rememberReducedMotion
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 import java.time.LocalDate
+import kotlin.math.abs
 import kotlin.math.floor
+import kotlin.math.roundToInt
+import kotlin.math.tanh
 
 internal val TodayHeroShape = ContinuousRoundedCornerShape(26.dp)
 internal val TodayBentoShape = ContinuousRoundedCornerShape(24.dp)
@@ -266,7 +291,12 @@ private fun TodayHeaderAddButton(
     }
 }
 
-/** 7 日周历条：两套版式统一为无卡片极简条 + 连续移动的顶部光柱与柔和选中底。 */
+/**
+ * 7 日周历条：
+ * - 支持直接点按或指尖在 `一～日` 上左右跟手拖选切换日期（边界软弹、跨格轻触感、隔离外层 Tab 误滑）；
+ * - 非手势拖拽态与下方 `dayPagerState` 共用连续进度（120Hz 零重组）；
+ * - 今日日期采用与课表页同源的 `24dp` 实心/轻环圆形徽章。
+ */
 @Composable
 internal fun TodayWeekStrip(
     weekDates: List<LocalDate>,
@@ -276,20 +306,262 @@ internal fun TodayWeekStrip(
     onSelect: (LocalDate) -> Unit,
     pagerState: PagerState? = null,
 ) {
+    if (weekDates.isEmpty()) return
     val colors = LocalLinenColors.current
     val haptics = LocalLinenHaptics.current
-    val selectedIndex = weekDates.indexOf(selectedDate).coerceAtLeast(0)
-    val weekStartEpochDay = weekDates.firstOrNull()?.toEpochDay() ?: 0L
+    val scope = rememberCoroutineScope()
+    val effectiveSpeed = rememberEffectiveMotionSpeed()
+    val reducedMotion = rememberReducedMotion()
+    val isRtl = LocalLayoutDirection.current == LayoutDirection.Rtl
+    val count = weekDates.size
+    val maxIndex = (count - 1).coerceAtLeast(0)
+    val selectedIndex = weekDates.indexOf(selectedDate).coerceIn(0, maxIndex)
+    val weekStartEpochDay = weekDates.first().toEpochDay()
     val todayEpochDay = today.toEpochDay()
-    // 选中日期光柱与日 Pager 共用同一连续滚动进度：逐帧仅在绘制阶段读取 pagerState 与缓存路径，零重组、零逐帧分配
+    val pillFillColor = colors.lavenderSoft
+    val pillBorderColor = colors.cobaltRest
+
+    val latestWeekDates by rememberUpdatedState(weekDates)
+    val latestSelectedIndex by rememberUpdatedState(selectedIndex)
+    val latestOnSelect by rememberUpdatedState(onSelect)
+    val latestHaptics by rememberUpdatedState(haptics)
+
+    var isStripDragging by remember { mutableStateOf(false) }
+    var isSettlingFromStrip by remember { mutableStateOf(false) }
+    var dragColumnValue by remember { mutableFloatStateOf(selectedIndex.toFloat()) }
+    var dragPreviewIndex by remember { mutableIntStateOf(selectedIndex) }
+    val settleColumn = remember { Animatable(selectedIndex.toFloat()) }
+    val capsuleScale = remember { Animatable(1f) }
+    val settleJob = remember { arrayOfNulls<Job>(1) }
+    val scaleJob = remember { arrayOfNulls<Job>(1) }
+    val settleSpring = remember(effectiveSpeed) {
+        CadenceMotion.spatialSpring(CadenceMotion.Spatial.Compact, effectiveSpeed)
+    }
+    val pressSpring = remember(effectiveSpeed) {
+        CadenceMotion.interactivePressDown(effectiveSpeed)
+    }
+    val releaseSpring = remember(effectiveSpeed) {
+        CadenceMotion.interactiveRelease(effectiveSpeed)
+    }
+
+    // 切到新的一周时复位拖拽落位状态，交还给 pagerState 追踪
+    LaunchedEffect(weekStartEpochDay) {
+        settleJob[0]?.cancel()
+        isStripDragging = false
+        isSettlingFromStrip = false
+        settleColumn.snapTo(selectedIndex.toFloat())
+        dragColumnValue = selectedIndex.toFloat()
+        dragPreviewIndex = selectedIndex
+    }
+
+    // 下方日程 Pager 收到用户主动拖拽时，立即中断顶部周历条落位弹簧并交还跟手控制权
+    LaunchedEffect(pagerState) {
+        val state = pagerState ?: return@LaunchedEffect
+        state.interactionSource.interactions.collect { interaction ->
+            if (interaction is DragInteraction.Start) {
+                settleJob[0]?.cancel()
+                isSettlingFromStrip = false
+            }
+        }
+    }
+
+    fun currentVisualColumn(): Float {
+        if (isStripDragging) return dragColumnValue
+        if (isSettlingFromStrip) return settleColumn.value
+        if (pagerState != null) {
+            val virtualPage = pagerState.currentPage + pagerState.currentPageOffsetFraction
+            val daysFromToday = virtualPage - DAY_PAGER_CENTER
+            val candidate = daysFromToday + (todayEpochDay - weekStartEpochDay).toFloat()
+            if (candidate in -0.5f..(maxIndex + 0.5f)) return candidate
+        }
+        return latestSelectedIndex.toFloat()
+    }
+
+    fun startStripSettle(
+        startColumn: Float,
+        targetIndex: Int,
+        initialVelocity: Float,
+        completedCleanly: Boolean,
+        targetDayPage: Int?,
+    ) {
+        settleJob[0]?.cancel()
+        settleJob[0] = scope.launch(start = CoroutineStart.UNDISPATCHED) {
+            settleColumn.snapTo(startColumn)
+            if (reducedMotion) {
+                settleColumn.snapTo(targetIndex.toFloat())
+            } else {
+                settleColumn.animateTo(
+                    targetValue = targetIndex.toFloat(),
+                    animationSpec = settleSpring,
+                    initialVelocity = if (completedCleanly) initialVelocity else 0f,
+                )
+            }
+            if (completedCleanly && pagerState != null && targetDayPage != null) {
+                // 等待下方日 Pager 同步落位到目标页后再交还绘制源，杜绝大跨度拖选松手回跳
+                withTimeoutOrNull(800L) {
+                    snapshotFlow {
+                        pagerState.settledPage == targetDayPage && !pagerState.isScrollInProgress
+                    }.first { it }
+                }
+            }
+            isSettlingFromStrip = false
+        }
+    }
+
+    val gestureModifier = Modifier.pointerInput(count, weekStartEpochDay, isRtl, effectiveSpeed, reducedMotion) {
+        if (count <= 1) return@pointerInput
+        val touchSlop = viewConfiguration.touchSlop
+        val spacingPx = TodayWeekStripSpacing.toPx()
+        val maxOverscrollPx = 7.dp.toPx()
+        val rtlSign = if (isRtl) -1f else 1f
+
+        awaitEachGesture {
+            val down = awaitFirstDown(requireUnconsumed = false)
+            val pointerId = down.id
+            val cellWidth = ((size.width - spacingPx * (count - 1)).coerceAtLeast(1f)) / count
+            val stridePx = (cellWidth + spacingPx).coerceAtLeast(1f)
+            val maxOverscrollSlots = maxOverscrollPx / stridePx
+            val velocityTracker = VelocityTracker()
+            velocityTracker.addPosition(down.uptimeMillis, down.position)
+
+            var dragging = false
+            var completedCleanly = false
+            var cancelledByScroll = false
+            var dragStartX = down.position.x
+            var dragStartColumn = latestSelectedIndex.toFloat()
+            var lastVisualColumn = dragStartColumn
+            var lastPreviewIndex = latestSelectedIndex
+
+            try {
+                while (true) {
+                    val event = awaitPointerEvent()
+                    if (event.changes.count { it.pressed } > 1) {
+                        cancelledByScroll = true
+                        break
+                    }
+                    val change = event.changes.firstOrNull { it.id == pointerId } ?: break
+                    velocityTracker.addPosition(change.uptimeMillis, change.position)
+                    if (!change.pressed) {
+                        completedCleanly = true
+                        if (dragging) change.consume()
+                        break
+                    }
+                    val dx = change.position.x - down.position.x
+                    val dy = change.position.y - down.position.y
+                    if (!dragging) {
+                        if (abs(dy) > touchSlop && abs(dy) > abs(dx)) {
+                            cancelledByScroll = true
+                            break
+                        }
+                        if (abs(dx) > touchSlop && abs(dx) >= abs(dy)) {
+                            dragging = true
+                            settleJob[0]?.cancel()
+                            isSettlingFromStrip = false
+
+                            val rawDownCol = floor(down.position.x / stridePx).coerceIn(0f, maxIndex.toFloat())
+                            val logicalDownCol = if (isRtl) maxIndex - rawDownCol else rawDownCol
+                            val liveCol = currentVisualColumn().coerceIn(0f, maxIndex.toFloat())
+                            // 按在当前高亮格附近时从当前格无跳变起步；按在其他日期上拖动时胶囊直接跟到指尖
+                            dragStartColumn = if (abs(logicalDownCol - liveCol) <= 0.75f) liveCol else logicalDownCol
+                            dragStartX = change.position.x
+                            lastVisualColumn = dragStartColumn
+                            lastPreviewIndex = dragStartColumn.roundToInt().coerceIn(0, maxIndex)
+                            dragColumnValue = dragStartColumn
+                            dragPreviewIndex = lastPreviewIndex
+                            isStripDragging = true
+                            if (!reducedMotion) {
+                                scaleJob[0]?.cancel()
+                                scaleJob[0] = scope.launch(start = CoroutineStart.UNDISPATCHED) {
+                                    capsuleScale.animateTo(1.035f, pressSpring)
+                                }
+                            }
+                            change.consume()
+                        }
+                    }
+                    if (dragging) {
+                        change.consume()
+                        val deltaSlots = (change.position.x - dragStartX) / stridePx * rtlSign
+                        val rawCol = dragStartColumn + deltaSlots
+                        val maxF = maxIndex.toFloat()
+                        val visualCol = when {
+                            rawCol < 0f -> -(maxOverscrollSlots * tanh(-rawCol / maxOverscrollSlots))
+                            rawCol > maxF -> maxF + maxOverscrollSlots * tanh((rawCol - maxF) / maxOverscrollSlots)
+                            else -> rawCol
+                        }
+                        lastVisualColumn = visualCol
+                        dragColumnValue = visualCol
+
+                        val previewIdx = visualCol.roundToInt().coerceIn(0, maxIndex)
+                        if (previewIdx != lastPreviewIndex) {
+                            lastPreviewIndex = previewIdx
+                            dragPreviewIndex = previewIdx
+                            latestHaptics.segmentTick()
+                        }
+                    }
+                }
+            } finally {
+                if (dragging) {
+                    val vxPx = runCatching { velocityTracker.calculateVelocity().x }.getOrDefault(0f)
+                    val normalizedVelocity = (vxPx / stridePx * rtlSign).coerceIn(-12f, 12f)
+                    val targetIndex = if (completedCleanly) {
+                        (lastVisualColumn + normalizedVelocity * 0.10f)
+                            .roundToInt()
+                            .coerceIn(0, maxIndex)
+                    } else {
+                        latestSelectedIndex.coerceIn(0, maxIndex)
+                    }
+                    if (completedCleanly && targetIndex != lastPreviewIndex) {
+                        latestHaptics.segmentTick()
+                    }
+                    dragPreviewIndex = targetIndex
+                    isSettlingFromStrip = true
+                    isStripDragging = false
+                    val targetDate = latestWeekDates.getOrNull(targetIndex)
+                    val targetDayPage = targetDate?.let {
+                        (DAY_PAGER_CENTER + (it.toEpochDay() - todayEpochDay).toInt())
+                            .coerceIn(0, DAY_PAGER_COUNT - 1)
+                    }
+                    if (completedCleanly && targetIndex != latestSelectedIndex && targetDate != null) {
+                        latestOnSelect(targetDate)
+                    }
+                    startStripSettle(
+                        startColumn = lastVisualColumn,
+                        targetIndex = targetIndex,
+                        initialVelocity = normalizedVelocity,
+                        completedCleanly = completedCleanly,
+                        targetDayPage = targetDayPage,
+                    )
+                } else if (completedCleanly && !cancelledByScroll) {
+                    val rawTapIdx = floor(down.position.x / stridePx).toInt().coerceIn(0, maxIndex)
+                    val logicalTapIdx = if (isRtl) maxIndex - rawTapIdx else rawTapIdx
+                    if (logicalTapIdx != latestSelectedIndex) {
+                        latestHaptics.tick()
+                        latestWeekDates.getOrNull(logicalTapIdx)?.let { latestOnSelect(it) }
+                    }
+                }
+                scaleJob[0]?.cancel()
+                scaleJob[0] = scope.launch(start = CoroutineStart.UNDISPATCHED) {
+                    if (reducedMotion) {
+                        capsuleScale.snapTo(1f)
+                    } else {
+                        capsuleScale.animateTo(1f, releaseSpring)
+                    }
+                }
+            }
+        }
+    }
+
+    // 选中日期胶囊：拖拽期读 dragColumnValue，落位期读 settleColumn，静止/翻日态读 pagerState（全程零重组、零逐帧分配）
     val highlightModifier = Modifier.drawWithCache {
         val spacingPx = TodayWeekStripSpacing.toPx()
-        val cellWidth = ((size.width - spacingPx * 6f).coerceAtLeast(1f)) / 7f
+        val cellWidth = ((size.width - spacingPx * (count - 1)).coerceAtLeast(1f)) / count
         val cellHeight = size.height
+        val strokeWidthPx = 1.dp.toPx()
+        val halfStroke = strokeWidthPx / 2f
         val cellCornerPx = TodayDateCellRadius.toPx()
-        val cellPath = Path()
+        val fillPath = Path()
         buildContinuousRoundedRectPath(
-            outPath = cellPath,
+            outPath = fillPath,
             width = cellWidth,
             height = cellHeight,
             topLeftRadius = cellCornerPx,
@@ -298,80 +570,105 @@ internal fun TodayWeekStrip(
             bottomLeftRadius = cellCornerPx,
             minSmoothRadiusPx = CONTINUOUS_CORNER_MIN_RADIUS_DP.dp.toPx(),
         )
-        val capHeight = 3.dp.toPx()
-        val capInset = 4.dp.toPx()
-        val capWidth = (cellWidth - capInset * 2f).coerceAtLeast(0f)
+        val strokePath = Path()
+        buildContinuousRoundedRectPath(
+            outPath = strokePath,
+            width = (cellWidth - strokeWidthPx).coerceAtLeast(1f),
+            height = (cellHeight - strokeWidthPx).coerceAtLeast(1f),
+            topLeftRadius = (cellCornerPx - halfStroke).coerceAtLeast(0f),
+            topRightRadius = (cellCornerPx - halfStroke).coerceAtLeast(0f),
+            bottomRightRadius = (cellCornerPx - halfStroke).coerceAtLeast(0f),
+            bottomLeftRadius = (cellCornerPx - halfStroke).coerceAtLeast(0f),
+            minSmoothRadiusPx = CONTINUOUS_CORNER_MIN_RADIUS_DP.dp.toPx(),
+        )
+        val strokeStyle = Stroke(width = strokeWidthPx)
         val weekStartToTodayPx = (todayEpochDay - weekStartEpochDay).toFloat()
-        val hasPager = pagerState != null && weekDates.isNotEmpty()
+        val hasPager = pagerState != null
         onDrawBehind {
-            val column = if (hasPager) {
-                val virtualPage = pagerState.currentPage + pagerState.currentPageOffsetFraction
-                val daysFromToday = virtualPage - DAY_PAGER_CENTER
-                val candidate = daysFromToday + weekStartToTodayPx
-                if (candidate >= -1f && candidate <= 7f) candidate else Float.NaN
-            } else {
-                selectedIndex.toFloat()
+            val column = when {
+                isStripDragging -> dragColumnValue
+                isSettlingFromStrip -> settleColumn.value
+                hasPager -> {
+                    val virtualPage = pagerState.currentPage + pagerState.currentPageOffsetFraction
+                    val daysFromToday = virtualPage - DAY_PAGER_CENTER
+                    val candidate = daysFromToday + weekStartToTodayPx
+                    if (candidate >= -1f && candidate <= count.toFloat()) candidate else Float.NaN
+                }
+                else -> selectedIndex.toFloat()
             }
             if (!column.isNaN()) {
-                val left = column * (cellWidth + spacingPx)
+                val visualCol = if (isRtl) maxIndex - column else column
+                val left = visualCol * (cellWidth + spacingPx)
                 if (left + cellWidth > 0f && left < size.width) {
+                    val s = capsuleScale.value
                     translate(left = left, top = 0f) {
-                        clipPath(cellPath) {
-                            drawRect(
-                                brush = colors.lavenderMistBrush,
-                                topLeft = Offset.Zero,
-                                size = Size(cellWidth, cellHeight),
-                            )
+                        scale(scale = s, pivot = androidx.compose.ui.geometry.Offset(cellWidth / 2f, cellHeight / 2f)) {
+                            drawPath(path = fillPath, color = pillFillColor)
+                            translate(left = halfStroke, top = halfStroke) {
+                                drawPath(path = strokePath, color = pillBorderColor, style = strokeStyle)
+                            }
                         }
-                        drawRoundRect(
-                            color = colors.lavenderPeak,
-                            topLeft = Offset(capInset, 0f),
-                            size = Size(capWidth, capHeight),
-                            cornerRadius = CornerRadius(capHeight / 2f, capHeight / 2f),
-                        )
                     }
                 }
             }
         }
     }
+
+    val activeHighlightIndex = if (isStripDragging || isSettlingFromStrip) dragPreviewIndex else selectedIndex
+
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .padding(top = 8.dp, bottom = 12.dp)
-            .then(highlightModifier),
+            .then(highlightModifier)
+            .then(gestureModifier),
         horizontalArrangement = Arrangement.spacedBy(TodayWeekStripSpacing),
     ) {
-        weekDates.forEach { date ->
-            val selected = date == selectedDate
+        weekDates.forEachIndexed { index, date ->
+            val selected = index == activeHighlightIndex
             val isTodayCell = date == today
             val hasCourse = date in hasCourseDates
-            val interaction = remember(date) { MutableInteractionSource() }
-            val contentColor = when {
-                selected -> colors.ink
-                isTodayCell -> colors.lavenderPeak
-                else -> colors.ink
-            }
-            val weekdayColor = when {
-                selected -> colors.lavenderPeak
-                isTodayCell -> colors.lavenderPeak
-                else -> colors.tertiary
-            }
-            val dotColor = if (selected || isTodayCell) colors.lavenderPeak else colors.tertiary.copy(alpha = 0.65f)
+            val weekdayColor by animateCadenceColorAsState(
+                targetValue = when {
+                    selected -> colors.cardActionAccentFg
+                    isTodayCell -> colors.lavenderPeak
+                    else -> colors.tertiary
+                },
+                label = "weekStripWeekdayColor",
+            )
+            val dateTextColor by animateCadenceColorAsState(
+                targetValue = when {
+                    isTodayCell && selected -> colors.onCobalt
+                    isTodayCell -> colors.lavenderPeak
+                    selected -> colors.cardActionAccentFg
+                    else -> colors.ink
+                },
+                label = "weekStripDateColor",
+            )
+            val dotColor by animateCadenceColorAsState(
+                targetValue = if (selected || isTodayCell) colors.lavenderPeak else colors.tertiary.copy(alpha = 0.55f),
+                label = "weekStripDotColor",
+            )
+            val todayBadgeBg by animateCadenceColorAsState(
+                targetValue = if (selected) colors.lavenderPeak else colors.lavenderSoft,
+                label = "weekStripTodayBg",
+            )
+
             Column(
                 modifier = Modifier
                     .weight(1f)
-                    .linenPressScale(interaction, pressedScale = 0.97f)
-                    .clickable(
-                        interactionSource = interaction,
-                        indication = null,
-                        role = Role.RadioButton,
-                    ) {
-                        if (!selected) {
-                            haptics.tick()
-                            onSelect(date)
+                    .semantics {
+                        role = Role.RadioButton
+                        this.selected = selected
+                        onClick {
+                            if (!selected) {
+                                latestHaptics.tick()
+                                latestOnSelect(date)
+                            }
+                            true
                         }
                     }
-                    .padding(vertical = 7.dp),
+                    .padding(top = 6.dp, bottom = 7.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
                 Text(
@@ -379,19 +676,40 @@ internal fun TodayWeekStrip(
                     color = weekdayColor,
                     fontFamily = LinenUiFont,
                     fontSize = 10.sp,
-                    fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                    fontWeight = if (selected || isTodayCell) FontWeight.SemiBold else FontWeight.Medium,
                     maxLines = 1,
                 )
-                Spacer(Modifier.height(2.dp))
-                Text(
-                    text = date.dayOfMonth.toString(),
-                    color = contentColor,
-                    fontFamily = DisplayFontFamily,
-                    fontSize = 13.5.sp,
-                    fontWeight = FontWeight.Bold,
-                    style = LinenCobaltTypography.countPill,
-                    maxLines = 1,
-                )
+                Spacer(Modifier.height(3.dp))
+                Box(
+                    modifier = Modifier
+                        .size(24.dp)
+                        .then(
+                            if (isTodayCell) {
+                                Modifier
+                                    .background(todayBadgeBg, CircleShape)
+                                    .then(
+                                        if (!selected) {
+                                            Modifier.border(0.75.dp, colors.cobaltRest, CircleShape)
+                                        } else {
+                                            Modifier
+                                        },
+                                    )
+                            } else {
+                                Modifier
+                            },
+                        ),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        text = date.dayOfMonth.toString(),
+                        color = dateTextColor,
+                        fontFamily = DisplayFontFamily,
+                        fontSize = 13.sp,
+                        fontWeight = if (selected || isTodayCell) FontWeight.Bold else FontWeight.SemiBold,
+                        style = LinenCobaltTypography.countPill,
+                        maxLines = 1,
+                    )
+                }
                 Spacer(Modifier.height(4.dp))
                 Box(
                     modifier = Modifier.size(4.dp),
@@ -416,10 +734,10 @@ internal fun TodaySwapBanner(dayResult: DayScheduleResult) {
     val colors = LocalLinenColors.current
     val replacedFrom = dayResult.replacedFromDate ?: return
     val replacedText = buildString {
-        append("调休安排 · 按 ")
+        append("调休 · 按 ")
         append("${replacedFrom.monthValue}月${replacedFrom.dayOfMonth}日(")
         append(WeekRangeFormatter.dayOfWeekFullLabel(replacedFrom.dayOfWeek.value))
-        append(") 课表上课")
+        append(") 上课")
         dayResult.swapReason?.let { append(" · $it") }
     }
     Row(
@@ -459,15 +777,10 @@ internal fun TodayDayOffCard(
 
 @Composable
 internal fun TodayEmptyCard(dayRelation: TodayDayRelation) {
-    val subtitle = when (dayRelation) {
-        TodayDayRelation.TODAY -> "自由安排今天的时间"
-        TodayDayRelation.PAST -> "当日无排课记录"
-        TodayDayRelation.FUTURE -> "暂无排课安排"
-    }
     TodayMessageCard(
         icon = CadenceLineIcons.CalendarCheck,
-        title = "当天无课",
-        subtitle = subtitle,
+        title = if (dayRelation == TodayDayRelation.TODAY) "今日无课" else "当天无课",
+        subtitle = null,
     )
 }
 
@@ -525,7 +838,7 @@ internal fun TodayNextClassPreviewSection(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Text(
-                text = "共 $courseCount 个时段",
+                text = "共 $courseCount 节",
                 color = colors.secondary,
                 style = LinenCobaltTypography.caption,
                 maxLines = 1,
@@ -597,7 +910,7 @@ internal fun TodayNextClassPreviewSection(
             )
             Spacer(Modifier.width(8.dp))
             Text(
-                text = firstCourse.room.ifBlank { "地点待定" },
+                text = firstCourse.room.ifBlank { "未填教室" },
                 color = colors.secondary,
                 style = LinenCobaltTypography.rowSub.copy(
                     fontSize = 12.5.sp,

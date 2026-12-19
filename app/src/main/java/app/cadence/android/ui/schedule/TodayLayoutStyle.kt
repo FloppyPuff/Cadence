@@ -10,8 +10,8 @@ package app.cadence.android.ui.schedule
 enum class TodayLayoutStyle(
     val label: String,
 ) {
-    CHRONOS(label = "时空折叠"),
-    BENTO(label = "晨昏 Bento"),
+    CHRONOS(label = "时间轴"),
+    BENTO(label = "概览"),
     ;
 
     companion object {

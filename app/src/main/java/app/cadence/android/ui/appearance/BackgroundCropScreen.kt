@@ -3,6 +3,7 @@ package app.cadence.android.ui.appearance
 import android.graphics.Bitmap
 import android.net.Uri
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.AnimationVector1D
 import androidx.compose.animation.core.exponentialDecay
@@ -10,13 +11,11 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.calculateCentroid
 import androidx.compose.foundation.gestures.calculatePan
 import androidx.compose.foundation.gestures.calculateZoom
-import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -69,7 +68,6 @@ import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
@@ -84,6 +82,9 @@ import app.cadence.android.ui.components.LinenTopBarPrimaryButton
 import app.cadence.android.ui.haptics.LocalLinenHaptics
 import app.cadence.android.ui.motion.rememberEffectiveMotionSpeed
 import app.cadence.android.ui.theme.CadenceMotion
+import app.cadence.android.ui.theme.animateCadenceColorAsState
+import app.cadence.android.ui.theme.cadenceFadeEnter
+import app.cadence.android.ui.theme.cadenceFadeExit
 import app.cadence.android.ui.theme.ContinuousRoundedCornerShape
 import app.cadence.android.ui.theme.LinenCobaltTypography
 import app.cadence.android.ui.theme.LinenCoursePalette
@@ -147,7 +148,7 @@ fun BackgroundCropScreen(
         isLoading = false
         if (bmp == null) {
             haptics.reject()
-            onError("图片读取失败，请尝试其他图片")
+            onError("无法读取该图片，请换一张")
             onCancel()
         }
     }
@@ -372,7 +373,7 @@ fun BackgroundCropScreen(
             }
             Spacer(Modifier.width(12.dp))
             Text(
-                text = "调整背景构图",
+                text = "裁切背景",
                 color = Color(0xFFE2E4E9),
                 style = LinenCobaltTypography.cardTitle,
                 maxLines = 1,
@@ -430,7 +431,7 @@ fun BackgroundCropScreen(
                             onCroppedSaved(saved)
                         } else {
                             haptics.reject()
-                            onError("裁切保存失败，请重试")
+                            onError("保存失败，请重试")
                         }
                     }
                 },
@@ -572,7 +573,7 @@ fun BackgroundCropScreen(
         ) {
             if (isLoading || imageBitmap == null) {
                 Text(
-                    text = "正在加载高清原图…",
+                    text = "加载图片中…",
                     color = Color(0xFF9BA3B3),
                     style = LinenCobaltTypography.body,
                 )
@@ -593,8 +594,15 @@ fun BackgroundCropScreen(
                         },
                 )
 
-                // 固定居中手机比例框内的实时课表叠加预览
-                if (!cropRect.isEmpty && showScheduleOverlay) {
+                // 固定居中手机比例框内的实时课表叠加预览（柔和淡入淡出）
+                androidx.compose.animation.AnimatedVisibility(
+                    visible = !cropRect.isEmpty && showScheduleOverlay,
+                    enter = cadenceFadeEnter(CadenceMotion.Spatial.Compact),
+                    exit = cadenceFadeExit(CadenceMotion.Spatial.Compact),
+                    modifier = Modifier
+                        .align(Alignment.TopStart)
+                        .offset { IntOffset(cropRect.left.roundToInt(), cropRect.top.roundToInt()) },
+                ) {
                     val boxWdp = with(density) { cropRect.width.toDp() }
                     val boxHdp = with(density) { cropRect.height.toDp() }
                     CropLiveScheduleOverlay(
@@ -605,8 +613,6 @@ fun BackgroundCropScreen(
                         showGridLines = showGridLines,
                         showTeacher = showTeacher,
                         modifier = Modifier
-                            .align(Alignment.TopStart)
-                            .offset { IntOffset(cropRect.left.roundToInt(), cropRect.top.roundToInt()) }
                             .size(width = boxWdp, height = boxHdp)
                             .clipToBounds(),
                     )
@@ -658,6 +664,18 @@ fun BackgroundCropScreen(
             horizontalArrangement = Arrangement.spacedBy(10.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
+            val previewToggleBg by animateCadenceColorAsState(
+                targetValue = if (showScheduleOverlay) colors.cobaltSoft else Color(0xFF22252C),
+                label = "cropPreviewToggleBg",
+            )
+            val previewToggleIconTint by animateCadenceColorAsState(
+                targetValue = if (showScheduleOverlay) colors.cobalt else Color(0xFF9BA3B3),
+                label = "cropPreviewToggleIcon",
+            )
+            val previewToggleTextColor by animateCadenceColorAsState(
+                targetValue = if (showScheduleOverlay) colors.cobalt else Color(0xFFD5D9E2),
+                label = "cropPreviewToggleText",
+            )
             JellyInteractive(
                 spec = JellyTouchSpec.TopBarCapsule,
                 shape = CircleShape,
@@ -671,7 +689,7 @@ fun BackgroundCropScreen(
                     .weight(1f)
                     .height(40.dp),
                 surfaceModifier = Modifier.background(
-                    color = if (showScheduleOverlay) colors.cobaltSoft else Color(0xFF22252C),
+                    color = previewToggleBg,
                     shape = CircleShape,
                 ),
                 contentPadding = PaddingValues(horizontal = 14.dp),
@@ -685,13 +703,13 @@ fun BackgroundCropScreen(
                     Icon(
                         imageVector = Icons.Rounded.GridView,
                         contentDescription = null,
-                        tint = if (showScheduleOverlay) colors.cobalt else Color(0xFF9BA3B3),
+                        tint = previewToggleIconTint,
                         modifier = Modifier.size(16.dp),
                     )
                     Spacer(Modifier.width(6.dp))
                     Text(
-                        text = if (showScheduleOverlay) "实时课表预览：开" else "实时课表预览：关",
-                        color = if (showScheduleOverlay) colors.cobalt else Color(0xFFD5D9E2),
+                        text = if (showScheduleOverlay) "课表预览：开" else "课表预览：关",
+                        color = previewToggleTextColor,
                         fontFamily = LinenUiFont,
                         fontSize = 13.5.sp,
                         fontWeight = FontWeight.SemiBold,
@@ -868,7 +886,8 @@ private fun MiniOverlayCard(
     modifier: Modifier = Modifier,
 ) {
     val colors = LocalLinenColors.current
-    val style = LinenCoursePalette.resolveCardStyle(hex, colors.isDark, cardAlpha)
+    val colorScheme = app.cadence.android.ui.theme.LocalColorScheme.current
+    val style = LinenCoursePalette.resolveCardStyle(hex, colors.isDark, cardAlpha, scheme = colorScheme)
     Box(
         modifier = modifier
             .background(style.container, shape)

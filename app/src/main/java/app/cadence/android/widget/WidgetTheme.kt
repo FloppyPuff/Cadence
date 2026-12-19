@@ -10,6 +10,7 @@ import androidx.compose.ui.graphics.lerp
 import androidx.glance.color.ColorProvider as DayNightColorProvider
 import androidx.glance.unit.ColorProvider
 import app.cadence.android.R
+import app.cadence.android.ui.theme.LinenColorScheme
 import app.cadence.android.ui.theme.LinenCoursePalette
 
 /**
@@ -32,6 +33,7 @@ data class ResolvedWidgetPalette(
     val successSoft: Color,
     val swapAccent: Color,
     val swapSoft: Color,
+    val isChristmas: Boolean = false,
 )
 
 data class WidgetCourseColors(
@@ -111,21 +113,23 @@ object WidgetThemeResolver {
         context: Context,
         config: WidgetInstanceConfig,
         forceDarkOverride: Boolean? = null,
+        appColorScheme: LinenColorScheme = LinenColorScheme.SOFT_BENTO,
     ): ResolvedWidgetPalette {
         val systemDark = forceDarkOverride ?: (
             (context.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) ==
                 Configuration.UI_MODE_NIGHT_YES
             )
-        return resolveForSystemDark(context, config, systemDark)
+        return resolveForSystemDark(context, config, systemDark, appColorScheme)
     }
 
     /** 解析日间 / 夜间双色票，供 Glance 组件用 `DayNightColorProvider` 自动跟随系统深浅切换 */
     fun resolvePair(
         context: Context,
         config: WidgetInstanceConfig,
+        appColorScheme: LinenColorScheme = LinenColorScheme.SOFT_BENTO,
     ): WidgetPalettePair {
-        val day = resolveForSystemDark(context, config, systemDark = false)
-        val night = resolveForSystemDark(context, config, systemDark = true)
+        val day = resolveForSystemDark(context, config, systemDark = false, appColorScheme = appColorScheme)
+        val night = resolveForSystemDark(context, config, systemDark = true, appColorScheme = appColorScheme)
         return WidgetPalettePair(day = day, night = night)
     }
 
@@ -133,29 +137,41 @@ object WidgetThemeResolver {
         context: Context,
         config: WidgetInstanceConfig,
         systemDark: Boolean,
+        appColorScheme: LinenColorScheme,
     ): ResolvedWidgetPalette {
+        val isChristmasMode = config.themeMode == WidgetThemeMode.CHRISTMAS ||
+            (config.themeMode == WidgetThemeMode.FOLLOW_SYSTEM && appColorScheme == LinenColorScheme.CHRISTMAS)
+
         val useDarkBase = when (config.themeMode) {
             WidgetThemeMode.PAPER_LIGHT -> false
             WidgetThemeMode.OBSIDIAN_DARK -> true
             WidgetThemeMode.MATERIAL_YOU -> systemDark
             WidgetThemeMode.CUSTOM_ALPHA -> systemDark
             WidgetThemeMode.FOLLOW_SYSTEM -> systemDark
+            WidgetThemeMode.CHRISTMAS -> systemDark
         }
 
         val effectiveAlpha = config.backgroundAlpha.coerceIn(0f, 1f)
 
-        val (rawBg, rawAccent, rawAccentSoft) = when (config.themeMode) {
-            WidgetThemeMode.PAPER_LIGHT -> Triple(
+        val (rawBg, rawAccent, rawAccentSoft) = when {
+            isChristmasMode -> {
+                if (useDarkBase) {
+                    Triple(Color(0xFF111815), Color(0xFFEA7180), Color(0x33EA7180))
+                } else {
+                    Triple(Color(0xFFF7F4EE), Color(0xFFC03A4B), Color(0x22C03A4B))
+                }
+            }
+            config.themeMode == WidgetThemeMode.PAPER_LIGHT -> Triple(
                 Color(0xFFFAF9F6),
                 Color(0xFF3B5BFD),
                 Color(0x223B5BFD),
             )
-            WidgetThemeMode.OBSIDIAN_DARK -> Triple(
+            config.themeMode == WidgetThemeMode.OBSIDIAN_DARK -> Triple(
                 Color(0xFF18181B),
                 Color(0xFF8BA2FF),
                 Color(0x338BA2FF),
             )
-            WidgetThemeMode.MATERIAL_YOU -> {
+            config.themeMode == WidgetThemeMode.MATERIAL_YOU -> {
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
                     val bgInt = context.getColor(
                         if (systemDark) android.R.color.system_neutral1_900 else android.R.color.system_neutral1_50,
@@ -173,7 +189,7 @@ object WidgetThemeResolver {
                     }
                 }
             }
-            WidgetThemeMode.FOLLOW_SYSTEM, WidgetThemeMode.CUSTOM_ALPHA -> {
+            else -> {
                 if (useDarkBase) {
                     Triple(Color(0xFF18181B), Color(0xFF8BA2FF), Color(0x338BA2FF))
                 } else {
@@ -203,6 +219,7 @@ object WidgetThemeResolver {
             WidgetThemeMode.FOLLOW_SYSTEM,
             WidgetThemeMode.CUSTOM_ALPHA,
             WidgetThemeMode.MATERIAL_YOU,
+            WidgetThemeMode.CHRISTMAS,
             -> true
             WidgetThemeMode.PAPER_LIGHT,
             WidgetThemeMode.OBSIDIAN_DARK,
@@ -231,10 +248,21 @@ object WidgetThemeResolver {
             accentSoft = rawAccentSoft,
             onAccent = Color.White,
             todayColumnBg = todayColBg,
-            success = if (lightTextEffective) Color(0xFF34D399) else Color(0xFF059669),
-            successSoft = if (lightTextEffective) Color(0x3334D399) else Color(0x22059669),
+            success = when {
+                isChristmasMode && lightTextEffective -> Color(0xFF52B788)
+                isChristmasMode -> Color(0xFF2A6F55)
+                lightTextEffective -> Color(0xFF34D399)
+                else -> Color(0xFF059669)
+            },
+            successSoft = when {
+                isChristmasMode && lightTextEffective -> Color(0x3352B788)
+                isChristmasMode -> Color(0x222A6F55)
+                lightTextEffective -> Color(0x3334D399)
+                else -> Color(0x22059669)
+            },
             swapAccent = if (lightTextEffective) Color(0xFFFDBA74) else Color(0xFFEA580C),
             swapSoft = if (lightTextEffective) Color(0x36FB923C) else Color(0x24EA580C),
+            isChristmas = isChristmasMode,
         )
     }
 
@@ -258,8 +286,16 @@ object WidgetThemeResolver {
         isInProgress: Boolean,
         isFinished: Boolean,
     ): WidgetCourseColors {
-        val seed = LinenCoursePalette.parseHexColorOrDefault(colorHex)
-        val bar = if (palette.isDark) lerp(seed, Color.White, 0.22f) else seed
+        val seed = if (palette.isChristmas) {
+            LinenCoursePalette.resolveCardStyle(
+                colorHex = colorHex,
+                isDark = palette.isDark,
+                scheme = LinenColorScheme.CHRISTMAS,
+            ).accentBar
+        } else {
+            LinenCoursePalette.parseHexColorOrDefault(colorHex)
+        }
+        val bar = if (palette.isDark && !palette.isChristmas) lerp(seed, Color.White, 0.22f) else seed
         if (isFinished) {
             return WidgetCourseColors(
                 barColor = bar.copy(alpha = 0.55f),
@@ -308,7 +344,15 @@ object WidgetThemeResolver {
                 subtitleColor = palette.textSecondary.copy(alpha = 0.56f),
             )
         }
-        val seed = LinenCoursePalette.parseHexColorOrDefault(colorHex)
+        val seed = if (palette.isChristmas) {
+            LinenCoursePalette.resolveCardStyle(
+                colorHex = colorHex,
+                isDark = palette.isDark,
+                scheme = LinenColorScheme.CHRISTMAS,
+            ).accentBar
+        } else {
+            LinenCoursePalette.parseHexColorOrDefault(colorHex)
+        }
         return if (palette.isDark) {
             WidgetCourseColors(
                 barColor = lerp(seed, Color.White, 0.24f),

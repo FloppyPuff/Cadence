@@ -33,13 +33,13 @@ class PdfScheduleExtractor @Inject constructor(
         runCatching {
             ensureInitialized()
             val inputStream = context.contentResolver.openInputStream(uri)
-                ?: error("无法打开所选 PDF 文件")
+                ?: error("无法打开 PDF 文件")
 
             inputStream.use { stream ->
                 PDDocument.load(stream).use { doc ->
                     val pageCount = doc.numberOfPages
                     if (pageCount <= 0) {
-                        error("PDF 文件不包含任何页面")
+                        error("PDF 文件为空")
                     }
                     val pages = ArrayList<PdfPageData>(pageCount)
                     for (pageIdx in 0 until pageCount) {

@@ -7,10 +7,11 @@ import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -23,18 +24,14 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
-import androidx.compose.material.icons.rounded.VisibilityOff
-import androidx.compose.material.icons.rounded.Weekend
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -45,17 +42,15 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
@@ -69,11 +64,11 @@ import androidx.glance.state.PreferencesGlanceStateDefinition
 import app.cadence.android.data.local.db.ScheduleDatabase
 import app.cadence.android.data.local.db.entity.ScheduleTableEntity
 import app.cadence.android.data.local.prefs.UserPreferencesDataStore
+import app.cadence.android.ui.components.CadenceLineIcons
 import app.cadence.android.ui.components.JellyInteractive
 import app.cadence.android.ui.components.JellyTouchSpec
 import app.cadence.android.ui.components.LinenFormCaption
 import app.cadence.android.ui.components.LinenGroupedCard
-import app.cadence.android.ui.components.LinenTopBarIconButton
 import app.cadence.android.ui.components.LinenPill
 import app.cadence.android.ui.components.LinenPillTone
 import app.cadence.android.ui.components.LinenRuledSectionHead
@@ -81,20 +76,25 @@ import app.cadence.android.ui.components.LinenSecondaryTopBar
 import app.cadence.android.ui.components.LinenSegmentedPillRow
 import app.cadence.android.ui.components.LinenSliderRow
 import app.cadence.android.ui.components.LinenSwitchRow
+import app.cadence.android.ui.components.LinenTopBarIconButton
 import app.cadence.android.ui.components.LinenTopBarPrimaryButton
 import app.cadence.android.ui.components.linenEdgeArrivalHaptics
-import app.cadence.android.ui.components.linenPressScale
 import app.cadence.android.ui.haptics.LocalLinenHaptics
+import app.cadence.android.ui.motion.MotionSpeedPreset
+import app.cadence.android.ui.theme.CadenceMotion
 import app.cadence.android.ui.theme.ContinuousRoundedCornerShape
 import app.cadence.android.ui.theme.DisplayFontFamily
 import app.cadence.android.ui.theme.LinenCobaltRadius
 import app.cadence.android.ui.theme.LinenCobaltSpacing
-import app.cadence.android.ui.theme.LinenCobaltStroke
 import app.cadence.android.ui.theme.LinenCobaltTheme
 import app.cadence.android.ui.theme.LinenCobaltTypography
 import app.cadence.android.ui.theme.LinenColorScheme
+import app.cadence.android.ui.theme.LinenDisplayFont
 import app.cadence.android.ui.theme.LinenThemeMode
 import app.cadence.android.ui.theme.LocalLinenColors
+import app.cadence.android.ui.theme.animateCadenceColorAsState
+import app.cadence.android.ui.theme.cadenceScaleFadeEnter
+import app.cadence.android.ui.theme.cadenceScaleFadeExit
 import app.cadence.android.widget.DualDayWidget
 import app.cadence.android.widget.DualDayWidgetReceiver
 import app.cadence.android.widget.FocusNextWidget
@@ -115,6 +115,20 @@ import javax.inject.Inject
 import kotlin.math.roundToInt
 
 private val WidgetPreviewCourseRowShape = ContinuousRoundedCornerShape(10.dp)
+private val WidgetThemeCardShape = ContinuousRoundedCornerShape(14.dp)
+
+private data class WidgetTypeMeta(
+    val title: String,
+    val sizeTag: String,
+)
+
+private fun resolveWidgetTypeMeta(providerClassName: String): WidgetTypeMeta = when {
+    providerClassName.endsWith(FocusNextWidgetReceiver::class.java.simpleName) -> WidgetTypeMeta("下一节", "2 × 2")
+    providerClassName.endsWith(TodayListWidgetReceiver::class.java.simpleName) -> WidgetTypeMeta("今日课程", "4 × 2")
+    providerClassName.endsWith(DualDayWidgetReceiver::class.java.simpleName) -> WidgetTypeMeta("今明课程", "4 × 2")
+    providerClassName.endsWith(WeekGridWidgetReceiver::class.java.simpleName) -> WidgetTypeMeta("整周课表", "4 × 4")
+    else -> WidgetTypeMeta("桌面小组件", "4 × 2")
+}
 
 @AndroidEntryPoint
 class WidgetConfigActivity : ComponentActivity() {
@@ -153,6 +167,8 @@ class WidgetConfigActivity : ComponentActivity() {
         setContent {
             var appThemeMode by remember { mutableStateOf(LinenThemeMode.SYSTEM) }
             var appColorScheme by remember { mutableStateOf(LinenColorScheme.SOFT_BENTO) }
+            var appDisplayFont by remember { mutableStateOf(LinenDisplayFont.Default) }
+            var appMotionSpeed by remember { mutableStateOf(MotionSpeedPreset.SMOOTH) }
             var hapticsEnabled by remember { mutableStateOf(true) }
             var schedules by remember { mutableStateOf<List<ScheduleTableEntity>>(emptyList()) }
             var initialConfig by remember { mutableStateOf<WidgetInstanceConfig?>(null) }
@@ -161,6 +177,8 @@ class WidgetConfigActivity : ComponentActivity() {
                 val prefs = userPrefs.preferencesFlow.first()
                 appThemeMode = prefs.themeMode
                 appColorScheme = prefs.colorScheme
+                appDisplayFont = prefs.displayFont
+                appMotionSpeed = prefs.motionSpeed
                 hapticsEnabled = prefs.hapticsEnabled
                 schedules = database.scheduleTableDao().getAll()
 
@@ -175,12 +193,15 @@ class WidgetConfigActivity : ComponentActivity() {
             LinenCobaltTheme(
                 themeMode = appThemeMode,
                 colorScheme = appColorScheme,
+                displayFont = appDisplayFont,
                 hapticsEnabled = hapticsEnabled,
+                motionSpeed = appMotionSpeed,
             ) {
                 val loadedConfig = initialConfig
                 if (loadedConfig != null) {
                     WidgetConfigScreen(
                         providerClassName = providerClassName,
+                        appColorScheme = appColorScheme,
                         schedules = schedules,
                         initialConfig = loadedConfig,
                         onCancel = { finish() },
@@ -241,6 +262,7 @@ class WidgetConfigActivity : ComponentActivity() {
 @Composable
 private fun WidgetConfigScreen(
     providerClassName: String,
+    appColorScheme: LinenColorScheme,
     schedules: List<ScheduleTableEntity>,
     initialConfig: WidgetInstanceConfig,
     onCancel: () -> Unit,
@@ -258,7 +280,6 @@ private fun WidgetConfigScreen(
     var hideFinished by remember { mutableStateOf(initialConfig.hideFinished) }
     var autoTomorrow by remember { mutableStateOf(initialConfig.autoSwitchTomorrow) }
     var showWeekend by remember { mutableStateOf(initialConfig.showWeekend) }
-    var darkWallpaperPreview by remember { mutableStateOf(colors.isDark) }
 
     val liveConfig = WidgetInstanceConfig(
         scheduleId = scheduleId,
@@ -270,11 +291,13 @@ private fun WidgetConfigScreen(
         autoSwitchTomorrow = autoTomorrow,
         showWeekend = showWeekend,
     )
+    // 直接按当前系统明暗与应用配色解析真实小组件色票（不再模拟深/浅色桌面壁纸）
     val previewPalette = WidgetThemeResolver.resolve(
         context = context,
         config = liveConfig,
-        forceDarkOverride = darkWallpaperPreview,
+        appColorScheme = appColorScheme,
     )
+    val widgetMeta = remember(providerClassName) { resolveWidgetTypeMeta(providerClassName) }
     val isWeekWidget = providerClassName.endsWith(WeekGridWidgetReceiver::class.java.simpleName)
 
     Column(
@@ -283,7 +306,8 @@ private fun WidgetConfigScreen(
             .background(colors.paper),
     ) {
         LinenSecondaryTopBar(
-            title = "小组件外观配置",
+            title = "小组件样式",
+            subtitle = widgetMeta.title,
             onBack = onCancel,
             showDivider = false,
             navigationIcon = {
@@ -305,16 +329,26 @@ private fun WidgetConfigScreen(
             },
         )
 
-        // 顶部固定实时预览舞台（模拟浅/暗桌面壁纸）
-        val wallpaperBrush = if (darkWallpaperPreview) {
-            Brush.linearGradient(listOf(Color(0xFF1E1B4B), Color(0xFF0F172A), Color(0xFF020617)))
-        } else {
-            Brush.linearGradient(listOf(Color(0xFFDBEAFE), Color(0xFFEDE9FE), Color(0xFFFCE7F3)))
-        }
+        // 顶部固定实时预览台（极简中性衬底，移除深/浅色壁纸预览与切换）
+        val animatedCardBg by animateCadenceColorAsState(previewPalette.background, CadenceMotion.Spatial.Compact, "widgetPreviewCardBg")
+        val animatedCardBorder by animateCadenceColorAsState(previewPalette.border, CadenceMotion.Spatial.Compact, "widgetPreviewCardBorder")
+        val animatedTextPrimary by animateCadenceColorAsState(previewPalette.textPrimary, CadenceMotion.Spatial.Compact, "widgetPreviewTextPrimary")
+        val animatedTextSecondary by animateCadenceColorAsState(previewPalette.textSecondary, CadenceMotion.Spatial.Compact, "widgetPreviewTextSecondary")
+        val courseColors = WidgetThemeResolver.resolveListCourseColors(
+            colorHex = "#4E6AF0",
+            palette = previewPalette,
+            isInProgress = true,
+            isFinished = false,
+        )
+        val animatedCourseBg by animateCadenceColorAsState(courseColors.cardBackground, CadenceMotion.Spatial.Compact, "widgetPreviewCourseBg")
+        val animatedCourseTitle by animateCadenceColorAsState(courseColors.titleColor, CadenceMotion.Spatial.Compact, "widgetPreviewCourseTitle")
+        val animatedCourseSub by animateCadenceColorAsState(courseColors.subtitleColor, CadenceMotion.Spatial.Compact, "widgetPreviewCourseSub")
+        val previewShellShape = remember { ContinuousRoundedCornerShape(18.dp) }
+
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(start = LinenCobaltSpacing.margin, end = LinenCobaltSpacing.margin, top = 12.dp, bottom = 6.dp),
+                .padding(start = LinenCobaltSpacing.margin, end = LinenCobaltSpacing.margin, top = 10.dp, bottom = 6.dp),
             contentAlignment = Alignment.Center,
         ) {
             Column(
@@ -322,7 +356,8 @@ private fun WidgetConfigScreen(
                     .widthIn(max = 560.dp)
                     .fillMaxWidth()
                     .clip(LinenCobaltRadius.CardShape)
-                    .background(wallpaperBrush)
+                    .background(colors.well)
+                    .border(0.75.dp, colors.hairline, LinenCobaltRadius.CardShape)
                     .padding(14.dp),
             ) {
                 Row(
@@ -330,77 +365,21 @@ private fun WidgetConfigScreen(
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Text(
-                        text = "桌面预览",
-                        color = if (darkWallpaperPreview) Color.White.copy(alpha = 0.90f) else Color(0xFF1E293B),
-                        style = LinenCobaltTypography.caption.copy(fontWeight = FontWeight.SemiBold),
+                        text = "样式预览",
+                        color = colors.secondary,
+                        style = LinenCobaltTypography.caption.copy(fontWeight = FontWeight.Medium),
                         modifier = Modifier.weight(1f),
                     )
-                    // 壁纸切换钮无硬框柔和半透明胶囊，明暗严格跟随「当前预览壁纸」：
-                    // 浅色壁纸用 White@84% + 轻投影；深色壁纸用 White@14% 顶光暗胶囊 + 亮白字。
-                    val darkCapsuleTopBorder = remember {
-                        Brush.verticalGradient(
-                            0f to Color.White.copy(alpha = 0.22f),
-                            0.5f to Color.White.copy(alpha = 0.04f),
-                            1f to Color.Transparent,
-                        )
-                    }
-                    JellyInteractive(
-                        spec = JellyTouchSpec.CardAction,
-                        shape = CircleShape,
-                        luminousOverlayColor = Color.Transparent,
-                        luminousRimColor = Color.Transparent,
-                        onClick = {
-                            haptics.tick()
-                            darkWallpaperPreview = !darkWallpaperPreview
-                        },
-                        surfaceModifier = if (darkWallpaperPreview) {
-                            Modifier
-                                .clip(CircleShape)
-                                .background(Color.White.copy(alpha = 0.14f))
-                                .border(0.75.dp, darkCapsuleTopBorder, CircleShape)
-                        } else {
-                            Modifier
-                                .shadow(
-                                    elevation = 6.dp,
-                                    shape = CircleShape,
-                                    clip = false,
-                                    ambientColor = Color(0xFF1A1830).copy(alpha = 0.08f),
-                                    spotColor = Color(0xFF1A1830).copy(alpha = 0.10f),
-                                )
-                                .clip(CircleShape)
-                                .background(Color.White.copy(alpha = 0.84f))
-                        },
-                        contentPadding = PaddingValues(horizontal = 11.dp, vertical = 5.dp),
-                        hapticOnPress = false,
-                        hapticOnClick = false,
-                    ) {
-                        Text(
-                            text = if (darkWallpaperPreview) "切换浅色壁纸" else "切换深色壁纸",
-                            color = if (darkWallpaperPreview) Color.White else Color(0xFF1E293B),
-                            style = LinenCobaltTypography.countPill.copy(
-                                fontSize = 11.5.sp,
-                                fontWeight = FontWeight.Medium,
-                            ),
-                            maxLines = 1,
-                        )
-                    }
+                    LinenPill(text = widgetMeta.sizeTag, tone = LinenPillTone.NEUTRAL)
                 }
                 Spacer(Modifier.height(10.dp))
 
-                // 模拟小组件缩略卡
-                val courseColors = WidgetThemeResolver.resolveListCourseColors(
-                    colorHex = "#4E6AF0",
-                    palette = previewPalette,
-                    isInProgress = true,
-                    isFinished = false,
-                )
-                val previewShellShape = remember { ContinuousRoundedCornerShape(18.dp) }
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
                         .clip(previewShellShape)
-                        .background(previewPalette.background)
-                        .border(1.dp, previewPalette.border, previewShellShape)
+                        .background(animatedCardBg)
+                        .border(1.dp, animatedCardBorder, previewShellShape)
                         .padding(12.dp),
                 ) {
                     Row(
@@ -409,20 +388,20 @@ private fun WidgetConfigScreen(
                     ) {
                         Text(
                             text = "周三 · 12月9日",
-                            color = previewPalette.textPrimary,
+                            color = animatedTextPrimary,
                             fontSize = (12.5f + fontDelta).sp,
                             fontWeight = FontWeight.Bold,
                         )
                         Spacer(Modifier.width(6.dp))
                         Text(
                             text = "第12周",
-                            color = previewPalette.textSecondary,
+                            color = animatedTextSecondary,
                             fontSize = (11 + fontDelta).sp,
                         )
                         Spacer(Modifier.weight(1f))
                         Text(
                             text = "3节",
-                            color = previewPalette.textSecondary,
+                            color = animatedTextSecondary,
                             fontSize = 10.5.sp,
                             fontWeight = FontWeight.Medium,
                         )
@@ -432,7 +411,7 @@ private fun WidgetConfigScreen(
                         modifier = Modifier
                             .fillMaxWidth()
                             .clip(WidgetPreviewCourseRowShape)
-                            .background(courseColors.cardBackground)
+                            .background(animatedCourseBg)
                             .padding(horizontal = 8.dp, vertical = 7.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
@@ -445,14 +424,14 @@ private fun WidgetConfigScreen(
                         Column(modifier = Modifier.width(42.dp)) {
                             Text(
                                 text = "08:00",
-                                color = courseColors.titleColor,
+                                color = animatedCourseTitle,
                                 fontFamily = DisplayFontFamily,
                                 fontSize = (11 + fontDelta).sp,
                                 fontWeight = FontWeight.Bold,
                             )
                             Text(
                                 text = "09:40",
-                                color = courseColors.subtitleColor,
+                                color = animatedCourseSub,
                                 fontFamily = DisplayFontFamily,
                                 fontSize = (9.5f + fontDelta).sp,
                             )
@@ -461,7 +440,7 @@ private fun WidgetConfigScreen(
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
                                 text = "计算机网络A",
-                                color = courseColors.titleColor,
+                                color = animatedCourseTitle,
                                 fontSize = (13 + fontDelta).sp,
                                 fontWeight = FontWeight.Bold,
                                 maxLines = 1,
@@ -476,7 +455,7 @@ private fun WidgetConfigScreen(
                         }
                         Text(
                             text = "@北3A203",
-                            color = courseColors.subtitleColor,
+                            color = animatedCourseSub,
                             fontSize = (11 + fontDelta).sp,
                             fontWeight = FontWeight.Medium,
                         )
@@ -485,7 +464,7 @@ private fun WidgetConfigScreen(
             }
         }
 
-        // 吸顶预览容器下方 6dp 实色延伸 + 16dp 纵向渐隐过渡（与 AppearanceScreen 同款）
+        // 吸顶预览容器下方 22dp 柔和渐隐过渡
         val stickyFadeBrush = remember(colors.paper) {
             Brush.verticalGradient(
                 colorStops = arrayOf(
@@ -500,46 +479,16 @@ private fun WidgetConfigScreen(
                 .fillMaxWidth()
                 .weight(1f),
         ) {
-            // 下方滚动配置项
             Column(
                 modifier = Modifier
                     .fillMaxSize()
                     .linenEdgeArrivalHaptics(scrollState)
                     .verticalScroll(scrollState)
-                    .padding(start = LinenCobaltSpacing.margin, end = LinenCobaltSpacing.margin, top = 16.dp, bottom = 4.dp),
+                    .padding(start = LinenCobaltSpacing.margin, end = LinenCobaltSpacing.margin, top = 14.dp, bottom = 4.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
                 Column(modifier = Modifier.widthIn(max = 560.dp).fillMaxWidth()) {
-                    // 1. 绑定课表（多实例隔离）
-                    LinenRuledSectionHead(title = "绑定课表")
-                    LinenGroupedCard {
-                        Spacer(Modifier.height(LinenCobaltSpacing.cardListVerticalPadding))
-                        ScheduleBindRow(
-                            name = "跟随主应用当前课表",
-                            subtitle = null,
-                            selected = scheduleId == -1L,
-                            onClick = {
-                                haptics.tick()
-                                scheduleId = -1L
-                            },
-                        )
-                        schedules.forEach { s ->
-                            ScheduleBindRow(
-                                name = s.name,
-                                subtitle = "开学 ${s.startDate} · ${s.totalWeeks} 周",
-                                selected = scheduleId == s.id,
-                                onClick = {
-                                    haptics.tick()
-                                    scheduleId = s.id
-                                },
-                            )
-                        }
-                        Spacer(Modifier.height(LinenCobaltSpacing.cardListVerticalPadding))
-                    }
-
-                    Spacer(Modifier.height(LinenCobaltSpacing.sectionGap))
-
-                    // 2. 背景材质与透明度
+                    // 1. 样式配置前置，紧邻实时预览台，一屏即可直调核心外观
                     LinenRuledSectionHead(title = "背景与文字")
                     LinenGroupedCard(clipContent = false) {
                         Column(
@@ -549,13 +498,10 @@ private fun WidgetConfigScreen(
                                 top = 16.dp,
                             ),
                         ) {
-                            LinenFormCaption(text = "材质模式")
-                            val themeEntries = WidgetThemeMode.entries
-                            LinenSegmentedPillRow(
-                                options = themeEntries.map { it.label },
-                                selectedIndex = themeEntries.indexOf(themeMode).coerceAtLeast(0),
-                                onSelect = { idx ->
-                                    val selected = themeEntries[idx]
+                            LinenFormCaption(text = "外观")
+                            WidgetThemeModeGrid(
+                                selected = themeMode,
+                                onSelect = { selected ->
                                     themeMode = selected
                                     if (selected == WidgetThemeMode.CUSTOM_ALPHA && bgAlpha > 0.75f) {
                                         bgAlpha = 0.60f
@@ -563,16 +509,17 @@ private fun WidgetConfigScreen(
                                 },
                             )
                         }
-                        Spacer(Modifier.height(LinenCobaltSpacing.cardBlockGap))
+                        Spacer(Modifier.height(6.dp))
                         LinenSliderRow(
                             label = "背景不透明度",
                             valueText = "${(bgAlpha * 100).roundToInt()}%",
                             value = bgAlpha,
                             valueRange = 0f..1f,
                             hapticBucketCount = 20,
+                            stepAmount = 0.05f,
                             onValueChange = { bgAlpha = it },
                         )
-                        Spacer(Modifier.height(LinenCobaltSpacing.cardBlockGap))
+                        Spacer(Modifier.height(6.dp))
                         Column(
                             modifier = Modifier.padding(
                                 start = 16.dp,
@@ -608,28 +555,57 @@ private fun WidgetConfigScreen(
 
                     Spacer(Modifier.height(LinenCobaltSpacing.sectionGap))
 
-                    // 3. 显示行为开关
-                    LinenRuledSectionHead(title = "显示行为")
+                    // 2. 显示开关
+                    LinenRuledSectionHead(title = "显示")
                     LinenGroupedCard {
                         Spacer(Modifier.height(LinenCobaltSpacing.cardListVerticalPadding))
                         LinenSwitchRow(
-                            icon = Icons.Rounded.VisibilityOff,
-                            label = "隐藏今日已结束课程",
+                            icon = CadenceLineIcons.Eye,
+                            label = "隐藏已结束课程",
                             checked = hideFinished,
                             onCheckedChange = { hideFinished = it },
                         )
                         LinenSwitchRow(
-                            icon = Icons.Rounded.AutoAwesome,
-                            label = "无课或结课后显示明日",
+                            icon = CadenceLineIcons.Clock,
+                            label = "无课时自动显示明日",
                             checked = autoTomorrow,
                             onCheckedChange = { autoTomorrow = it },
                         )
                         if (isWeekWidget) {
                             LinenSwitchRow(
-                                icon = Icons.Rounded.Weekend,
-                                label = "整周网格显示周末",
+                                icon = CadenceLineIcons.Weekend,
+                                label = "显示周末",
                                 checked = showWeekend,
                                 onCheckedChange = { showWeekend = it },
+                            )
+                        }
+                        Spacer(Modifier.height(LinenCobaltSpacing.cardListVerticalPadding))
+                    }
+
+                    Spacer(Modifier.height(LinenCobaltSpacing.sectionGap))
+
+                    // 3. 绑定课表（多实例隔离）
+                    LinenRuledSectionHead(title = "绑定课表")
+                    LinenGroupedCard {
+                        Spacer(Modifier.height(LinenCobaltSpacing.cardListVerticalPadding))
+                        ScheduleBindRow(
+                            name = "跟随当前课表",
+                            subtitle = null,
+                            selected = scheduleId == -1L,
+                            onClick = {
+                                haptics.tick()
+                                scheduleId = -1L
+                            },
+                        )
+                        schedules.forEach { s ->
+                            ScheduleBindRow(
+                                name = s.name,
+                                subtitle = "开学 ${s.startDate} · ${s.totalWeeks} 周",
+                                selected = scheduleId == s.id,
+                                onClick = {
+                                    haptics.tick()
+                                    scheduleId = s.id
+                                },
                             )
                         }
                         Spacer(Modifier.height(LinenCobaltSpacing.cardListVerticalPadding))
@@ -638,7 +614,6 @@ private fun WidgetConfigScreen(
                 Spacer(Modifier.navigationBarsPadding().height(36.dp))
             }
 
-            // 吸顶预览容器下方 22dp 柔和过渡：6dp 实色 + 16dp 渐隐，避免表单卡片在预览底沿硬切
             Spacer(
                 modifier = Modifier
                     .align(Alignment.TopCenter)
@@ -646,6 +621,191 @@ private fun WidgetConfigScreen(
                     .height(22.dp)
                     .background(stickyFadeBrush),
             )
+        }
+    }
+}
+
+/**
+ * 小组件外观 3 + 2 双行卡片网格：
+ * 替代原先挤在一行内的 5 项分段条，保证每项拥有宽松点击区与材质色点辨识度。
+ */
+@Composable
+private fun WidgetThemeModeGrid(
+    selected: WidgetThemeMode,
+    onSelect: (WidgetThemeMode) -> Unit,
+) {
+    val firstRow = remember {
+        listOf(WidgetThemeMode.FOLLOW_SYSTEM, WidgetThemeMode.PAPER_LIGHT, WidgetThemeMode.OBSIDIAN_DARK)
+    }
+    val secondRow = remember {
+        listOf(WidgetThemeMode.MATERIAL_YOU, WidgetThemeMode.CUSTOM_ALPHA, WidgetThemeMode.CHRISTMAS)
+    }
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            firstRow.forEach { mode ->
+                WidgetThemeModeChip(
+                    mode = mode,
+                    selected = mode == selected,
+                    onClick = { onSelect(mode) },
+                    modifier = Modifier.weight(1f),
+                )
+            }
+        }
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            secondRow.forEach { mode ->
+                WidgetThemeModeChip(
+                    mode = mode,
+                    selected = mode == selected,
+                    onClick = { onSelect(mode) },
+                    modifier = Modifier.weight(1f),
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun WidgetThemeModeChip(
+    mode: WidgetThemeMode,
+    selected: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val colors = LocalLinenColors.current
+    val haptics = LocalLinenHaptics.current
+    val itemBg by animateCadenceColorAsState(
+        targetValue = if (selected) colors.cardActionAccentBg else colors.cardActionNeutralBg,
+        label = "widgetThemeBg_${mode.name}",
+    )
+    val itemFg by animateCadenceColorAsState(
+        targetValue = if (selected) colors.cardActionAccentFg else colors.ink,
+        label = "widgetThemeFg_${mode.name}",
+    )
+
+    JellyInteractive(
+        spec = JellyTouchSpec.WideButton,
+        shape = WidgetThemeCardShape,
+        luminousOverlayColor = Color.Transparent,
+        luminousRimColor = Color.Transparent,
+        onClick = {
+            if (!selected) {
+                haptics.tick()
+                onClick()
+            }
+        },
+        modifier = modifier,
+        surfaceModifier = Modifier
+            .clip(WidgetThemeCardShape)
+            .background(itemBg)
+            .then(
+                if (selected) {
+                    Modifier.border(
+                        width = 1.dp,
+                        brush = Brush.verticalGradient(
+                            0f to colors.lavenderPeak.copy(alpha = if (colors.isDark) 0.55f else 0.42f),
+                            1f to colors.lavenderPeak.copy(alpha = if (colors.isDark) 0.16f else 0.14f),
+                        ),
+                        shape = WidgetThemeCardShape,
+                    )
+                } else {
+                    Modifier
+                },
+            ),
+        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 10.dp),
+        hapticOnPress = false,
+        hapticOnClick = false,
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.Center,
+        ) {
+            WidgetThemeSwatchDot(mode = mode)
+            Spacer(Modifier.width(6.dp))
+            Text(
+                text = mode.label,
+                color = itemFg,
+                style = LinenCobaltTypography.optionTitle.copy(
+                    fontSize = 13.sp,
+                    fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                ),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+    }
+}
+
+/** 外观模式迷你材质色点（跟随系统半明暗 / 浅纸 / 深曜 / 动态主色 / 半透明环）。 */
+@Composable
+private fun WidgetThemeSwatchDot(mode: WidgetThemeMode) {
+    val colors = LocalLinenColors.current
+    val strokeColor = colors.borderControl
+    val accent = colors.cobalt
+    Canvas(modifier = Modifier.size(13.dp)) {
+        val radius = size.minDimension / 2f
+        val strokePx = 0.85.dp.toPx()
+        when (mode) {
+            WidgetThemeMode.FOLLOW_SYSTEM -> {
+                drawArc(
+                    color = Color(0xFFFAF9F6),
+                    startAngle = 90f,
+                    sweepAngle = 180f,
+                    useCenter = true,
+                    topLeft = Offset.Zero,
+                    size = Size(size.width, size.height),
+                )
+                drawArc(
+                    color = Color(0xFF1F222A),
+                    startAngle = -90f,
+                    sweepAngle = 180f,
+                    useCenter = true,
+                    topLeft = Offset.Zero,
+                    size = Size(size.width, size.height),
+                )
+                drawCircle(color = strokeColor, radius = radius - strokePx / 2f, style = Stroke(strokePx))
+            }
+            WidgetThemeMode.PAPER_LIGHT -> {
+                drawCircle(color = Color(0xFFFAF9F6), radius = radius)
+                drawCircle(color = strokeColor, radius = radius - strokePx / 2f, style = Stroke(strokePx))
+            }
+            WidgetThemeMode.OBSIDIAN_DARK -> {
+                drawCircle(color = Color(0xFF1C1E24), radius = radius)
+                drawCircle(color = strokeColor, radius = radius - strokePx / 2f, style = Stroke(strokePx))
+            }
+            WidgetThemeMode.MATERIAL_YOU -> {
+                drawCircle(color = accent, radius = radius)
+                drawCircle(color = strokeColor, radius = radius - strokePx / 2f, style = Stroke(strokePx))
+            }
+            WidgetThemeMode.CUSTOM_ALPHA -> {
+                drawCircle(color = accent.copy(alpha = 0.24f), radius = radius)
+                drawCircle(color = accent.copy(alpha = 0.65f), radius = radius - strokePx / 2f, style = Stroke(1.2.dp.toPx()))
+            }
+            WidgetThemeMode.CHRISTMAS -> {
+                drawArc(
+                    color = Color(0xFFC03A4B),
+                    startAngle = 90f,
+                    sweepAngle = 180f,
+                    useCenter = true,
+                    topLeft = Offset.Zero,
+                    size = Size(size.width, size.height),
+                )
+                drawArc(
+                    color = Color(0xFF2A6F55),
+                    startAngle = -90f,
+                    sweepAngle = 180f,
+                    useCenter = true,
+                    topLeft = Offset.Zero,
+                    size = Size(size.width, size.height),
+                )
+                drawCircle(color = strokeColor, radius = radius - strokePx / 2f, style = Stroke(strokePx))
+            }
         }
     }
 }
@@ -658,6 +818,10 @@ private fun ScheduleBindRow(
     onClick: () -> Unit,
 ) {
     val colors = LocalLinenColors.current
+    val titleColor by animateCadenceColorAsState(
+        if (selected) colors.cobalt else colors.ink,
+        label = "widgetBindTitleColor",
+    )
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -671,7 +835,7 @@ private fun ScheduleBindRow(
         Column(modifier = Modifier.weight(1f)) {
             Text(
                 text = name,
-                color = if (selected) colors.cobalt else colors.ink,
+                color = titleColor,
                 style = LinenCobaltTypography.rowLabel.copy(
                     fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
                 ),
@@ -689,7 +853,11 @@ private fun ScheduleBindRow(
                 )
             }
         }
-        if (selected) {
+        AnimatedVisibility(
+            visible = selected,
+            enter = cadenceScaleFadeEnter(0.78f),
+            exit = cadenceScaleFadeExit(0.78f),
+        ) {
             Icon(
                 imageVector = Icons.Rounded.Check,
                 contentDescription = null,

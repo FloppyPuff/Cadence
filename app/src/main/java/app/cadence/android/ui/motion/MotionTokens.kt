@@ -12,13 +12,11 @@ import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
 import app.cadence.android.ui.theme.CadenceMotion
-import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.ln
 import kotlin.math.pow
 import kotlin.math.roundToInt
 import kotlin.math.sign
-import kotlin.math.sin
 
 /**
  * 全局动效速度档位（按快 → 慢单调排列）：
@@ -29,9 +27,9 @@ import kotlin.math.sin
  * 系统级「移除动画」不占用用户档位，统一由 `LocalReducedMotion` 单独承载并降级为轻量淡入淡出。
  */
 enum class MotionSpeedPreset(val label: String) {
-    SNAPPY("迅捷"),
-    SMOOTH("丝滑"),
-    ELEGANT("优雅"),
+    SNAPPY("快"),
+    SMOOTH("标准"),
+    ELEGANT("慢"),
 }
 
 /**
@@ -183,14 +181,8 @@ object ContainerMotionTokens {
     fun profileFor(preset: MotionSpeedPreset, reducedMotion: Boolean): MotionSpeedProfile =
         if (reducedMotion) ReducedMotionProfile else profileFor(preset)
 
-    /** 默认容器边界弹簧（指向新默认「丝滑」档） */
+    /** 默认容器边界弹簧（指向新默认「标准」档） */
     val BoundsSpring: SpringSpec<Float> get() = SmoothProfile.boundsSpring
-
-    /** 默认预测性返回取消回弹弹簧 */
-    val PredictiveCancelSpring: SpringSpec<Float> get() = SmoothProfile.predictiveCancelSpring
-
-    /** 默认预测性返回提交吸回弹簧 */
-    val PredictiveCommitSpring: SpringSpec<Float> get() = SmoothProfile.predictiveCommitSpring
 
     /** 底层母页与悬浮底栏最大退场缩放（ColorOS 轻微景深） */
     const val DEPTH_MIN_SCALE = 0.945f
@@ -220,13 +212,6 @@ object ContainerMotionTokens {
 
     /** 静默滚动落位时安全视口上下预留的呼吸留白（dp） */
     const val SILENT_REVEAL_BREATHING_DP = 12f
-
-    /**
-     * 收起末段底层源槽位重新显形的阈值：
-     * 严格收敛到动画终点（<=1%），容器完全贴合源 Rect 前绝不恢复真实源控件，
-     * 杜绝飞行容器内部源占位与底层真实 `+` / 设置行同帧双影。
-     */
-    const val SOURCE_REVEAL_PROGRESS_THRESHOLD = 0.01f
 
     /** 展开壳体快速浮现结束点（亚像素羽化，0 -> 1 在 1.5% 内完成） */
     const val CONTAINER_ALPHA_IN_END = 0.015f
@@ -295,11 +280,6 @@ object ContainerMotionTokens {
     const val SCENE_B_TARGET_FADE_END = 0.55f
     const val SCENE_B_MIN_TARGET_SCALE = 0.84f
     const val SCENE_B_BACKGROUND_BLEND_END = 0.45f
-
-    /** 兼容旧常量名（由场景 A 新曲线替代） */
-    const val FADE_THROUGH_SOURCE_OPEN_END = SCENE_A_SOURCE_FADE_END
-    const val FADE_THROUGH_TARGET_OPEN_START = SCENE_A_TARGET_FADE_START
-    const val FADE_THROUGH_TARGET_OPEN_END = SCENE_A_TARGET_FADE_END
 
     /** 源卡片快照几何接近度门控（仅非锚点兜底路径保留） */
     const val SOURCE_GEOMETRY_FULL_EXCESS = 0.10f
@@ -489,9 +469,6 @@ object ContainerMotionTokens {
         )
     }
 
-    /** 收起末段提前释放底层触摸穿透的进度阈值（支持高频连点抢占新卡片） */
-    const val EARLY_DISMISS_TOUCH_THRESHOLD = 0.35f
-
     /** 预测性返回最大缩窗比例与 2D 位移系数 */
     const val PREDICTIVE_MIN_SCALE = 0.88f
     const val PREDICTIVE_MAX_X_FRACTION = 0.085f
@@ -608,20 +585,6 @@ object ContainerMotionTokens {
             easeOutPower(fadeInT, 2f)
         } else {
             1f - easeInOutSmooth(inverseLerp(0.20f, 0.50f, p))
-        }
-    }
-
-    /**
-     * 源卡片主题色微柔底衬透明度（仅用于彩色课表块，与源快照同步交接）：
-     * - 展开：`0.04f -> 0.16f` 平滑退场；
-     * - 收回：`0.22f -> 0.08f` 柔和浮现。
-     */
-    fun computeSourceAccentAlpha(progress: Float, isClosing: Boolean): Float {
-        val p = progress.coerceIn(0f, 1f)
-        return if (!isClosing) {
-            (1f - inverseLerp(0.04f, 0.16f, p)).coerceIn(0f, 1f)
-        } else {
-            (1f - inverseLerp(0.08f, 0.22f, p)).coerceIn(0f, 1f)
         }
     }
 

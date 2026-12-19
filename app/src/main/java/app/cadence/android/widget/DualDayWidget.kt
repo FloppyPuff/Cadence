@@ -45,8 +45,8 @@ class DualDayWidget : GlanceAppWidget() {
     override suspend fun provideGlance(context: Context, id: GlanceId) {
         val prefs = getAppWidgetState(context, PreferencesGlanceStateDefinition, id)
         val config = WidgetInstanceConfig.fromPreferences(prefs)
-        val palette = WidgetThemeResolver.resolvePair(context, config)
         val source = WidgetDataLoader.loadForConfig(context, config)
+        val palette = WidgetThemeResolver.resolvePair(context, config, source.appColorScheme)
         val mapper = WidgetDataLoader.entryPoint(context).widgetDataMapper()
         val projection = source.schedule?.let { schedule ->
             mapper.projectDualDay(
@@ -216,7 +216,7 @@ private fun DualDayColumn(
                             maxLines = 1,
                         )
                         Text(
-                            text = "今日课程已完",
+                            text = "今日已上完",
                             style = TextStyle(
                                 color = palette.textSecondary,
                                 fontSize = (11 + fontDelta).coerceAtLeast(9).sp,
@@ -236,9 +236,9 @@ private fun DualDayColumn(
                     )
                 } else {
                     val mainTitle = when {
-                        dayProj.isDayOff -> dayProj.swapReason ?: "放假休息"
-                        prefix == "明日" -> "明日无排课"
-                        else -> "今日无排课"
+                        dayProj.isDayOff -> dayProj.swapReason ?: "放假"
+                        prefix == "明日" -> "明日无课"
+                        else -> "今日无课"
                     }
                     Text(
                         text = mainTitle,
@@ -321,7 +321,7 @@ private fun DualDayColumn(
             if (overflow > 0) {
                 val hiddenCount = dayProj.visibleCourses.size - displayed.size
                 Text(
-                    text = "+$hiddenCount 节更多",
+                    text = "还有 $hiddenCount 节",
                     style = TextStyle(
                         color = palette.accent,
                         fontSize = (10 + fontDelta).coerceAtLeast(8).sp,

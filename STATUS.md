@@ -1,26 +1,33 @@
 # Cadence 项目状态
 
-> 更新：2026-12-18 · 分支 `main` · 工作区干净 · 本地与远端同步
+> 更新：2026-12-19 · 分支 `main` · 本地已提交待推送（`origin/main` 为 `ec4a00a`）
 
 ## 交接快照
 
 - **仓库**：https://github.com/FloppyPuff/Cadence（Public，默认 `main`）。
 - **分支状态**：
-  - `main` / `origin/main`：`203ebfe`（当前所在分支，已同步；已包含连体卡片重构、上下文菜单与动效刷新、课程详情精修、字体切换、零描边与交互收口）。
-  - `origin/feat/ui-polish`：`203ebfe`（与 `main` 一致；本地分支已清理，可从远端恢复）。
-  - `feat/ui-design-optimization`（本地）：`203ebfe`，关联 worktree `C:/Users/fjh28/orca/workspaces/Schedule/archerfish`；工作区干净，尚未设置上游远端。
+  - `main`：本轮已提交（领先 `origin/main` `ec4a00a` 1 个提交，待用户确认后推送）。
+  - `feat/ui-design-optimization`（本地）：关联 worktree `C:/Users/fjh28/orca/workspaces/Schedule/archerfish`，工作区干净，尚未设置上游远端。
   - worktree：`D:/DesktopFolder/Code/Schedule`（`main`）、`C:/Users/fjh28/orca/workspaces/Schedule/archerfish`（`feat/ui-design-optimization`）。
-- **当前分支新增**：课程详情页精修与收口、主题切换退出容器残影修复、三 Tab `PagerSnap` 统一、Space Grotesk / Google Sans Flex 运行时字体切换、今日页双版式精修、暗色 Chronos Hero 零描边重构、课程详情删除圆钮去描边；**最新收口**：新建课程全量去描边（色板选中态改柔和底色、周次格去边、卡片预览去边）、课表课程块零描边 + 顶部柔光 + 引导条随圆角自适应、课表滚动顶部柔和渐隐、长按聚光选中态右下角圆头白色角标、时空折叠已完成时段独立胶囊行重排。
+- **当前分支新增（`1.6.7 → 1.7.5`）**：
+  - 全应用中文去 AI 味精简与统一表述（保留 `回到今日 / 回到本周` 及解析不变量）；
+  - 全站过渡动效补齐（背景裁切/PDF 审阅叠加过渡、周选择器迁入 `CadenceRoot`、空白格 `+` 步进缩放、日期选择器切月/年切换、调休/提醒/小组件配置动画统一）；
+  - 代码精简与拆分（删死文件 `LinenBottomSheet` / `LinenGlassSurface` 及未用符号/导入，拆出 `LinenFloatingTabBar` 与 `LinenSegmentedPillRow`）；
+  - 滑块防误触底层重构（竖向滚动优先 + 相对横拖 + `−/+` 步进微调）；
+  - 外观与主题三分栏重构（`主题 / 卡片 / 显示`，圆角与字号改离散胶囊）；
+  - 桌面小组件样式页重构（移除深/浅色壁纸预览及切换钮，样式区前置 + 对称 3+3 外观网格）；
+  - 顶部日期指示精修（去光束顶条，课表/今日统一 `24dp` 圆形今日徽章 + 柔色选中胶囊）与今日页 7 日条指尖跟手拖选；
+  - 全局圣诞专属装扮（北欧冬日暖雪/深松夜双色票 + 冬日调和 6 色课卡 + 圣诞微光与雪花撒花 + 120Hz 双层夹心预烘焙柔光飘雪层与切页惯性扫风 + 4 款桌面小组件联动）。
 - **技术矩阵**：AGP `9.1.1` · Kotlin `2.4.10` · Compose BOM `2026.09.00`（`compose.ui 1.12.1` / `material3 1.4.0`）· `minSdk 26` / `targetSdk 35` / `compileSdk 37` · Java 17。
-- **最新验证**：`compileDebugKotlin` **BUILD SUCCESSFUL**；`testDebugUnitTest` **35 个测试类 / 227 tests / 0 failures / 0 errors**；`assembleRelease`（含 `lintVital`）**BUILD SUCCESSFUL**。
-- **APK**：`app/build/outputs/apk/release/app-release.apk`（11,318,889 bytes / 10.79 MiB；`versionName = 1.6.6`、`versionCode = 61`）。
-- **局域网分享**：`http://10.33.3.248:8080/hlutnrn3qi/`（当前版本 **1.6.6** / versionCode **61**；服务目录 `%TEMP%\opencode\cadence-lan-share`，监听 `0.0.0.0:8080`，token `hlutnrn3qi`）；直链 `http://10.33.3.248:8080/hlutnrn3qi/Cadence-1.6.6-release.apk`；SHA-256 `43D75C6561053558688C9ED52D87F10322D9A1AAFB0C6C66C6CF2CCA3CBD4D6A`。
-- **真机状态**：PMW110 无线 ADB 当前离线；最新改动尚未真机回归（重点：时空折叠已完成时段独立胶囊行、长按选中态右下角圆头白色角标、新建课程无描边组件、课表零描边课程卡与大圆角引导条、课表滚动顶部柔和渐隐；既有字体切换/暗色 Hero/删除圆钮；`gfxinfo`）。验收重点见下方「下一步」。
+- **最新验证**：`testDebugUnitTest` **35 个测试类 / 227 tests / 0 failures / 0 errors**；`assembleRelease`（含 `lintVitalRelease` + R8）**BUILD SUCCESSFUL**。
+- **APK**：`app/build/outputs/apk/release/app-release.apk`（11,264,753 bytes / 10.74 MiB；`versionName = 1.7.5`、`versionCode = 73`）。
+- **局域网分享**：`http://10.33.3.248:8080/hlutnrn3qi/`（当前版本 **1.7.5** / versionCode **73**；服务目录 `%TEMP%\opencode\cadence-lan-share`，监听 `0.0.0.0:8080`，token `hlutnrn3qi`）；直链 `http://10.33.3.248:8080/hlutnrn3qi/Cadence-1.7.5-release.apk`；SHA-256 `647A47E4B3963FAB07BA3CF47B6C91867E7082BDAA6688212764A5A4E60F81C5`。
+- **真机状态**：圣诞飘雪浅/深双模式已在真机录屏验收通过（120Hz 零掉帧、跨 Tab 连续性与 Z 轴卡片遮挡验证通过）。
 
 ### 关键资源
 
 - 字体：`res/font/google_sans_flex.ttf`、`licenses/OFL-GoogleSansFlex.txt`（Google Sans Flex v5.000，SIL OFL 1.1）；原有 `space_grotesk*.ttf` 与 `licenses/OFL-SpaceGrotesk.txt` 保留。
-- 组件 / 资源：`LinenDatePickerDialog`、`LinenGlassSurface`、`CourseContextGlassSurface`、`WindowBlurBackdrop`、`CourseGlassActionMenu`、`ContinuousRoundedCornerShape`、`widget_inner_card_*.xml`、`widget_edge_auto.xml`。
+- 组件 / 资源：`ChristmasSnowOverlay`、`LinenFloatingTabBar`、`LinenSegmentedPillRow`、`LinenSlider`、`LinenDatePickerDialog`、`CourseContextGlassSurface`、`WindowBlurBackdrop`、`CourseGlassActionMenu`、`ContinuousRoundedCornerShape`、`widget_inner_card_*.xml`、`widget_edge_auto.xml`。
 - 测试：`LinenDatePickerDialogTest`、`TransitionRefactorMathTest`、`CourseGlassActionMenuGeometryTest`、`ContinuousRoundedCornerShapeTest`、`TypographyFontSystemTest`、`FocusWidgetTextFormatterTest`。
 
 ## 当前能力基线
@@ -32,7 +39,7 @@
 
 ### 视觉与组件
 
-- **Linen Cobalt**：`SOFT_BENTO` / `PURE_MONO` 双配色（浅/深共 4 套）；展示字体支持 `Space Grotesk`（默认）/ `Google Sans Flex` 运行时切换：`LinenDisplayFont` DataStore 偏好 + `LocalLinenTypography` / `LocalDisplayFontFamily` 动态主题排版 + `tnum`；入口在「设置 → 外观与主题 → 外观与配色」并带实时预览；中文正文 `LinenUiFont`、等宽 `LinenMonoFont` 回退；Glance 桌面小组件仍使用系统字体 / Monospace。
+- **Linen Cobalt**：`SOFT_BENTO`（雾紫）/ `PURE_MONO`（黑白）/ `CHRISTMAS`（圣诞北欧冬日）三套明暗配色（共 6 套色票）+ 圣诞 120Hz 双层夹心预烘焙柔光飘雪层（独立 `christmas_snow_enabled` 开关）；展示字体支持 `Space Grotesk`（默认）/ `Google Sans Flex` 运行时切换：`LinenDisplayFont` DataStore 偏好 + `LocalLinenTypography` / `LocalDisplayFontFamily` 动态主题排版 + `tnum`；入口在「设置 → 外观与主题 → 主题」并带实时预览；中文正文 `LinenUiFont`、等宽 `LinenMonoFont` 回退；Glance 桌面小组件支持 `CHRISTMAS` 材质且「跟随系统」自动联动 App 圣诞配色。
 - **连续圆角与无横线体系**：`ContinuousRoundedCornerShape`（默认 smoothing `0.6f`，最小平滑半径 `8dp`，32 项 Outline 缓存）；11 个二级/工具页统一 `LinenSecondaryTopBar`（滚动 >6dp 或列表滚动触发 0.65dp hairline 160/110ms 淡入淡出，预览页固定不显线）；卡片内非功能性 `LinenInsetDivider` / `LinenFullDivider` 清零（定义保留并 `@Deprecated`），以 `cardListVerticalPadding 6dp / cardBlockGap 20dp / cardSectionLabelGap 8dp / cardActionGap 16dp / multiLineRowVerticalPadding 13dp` 替代；`LinenListRow` / `LinenSwitchRow` 按压高亮为水平 6dp / 垂直 2dp 内缩的 `ContinuousRoundedCornerShape(18dp)` 同心绘制；`LinenSliderRow` 垂直内边距 12dp；PureMono 浅色中性卡片操作按钮底提亮为纯白。
 - **今日页**：`TodayScheduleScreen` 固定单行日期 + 周次胶囊页头、无卡片 7 日周历条（连续移动高亮）、`TodayAmbientGlow` 晨昏微光；「晨昏 Bento」含真实线性时间光谱（默认 08–20，晚于 20:00 扩展至 22:00，带当前时刻胶囊）、语境化标题/KPI、课程主题色卡片、标题同行实验语义胶囊、完成态内容弱化、下个有课日预告；「时空折叠」含过去日归档、已完成折叠条与回顾行、Hero 焦点卡（浅色曜石黑 / 暗色零描边炭灰 + 左侧 4dp 课程色竖条 + 极轻顶光）、无悬空尾线的时间轴；两套空态按今天/过去/未来切换副文案；保留非今日页右下角「回到今日」悬浮胶囊。
 - **课程详情页**：`CourseDetailScreen` 课程色 Hero、双列等高 Bento 时间/教室卡（1.18/0.82，教室「点击复制」）、无横线元数据卡 + 动态总周数周次光谱条（当前周刻度动态对齐、防碰撞）、单行底部操作区（宽编辑胶囊 + 54dp 无框中性圆面删除钮 + 危险红图标）；`CadenceRoot` 传入 `totalWeeks` / `actualWeek` 并将详情 Toast 底距调至 92dp。
@@ -106,3 +113,4 @@ adb install -r app\build\outputs\apk\release\app-release.apk
 - **2026-12-15**：跨 Agent 主题 / 动效 / 2×2 小组件刷新合入 `9ebdf51`；深链冷启动直达与返程收起对齐；流体云自愈验收通过。
 - **2026-12-16**：连续圆角 / 日期选择器 / 2×2 小组件重做；Space Grotesk、分段滑块物理与 `SEGMENT` 触感；作息模板列表与编辑弹窗对齐；弹窗退场快照化修复触控空窗；Release v34。
 - **2026-12-17**：容器变换多 Session 并行、临界阻尼弹簧（Enter `0.285s` / Exit `0.335s`，ELEGANT `1.18x`）、预测性返回边缘重影修复；4 款小组件日/夜双色；上下文菜单无底栏截帧 + `CourseContextGlassSurface`；Jelly / 跟手物理与 `motionPressScale` 重构；三阶段连体卡片 / 无横线 / 滚动触发顶栏边界重构；长按聚光双层描边；上述改动合入 `d50f2f4` 并推送 `main`；课程详情页精修、像素收口与主题切换容器残影修复；三 Tab `PagerSnap` 统一；Space Grotesk / Google Sans Flex 字体切换；今日页双版式精修与暗色 Chronos Hero 零描边重构；课程详情删除圆钮去描边；新建课程去描边、课表课程块零描边重设计、大圆角引导条适配与滚动顶部柔和渐隐；长按选中态右下角圆头白色角标；时空折叠已完成时段独立胶囊行重排；Release **1.6.6 / versionCode 61**，`227 tests / 35 classes` / 0 failures。
+- **2026-12-19**：全应用中文去 AI 味精简（`1.6.7`）；全站过渡动效补齐与周选择器迁移（`1.6.8`）；死代码清理与 `LinenCobaltComponents` 拆分减重 1,022 行（`1.6.9`）；`LinenSlider` 防误触横拖 + 步进微调、外观页三分栏与小组件样式页去壁纸重构（`1.6.10`）；顶部日期指示精修与今日页 7 日条指尖跟手拖选（`1.6.11–1.6.12`）；全局圣诞北欧冬日装扮、冬日课卡色族、4 款小组件联动与 120Hz 双层夹心预烘焙柔光飘雪层（含 10s 微风呼吸、切页扫风惯性与浅色课表顶栏轻雪幕，真机录屏验收通过）；Release **1.7.5 / versionCode 73**，`227 tests / 35 classes` / 0 failures。

@@ -27,7 +27,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
@@ -40,7 +39,6 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.Layout
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -62,6 +60,7 @@ import app.cadence.android.ui.components.JellyTouchSpec
 import app.cadence.android.ui.components.LinenPrimaryButton
 import app.cadence.android.ui.components.LinenPrimaryButtonTone
 import app.cadence.android.ui.components.LinenSecondaryTopBar
+import app.cadence.android.ui.components.rememberShowTopDivider
 import app.cadence.android.ui.components.LinenSegmentedPillRow
 import app.cadence.android.ui.components.linenBentoCardSurface
 import app.cadence.android.ui.components.linenEdgeArrivalHaptics
@@ -70,7 +69,6 @@ import app.cadence.android.ui.haptics.LocalLinenHaptics
 import app.cadence.android.ui.motion.ContainerMotionTokens
 import app.cadence.android.ui.motion.LocalContainerFlightProgress
 import app.cadence.android.ui.motion.LocalContainerHandlesBack
-import app.cadence.android.ui.theme.CadenceMotion
 import app.cadence.android.ui.theme.LinenCobaltRadius
 import app.cadence.android.ui.theme.LinenCobaltTypography
 import app.cadence.android.ui.theme.LinenCoursePalette
@@ -179,11 +177,13 @@ fun CourseDetailScreen(
     val roomText = activeItem.node.room.trim()
 
     // 课程强调色经矿物色盘浅/暗双模收敛，避免直接使用原始 HEX 导致暗色发泥
-    val courseStyle = remember(activeItem.course.colorHex, colors.isDark) {
+    val colorScheme = app.cadence.android.ui.theme.LocalColorScheme.current
+    val courseStyle = remember(activeItem.course.colorHex, colors.isDark, colorScheme) {
         LinenCoursePalette.resolveCardStyle(
             colorHex = activeItem.course.colorHex,
             isDark = colors.isDark,
             cardAlpha = 1f,
+            scheme = colorScheme,
         )
     }
     val accentBarColor = courseStyle.accentBar
@@ -203,10 +203,7 @@ fun CourseDetailScreen(
     }
 
     // 顶栏底线仅在内容离开顶部后淡入（6dp 阈值 + 绘制期读值）
-    val topDividerThresholdPx = with(LocalDensity.current) { 6.dp.toPx() }
-    val showTopDivider by remember(scrollState, topDividerThresholdPx) {
-        derivedStateOf { scrollState.value > topDividerThresholdPx }
-    }
+    val showTopDivider = rememberShowTopDivider(scrollState)
 
     Box(
         modifier = Modifier
@@ -531,7 +528,7 @@ private fun CourseDualInfoCards(
                 .padding(16.dp),
             verticalArrangement = Arrangement.Top,
         ) {
-            DetailLabel(icon = CadenceLineIcons.Clock, text = "上课时间")
+            DetailLabel(icon = CadenceLineIcons.Clock, text = "时间")
             Spacer(Modifier.height(16.dp))
             Column(modifier = Modifier.fillMaxWidth()) {
                 Text(
@@ -585,7 +582,7 @@ private fun CourseDualInfoCards(
                 .padding(16.dp),
             verticalArrangement = Arrangement.Top,
         ) {
-            DetailLabel(icon = CadenceLineIcons.LocationPin, text = "上课教室")
+            DetailLabel(icon = CadenceLineIcons.LocationPin, text = "教室")
             Spacer(Modifier.height(16.dp))
             Column(modifier = Modifier.fillMaxWidth()) {
                 Text(
@@ -602,7 +599,7 @@ private fun CourseDualInfoCards(
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Text(
-                            text = "点击复制",
+                            text = "复制",
                             color = colors.tertiary,
                             style = LinenCobaltTypography.rowSub.copy(
                                 fontSize = 12.sp,

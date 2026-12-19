@@ -11,7 +11,6 @@ import android.os.Build
 import android.os.SystemClock
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.spring
@@ -38,7 +37,6 @@ import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.PagerState
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -103,7 +101,11 @@ import app.cadence.android.reminder.ReminderScheduler
 import app.cadence.android.ui.appearance.AppearanceScreen
 import app.cadence.android.ui.components.CadenceLineIcons
 import app.cadence.android.ui.components.CadenceNavIcons
+import app.cadence.android.ui.components.ChristmasSnowField
+import app.cadence.android.ui.components.ChristmasSnowLayer
 import app.cadence.android.ui.components.ConfettiBurstOverlay
+import app.cadence.android.ui.components.LocalChristmasSnowBackdropActive
+import app.cadence.android.ui.components.rememberChristmasSnowController
 import app.cadence.android.ui.components.LinenBottomDockContentSpacer
 import app.cadence.android.ui.components.LinenBottomDockScrim
 import app.cadence.android.ui.components.LinenCollapsingTopBar
@@ -166,6 +168,8 @@ import app.cadence.android.ui.schedule.GlassMenuSwipeState
 import app.cadence.android.ui.schedule.LocalActiveContextMenuAnchorKey
 import app.cadence.android.ui.schedule.TodayLayoutStyle
 import app.cadence.android.ui.schedule.TodayScheduleScreen
+import app.cadence.android.ui.schedule.WeekPickerBottomSheet
+import app.cadence.android.ui.schedule.WeekPickerSheetRequest
 import app.cadence.android.ui.schedule.WeekScheduleScreen
 import app.cadence.android.ui.swap.SwapScreen
 import app.cadence.android.ui.widget.WidgetHubScreen
@@ -186,7 +190,6 @@ import app.cadence.android.widget.TodayListWidgetReceiver
 import app.cadence.android.widget.WeekGridWidgetReceiver
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -268,6 +271,7 @@ fun CadenceRoot(
     onMotionSpeedChange: (MotionSpeedPreset) -> Unit,
     onTodayLayoutStyleChange: (TodayLayoutStyle) -> Unit,
     onNotificationGuideCompleted: () -> Unit,
+    onChristmasSnowEnabledChange: (Boolean) -> Unit,
 ) {
     val colors = LocalLinenColors.current
     val haptics = LocalLinenHaptics.current
@@ -496,12 +500,27 @@ fun CadenceRoot(
         }
     }
     var showQuickScheduleSheet by remember { mutableStateOf(false) }
+    var weekPickerRequest by remember { mutableStateOf<WeekPickerSheetRequest?>(null) }
+    var lastWeekPickerRequest by remember { mutableStateOf<WeekPickerSheetRequest?>(null) }
+    if (weekPickerRequest != null) {
+        lastWeekPickerRequest = weekPickerRequest
+    }
+    val stableOpenWeekPicker = remember {
+        { req: WeekPickerSheetRequest -> weekPickerRequest = req }
+    }
     var activeToast by remember { mutableStateOf<LinenToastMessage?>(null) }
     var nextToastId by remember { mutableLongStateOf(1L) }
     var courseActionMenuTarget by remember { mutableStateOf<CourseActionMenuTarget?>(null) }
     var courseMenuRequestJob by remember { mutableStateOf<Job?>(null) }
     var nextCourseMenuId by remember { mutableLongStateOf(1L) }
     var confettiTrigger by remember { mutableIntStateOf(0) }
+    val snowController = rememberChristmasSnowController(
+        enabled = uiState.preferences.christmasSnowEnabled,
+        horizontalPageProvider = {
+            tabPagerState.currentPage + tabPagerState.currentPageOffsetFraction
+        },
+        scheduleTabIndex = TAB_SCHEDULE,
+    )
     val glassMenuSwipeState = remember { GlassMenuSwipeState() }
     val isGlassMenuActiveState = rememberUpdatedState(courseActionMenuTarget != null)
     val menuDragReboundSpring = remember(effectiveMotionSpeed) {
@@ -664,18 +683,18 @@ fun CadenceRoot(
             coroutineScope.launch { ReminderScheduler.scheduleNext(context) }
             if (liveUpdateSupported && !guidePromotedGranted) {
                 haptics.confirm()
-                showToast("通知权限已开启，继续开启流体云权限即可展示状态栏胶囊", false)
+                showToast("通知已开启，再开流体云权限即可显示胶囊", false)
             } else {
                 haptics.confirm()
                 showNotificationGuide = false
                 onNotificationGuideCompleted()
-                showToast("流体云上课提醒已开启", false)
+                showToast("上课提醒已开启", false)
             }
         } else {
             haptics.reject()
             showNotificationGuide = false
             onNotificationGuideCompleted()
-            showToast("未授予通知权限，可随时在「设置 → 流体云上课提醒」中开启", true)
+            showToast("未开启通知，可在「设置 → 上课提醒」中开启", true)
         }
     }
 
@@ -1196,7 +1215,16 @@ fun CadenceRoot(
                         }
                         .background(colors.paper),
                 ) {
+                    // 双层夹心·背景主雪层（占 ~83%）：位于暖纸底与 3-Tab 卡片之间，穿过卡片间隙与留白，完全不遮字
+                    ChristmasSnowField(
+                        controller = snowController,
+                        layer = ChristmasSnowLayer.BACKGROUND,
+                        modifier = Modifier.fillMaxSize(),
+                    )
                     // 3 个主 Tab 全量常驻（beyondViewportPageCount = 2），切「设置」或回「今日」零建树、零销毁嵌套 Pager
+                    CompositionLocalProvider(
+                        LocalChristmasSnowBackdropActive provides (snowController.isActive > 0.5f),
+                    ) {
                     HorizontalPager(
                         state = tabPagerState,
                         userScrollEnabled = canSwipeToSchedule,
@@ -1233,6 +1261,7 @@ fun CadenceRoot(
                                 onOpenCourseDetail = stableOpenCourseDetailFromWeek,
                                 onRequestCourseMenu = requestCourseMenu,
                                 onSwitchScheduleHint = stableOpenScheduleSheet,
+                                onRequestOpenWeekPicker = stableOpenWeekPicker,
                             )
 
                             TAB_SETTINGS -> SettingsTab(
@@ -1251,6 +1280,7 @@ fun CadenceRoot(
                             )
                             }
                         }
+                    }
                     }
                     }
                 }
@@ -1363,7 +1393,7 @@ fun CadenceRoot(
                         onCopyRoom = { room ->
                             context.getSystemService(ClipboardManager::class.java)
                                 ?.setPrimaryClip(ClipData.newPlainText("教室", room))
-                            showToast("已复制教室：$room", false)
+                            showToast("已复制：$room", false)
                         },
                         onAnchorInvalidated = { primaryController.invalidateAnchor() },
                         totalWeeks = (uiState.activeSchedule?.totalWeeks ?: 16).coerceAtLeast(1),
@@ -1380,7 +1410,7 @@ fun CadenceRoot(
                             onBack = dismissPrimary,
                             onSelectSchedule = { id ->
                                 onSelectSchedule(id)
-                                showToast("已切换当前课表", false)
+                                showToast("已切换课表", false)
                             },
                             onSaveSchedule = { entity, switchToIt ->
                                 onSaveSchedule(entity, switchToIt) { msg -> showToast(msg, false) }
@@ -1407,7 +1437,7 @@ fun CadenceRoot(
                             onBack = dismissPrimary,
                             onBindTemplateToActiveSchedule = { templateId ->
                                 onBindTemplateToActiveSchedule(templateId) {
-                                    showToast("已绑定到当前课表", false)
+                                    showToast("已应用到当前课表", false)
                                 }
                             },
                             onSaveTemplate = { template, slots ->
@@ -1416,7 +1446,7 @@ fun CadenceRoot(
                             onDeleteTemplate = { template ->
                                 onDeleteTemplate(template) { result ->
                                     result.fold(
-                                        onSuccess = { showToast("已删除模板「${template.name}」", false) },
+                                        onSuccess = { showToast("已删除「${template.name}」", false) },
                                         onFailure = { e ->
                                             haptics.reject()
                                             showToast(e.message ?: "删除失败", true)
@@ -1435,12 +1465,12 @@ fun CadenceRoot(
                                 onBack = dismissPrimary,
                                 onSaveSwap = { swap ->
                                     onSaveSwap(swap) {
-                                        showToast("调休规则已生效", false)
+                                        showToast("调休已保存", false)
                                     }
                                 },
                                 onDeleteSwap = { swapId ->
                                     onDeleteSwap(swapId) {
-                                        showToast("已移除调休记录", false)
+                                        showToast("已删除调休", false)
                                     }
                                 },
                                 onValidationError = { msg -> showToast(msg, true) },
@@ -1459,11 +1489,13 @@ fun CadenceRoot(
                                 themeMode = uiState.preferences.themeMode,
                                 colorScheme = uiState.preferences.colorScheme,
                                 displayFont = uiState.preferences.displayFont,
+                                christmasSnowEnabled = uiState.preferences.christmasSnowEnabled,
                                 onBack = dismissPrimary,
                                 onUpdateSchedule = onUpdateScheduleDirect,
                                 onThemeModeChange = onThemeModeChange,
                                 onColorSchemeChange = onColorSchemeChange,
                                 onDisplayFontChange = onDisplayFontChange,
+                                onChristmasSnowEnabledChange = onChristmasSnowEnabledChange,
                                 onToast = showToast,
                             )
                         }
@@ -1555,7 +1587,7 @@ fun CadenceRoot(
                 activeScheduleId = uiState.activeSchedule?.id,
                 onSelectSchedule = { id ->
                     onSelectSchedule(id)
-                    showToast("已切换当前课表", false)
+                    showToast("已切换课表", false)
                 },
                 onOpenFullManager = {
                     primaryController.open(
@@ -1567,6 +1599,25 @@ fun CadenceRoot(
                 },
                 onDismiss = { showQuickScheduleSheet = false },
             )
+
+            // 周次选择底部抽屉（与全局 LinenModalBottomSheet 统一物理弹簧、快照退场与预测性返回）
+            val activeWeekPicker = lastWeekPickerRequest
+            if (activeWeekPicker != null) {
+                WeekPickerBottomSheet(
+                    visible = weekPickerRequest != null,
+                    totalWeeks = activeWeekPicker.totalWeeks,
+                    selectedWeek = activeWeekPicker.selectedWeek,
+                    currentWeekInfo = activeWeekPicker.currentWeekInfo,
+                    onSelectWeek = activeWeekPicker.onSelectWeek,
+                    onBackToCurrentWeek = activeWeekPicker.onBackToCurrentWeek,
+                    onDismiss = { weekPickerRequest = null },
+                    onDismissFinished = {
+                        if (weekPickerRequest == null) {
+                            lastWeekPickerRequest = null
+                        }
+                    },
+                )
+            }
 
         // 长按课程卡/课块：一次性模糊背景快照 + 冷雾玻璃动作菜单（低于模态对话框与 Toast 层级）
         CourseGlassActionMenuOverlay(
@@ -1617,7 +1668,7 @@ fun CadenceRoot(
             onCopyRoom = { room ->
                 context.getSystemService(ClipboardManager::class.java)
                     ?.setPrimaryClip(ClipData.newPlainText("教室", room))
-                showToast("已复制教室：$room", false)
+                showToast("已复制：$room", false)
             },
             onDelete = { primary -> pendingDeleteItem = primary },
             modifier = Modifier.zIndex(9f),
@@ -1645,7 +1696,7 @@ fun CadenceRoot(
             },
             confirmButton = {
                 LinenSecondaryButton(
-                    text = if (targetCourseNodeCount > 1) "删除整门课" else "确认删除",
+                    text = if (targetCourseNodeCount > 1) "删除整门课" else "删除",
                     isDanger = true,
                     onClick = {
                         val item = targetDelete ?: return@LinenSecondaryButton
@@ -1663,14 +1714,14 @@ fun CadenceRoot(
             if (targetDelete != null && targetCourseNodeCount > 1) {
                 val slotDesc = "${WeekRangeFormatter.dayOfWeekFullLabel(targetDelete.node.dayOfWeek)} 第 ${targetDelete.startNode}-${targetDelete.endNode} 节"
                 LinenSecondaryButton(
-                    text = "仅删除当前时段（$slotDesc）",
+                    text = "仅删除本时段（$slotDesc）",
                     onClick = {
                         haptics.confirm()
                         pendingDeleteItem = null
                         primaryController.invalidateAnchor()
                         onDeleteCourseNode(targetDelete.course.id, targetDelete.node.id) {
                             primaryController.dismiss()
-                            showToast("已删除该上课时段", false)
+                            showToast("已删除该时段", false)
                         }
                     },
                     modifier = Modifier.fillMaxWidth(),
@@ -1685,7 +1736,7 @@ fun CadenceRoot(
                 showNotificationGuide = false
                 onNotificationGuideCompleted()
             },
-            title = "开启流体云上课提醒",
+            title = "开启上课提醒",
             modifier = Modifier.zIndex(10f),
             dismissButton = {
                 LinenSecondaryButton(
@@ -1699,7 +1750,7 @@ fun CadenceRoot(
             },
             confirmButton = {
                 LinenPrimaryButton(
-                    text = if (!guideNotifGranted) "立即开启" else "去开流体云权限",
+                    text = if (!guideNotifGranted) "开启" else "开启流体云权限",
                     onClick = {
                         haptics.click()
                         if (!guideNotifGranted) {
@@ -1739,13 +1790,13 @@ fun CadenceRoot(
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Text(
-                            text = "系统通知权限",
+                            text = "通知权限",
                             color = colors.ink,
                             style = LinenCobaltTypography.rowLabel,
                             modifier = Modifier.weight(1f),
                         )
                         LinenStatusBadge(
-                            text = if (guideNotifGranted) "已开启" else "待开启",
+                            text = if (guideNotifGranted) "已开启" else "未开启",
                             tone = if (guideNotifGranted) {
                                 LinenStatusBadgeTone.SUCCESS
                             } else {
@@ -1759,13 +1810,13 @@ fun CadenceRoot(
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             Text(
-                                text = "流体云 / 实况通知权限",
+                                text = "流体云 / 实况通知",
                                 color = colors.ink,
                                 style = LinenCobaltTypography.rowLabel,
                                 modifier = Modifier.weight(1f),
                             )
                             LinenStatusBadge(
-                                text = if (guidePromotedGranted) "已开启" else "待开启",
+                                text = if (guidePromotedGranted) "已开启" else "未开启",
                                 tone = if (guidePromotedGranted) {
                                     LinenStatusBadgeTone.SUCCESS
                                 } else {
@@ -1778,7 +1829,14 @@ fun CadenceRoot(
             }
         }
 
-        // 钴蓝单色彩带撒花叠加层（PDF 导入 / 备份恢复成功触发，减弱动态效果自动跳过）
+        // 双层夹心·前景极稀失焦层（占 ~17%）：大柔光雪粒极低透明轻掠底栏深绿胶囊与卡片边缘，零遮字
+        ChristmasSnowField(
+            controller = snowController,
+            layer = ChristmasSnowLayer.FOREGROUND,
+            modifier = Modifier.fillMaxSize(),
+        )
+
+        // 彩带 / 圣诞雪花撒花叠加层（PDF 导入 / 备份恢复成功触发，减弱动态效果自动跳过）
         ConfettiBurstOverlay(
             trigger = confettiTrigger,
             modifier = Modifier.fillMaxSize(),
@@ -2159,10 +2217,10 @@ private fun SettingsTab(
                     Spacer(Modifier.height(LinenCobaltSpacing.cardListVerticalPadding))
                     LinenListRow(
                         icon = CadenceLineIcons.Bell,
-                        label = "流体云上课提醒",
+                        label = "上课提醒",
                         trailingText = if (uiState.activeSchedule?.reminderEnabled == true) {
                             val mins = uiState.activeSchedule.reminderMinutesBefore.coerceIn(0, 30)
-                            if (mins == 0) "开课时弹出" else "提前 $mins 分钟"
+                            if (mins == 0) "准时提醒" else "提前 $mins 分钟"
                         } else {
                             "已关闭"
                         },

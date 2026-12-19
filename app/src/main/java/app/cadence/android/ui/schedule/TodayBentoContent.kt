@@ -5,8 +5,6 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
@@ -85,13 +83,22 @@ internal fun TodayAmbientGlow(
     modifier: Modifier = Modifier,
 ) {
     val colors = LocalLinenColors.current
+    val isChristmas = app.cadence.android.ui.theme.LocalColorScheme.current ==
+        app.cadence.android.ui.theme.LinenColorScheme.CHRISTMAS
     val effectiveSpeed = rememberEffectiveMotionSpeed()
     val reducedMotion = rememberReducedMotion()
     val minutes = nowTime.hour * 60 + nowTime.minute
-    val targetColor = when {
-        minutes < 11 * 60 -> colors.warning.copy(alpha = if (colors.isDark) 0.10f else 0.16f)
-        minutes < 17 * 60 -> colors.secondary.copy(alpha = if (colors.isDark) 0.05f else 0.035f)
-        else -> colors.cobalt.copy(alpha = if (colors.isDark) 0.14f else 0.10f)
+    val targetColor = if (isChristmas) {
+        when {
+            minutes < 17 * 60 -> Color(0xFFD6A24C).copy(alpha = if (colors.isDark) 0.12f else 0.14f)
+            else -> colors.cobalt.copy(alpha = if (colors.isDark) 0.16f else 0.11f)
+        }
+    } else {
+        when {
+            minutes < 11 * 60 -> colors.warning.copy(alpha = if (colors.isDark) 0.10f else 0.16f)
+            minutes < 17 * 60 -> colors.secondary.copy(alpha = if (colors.isDark) 0.05f else 0.035f)
+            else -> colors.cobalt.copy(alpha = if (colors.isDark) 0.14f else 0.10f)
+        }
     }
     val glowColor by animateColorAsState(
         targetValue = targetColor,
@@ -211,16 +218,16 @@ internal fun TodayBentoBody(
         }
     }
 
-    val specTitle = if (isToday) "今日节奏光谱" else "当日节奏光谱"
-    val kpi1Label = if (isToday) "今日堂数" else "当日堂数"
+    val specTitle = "课程分布"
+    val kpi1Label = "课程数"
     val kpi3Value: String
     val kpi3Label: String
     val kpi3Small: Boolean
     when (dayRelation) {
         TodayDayRelation.TODAY -> {
             if (remainingPeriods <= 0) {
-                kpi3Label = "今日状态"
-                kpi3Value = "已完结"
+                kpi3Label = "状态"
+                kpi3Value = "已结束"
                 kpi3Small = true
             } else {
                 kpi3Label = "剩余课时"
@@ -230,11 +237,11 @@ internal fun TodayBentoBody(
         }
         TodayDayRelation.PAST -> {
             kpi3Label = "状态"
-            kpi3Value = "已完结"
+            kpi3Value = "已结束"
             kpi3Small = true
         }
         TodayDayRelation.FUTURE -> {
-            kpi3Label = "首节时间"
+            kpi3Label = "首节"
             kpi3Value = uiCourses.firstOrNull()?.startClock ?: "--:--"
             kpi3Small = true
         }
@@ -543,11 +550,13 @@ private fun TodayBentoCourseCard(
         label = "bentoCourseContentAlpha",
     )
     val isLab = course.isLab
-    val courseStyle = remember(course.item.course.colorHex, colors.isDark) {
+    val colorScheme = app.cadence.android.ui.theme.LocalColorScheme.current
+    val courseStyle = remember(course.item.course.colorHex, colors.isDark, colorScheme) {
         LinenCoursePalette.resolveCardStyle(
             colorHex = course.item.course.colorHex,
             isDark = colors.isDark,
             cardAlpha = 1f,
+            scheme = colorScheme,
         )
     }
     val courseAccent = courseStyle.accentBar

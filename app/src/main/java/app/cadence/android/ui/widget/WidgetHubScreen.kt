@@ -3,12 +3,17 @@ package app.cadence.android.ui.widget
 import android.appwidget.AppWidgetManager
 import android.content.ComponentName
 import android.content.Intent
-import androidx.activity.compose.BackHandler
-import app.cadence.android.ui.motion.LocalContainerHandlesBack
+import app.cadence.android.ui.components.rememberShowTopDivider
+import app.cadence.android.ui.motion.CadenceSubScreenBackHandler
+import app.cadence.android.ui.theme.CadenceMotion
+import app.cadence.android.ui.theme.cadenceExpandEnter
+import app.cadence.android.ui.theme.cadenceShrinkExit
+import app.cadence.android.ui.theme.rememberCadenceSizeSpec
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -20,7 +25,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
@@ -30,7 +34,6 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -39,16 +42,11 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.zIndex
 import androidx.glance.appwidget.GlanceAppWidgetManager
 import androidx.glance.appwidget.state.getAppWidgetState
 import androidx.glance.state.PreferencesGlanceStateDefinition
@@ -56,7 +54,6 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import app.cadence.android.ui.components.CadenceLineIcons
-import app.cadence.android.ui.components.LinenBackButton
 import app.cadence.android.ui.components.LinenCardActionButton
 import app.cadence.android.ui.components.LinenCardActionTone
 import app.cadence.android.ui.components.LinenCompactTonalButton
@@ -71,7 +68,6 @@ import app.cadence.android.ui.components.linenEdgeArrivalHaptics
 import app.cadence.android.ui.haptics.LocalLinenHaptics
 import app.cadence.android.ui.theme.LinenCobaltRadius
 import app.cadence.android.ui.theme.LinenCobaltSpacing
-import app.cadence.android.ui.theme.LinenCobaltStroke
 import app.cadence.android.ui.theme.LinenCobaltTypography
 import app.cadence.android.ui.theme.LocalLinenColors
 import app.cadence.android.widget.DualDayWidgetReceiver
@@ -103,9 +99,7 @@ fun WidgetHubScreen(
     onBack: () -> Unit,
     onToast: (String, Boolean) -> Unit,
 ) {
-    if (!LocalContainerHandlesBack.current) {
-        BackHandler(onBack = onBack)
-    }
+    CadenceSubScreenBackHandler(onBack = onBack)
 
     val colors = LocalLinenColors.current
     val haptics = LocalLinenHaptics.current
@@ -113,10 +107,7 @@ fun WidgetHubScreen(
     val lifecycleOwner = LocalLifecycleOwner.current
     val scope = rememberCoroutineScope()
     val scrollState = rememberScrollState()
-    val topDividerThresholdPx = with(LocalDensity.current) { 6.dp.toPx() }
-    val showTopDivider by remember(scrollState, topDividerThresholdPx) {
-        derivedStateOf { scrollState.value > topDividerThresholdPx }
-    }
+    val showTopDivider = rememberShowTopDivider(scrollState)
     var reloadTrigger by remember { mutableIntStateOf(0) }
     var activeInstancesMap by remember { mutableStateOf<Map<Class<*>, List<ActiveWidgetInstance>>>(emptyMap()) }
 
@@ -139,25 +130,25 @@ fun WidgetHubScreen(
     val catalog = remember {
         listOf(
             WidgetCatalogEntry(
-                title = "下一节聚焦卡",
+                title = "下一节",
                 sizeTag = "2 × 2",
                 previewKind = WidgetPreviewKind.FOCUS_2X2,
                 receiverClass = FocusNextWidgetReceiver::class.java,
             ),
             WidgetCatalogEntry(
-                title = "今日日程列表",
+                title = "今日课程",
                 sizeTag = "4 × 2",
                 previewKind = WidgetPreviewKind.TODAY_LIST_4X2,
                 receiverClass = TodayListWidgetReceiver::class.java,
             ),
             WidgetCatalogEntry(
-                title = "今明双列卡",
+                title = "今明课程",
                 sizeTag = "4 × 2",
                 previewKind = WidgetPreviewKind.DUAL_DAY_4X2,
                 receiverClass = DualDayWidgetReceiver::class.java,
             ),
             WidgetCatalogEntry(
-                title = "整周课表网格",
+                title = "整周课表",
                 sizeTag = "4 × 4",
                 previewKind = WidgetPreviewKind.WEEK_GRID_4X4,
                 receiverClass = WeekGridWidgetReceiver::class.java,
@@ -203,7 +194,7 @@ fun WidgetHubScreen(
             }.getOrDefault(false)
             if (requested) {
                 haptics.confirm()
-                onToast("已向桌面发起添加「${entry.title}」请求", false)
+                onToast("已请求添加到桌面", false)
                 scope.launch {
                     delay(1500)
                     reloadTrigger++
@@ -212,7 +203,7 @@ fun WidgetHubScreen(
             }
         }
         haptics.tick()
-        onToast("请长按手机桌面空白处 → 添加小组件 → 找到「Cadence」", false)
+        onToast("长按桌面空白处，在「小组件」中添加 Cadence", false)
     }
 
     Column(
@@ -233,7 +224,7 @@ fun WidgetHubScreen(
                             WidgetRefreshHelper.refreshAll(context)
                             WidgetUpdateScheduler.scheduleNextTick(context)
                             haptics.confirm()
-                            onToast("已刷新桌面小组件", false)
+                            onToast("已刷新小组件", false)
                         }
                     },
                 )
@@ -253,10 +244,15 @@ fun WidgetHubScreen(
                 modifier = Modifier.widthIn(max = 560.dp).fillMaxWidth(),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
+                val sizeSpec = rememberCadenceSizeSpec()
                 catalog.forEach { entry ->
                     val instances = activeInstancesMap[entry.receiverClass].orEmpty()
                     LinenGroupedCard(clipContent = false) {
-                        Column(modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp)) {
+                        Column(
+                            modifier = Modifier
+                                .animateContentSize(animationSpec = sizeSpec)
+                                .padding(horizontal = 14.dp, vertical = 12.dp),
+                        ) {
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
                                 verticalAlignment = Alignment.CenterVertically,
@@ -281,7 +277,7 @@ fun WidgetHubScreen(
                                         if (instances.isNotEmpty()) {
                                             // 数量计数走中性纯文字，不再与激活/成功态争夺视觉权重
                                             LinenStatusBadge(
-                                                text = "已添 ${instances.size}",
+                                                text = "${instances.size} 个",
                                                 tone = LinenStatusBadgeTone.NEUTRAL,
                                             )
                                         }
@@ -311,41 +307,47 @@ fun WidgetHubScreen(
                                 }
                             }
 
-                            if (instances.size > 1) {
-                                Spacer(Modifier.height(12.dp))
-                                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                                    instances.forEachIndexed { idx, inst ->
-                                        val alphaPct = (inst.config.backgroundAlpha * 100).roundToInt()
-                                        Row(
-                                            modifier = Modifier
-                                                .fillMaxWidth()
-                                                .background(colors.well, LinenCobaltRadius.ControlShape)
-                                                .clickable(role = Role.Button) {
-                                                    openWidgetConfig(inst.appWidgetId)
-                                                }
-                                                .padding(horizontal = 12.dp, vertical = 9.dp),
-                                            verticalAlignment = Alignment.CenterVertically,
-                                        ) {
-                                            Icon(
-                                                imageVector = CadenceLineIcons.Tune,
-                                                contentDescription = null,
-                                                tint = colors.secondary,
-                                                modifier = Modifier.size(16.dp),
-                                            )
-                                            Spacer(Modifier.width(8.dp))
-                                            Text(
-                                                text = "实例 #${idx + 1} · ${inst.config.themeMode.label} $alphaPct%",
-                                                color = colors.ink,
-                                                style = LinenCobaltTypography.rowLabel,
-                                                maxLines = 1,
-                                                overflow = TextOverflow.Ellipsis,
-                                                modifier = Modifier.weight(1f),
-                                            )
-                                            Text(
-                                                text = "调整样式",
-                                                color = colors.cobalt,
-                                                style = LinenCobaltTypography.caption.copy(fontWeight = FontWeight.SemiBold),
-                                            )
+                            AnimatedVisibility(
+                                visible = instances.size > 1,
+                                enter = cadenceExpandEnter(CadenceMotion.Spatial.Compact),
+                                exit = cadenceShrinkExit(CadenceMotion.Spatial.Compact),
+                            ) {
+                                Column {
+                                    Spacer(Modifier.height(12.dp))
+                                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                        instances.forEachIndexed { idx, inst ->
+                                            val alphaPct = (inst.config.backgroundAlpha * 100).roundToInt()
+                                            Row(
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .background(colors.well, LinenCobaltRadius.ControlShape)
+                                                    .clickable(role = Role.Button) {
+                                                        openWidgetConfig(inst.appWidgetId)
+                                                    }
+                                                    .padding(horizontal = 12.dp, vertical = 9.dp),
+                                                verticalAlignment = Alignment.CenterVertically,
+                                            ) {
+                                                Icon(
+                                                    imageVector = CadenceLineIcons.Tune,
+                                                    contentDescription = null,
+                                                    tint = colors.secondary,
+                                                    modifier = Modifier.size(16.dp),
+                                                )
+                                                Spacer(Modifier.width(8.dp))
+                                                Text(
+                                                    text = "第 ${idx + 1} 个 · ${inst.config.themeMode.label} $alphaPct%",
+                                                    color = colors.ink,
+                                                    style = LinenCobaltTypography.rowLabel,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis,
+                                                    modifier = Modifier.weight(1f),
+                                                )
+                                                Text(
+                                                    text = "样式",
+                                                    color = colors.cobalt,
+                                                    style = LinenCobaltTypography.caption.copy(fontWeight = FontWeight.SemiBold),
+                                                )
+                                            }
                                         }
                                     }
                                 }

@@ -4,7 +4,6 @@ import app.cadence.android.data.local.db.entity.CourseWithNodes
 import app.cadence.android.data.local.db.entity.ScheduleSwapEntity
 import app.cadence.android.data.local.db.entity.ScheduleTableEntity
 import app.cadence.android.data.local.db.entity.TimeSlotEntity
-import app.cadence.android.domain.model.CourseConflictGroup
 import app.cadence.android.domain.model.TermPhase
 import app.cadence.android.domain.usecase.BuildWeekGridUseCase
 import app.cadence.android.domain.usecase.CalculateCurrentWeekUseCase

@@ -6,10 +6,16 @@ import android.content.Intent
 import android.net.Uri
 import android.os.Build
 import android.provider.Settings
-import androidx.activity.compose.BackHandler
-import app.cadence.android.ui.motion.LocalContainerHandlesBack
+import app.cadence.android.ui.components.rememberShowTopDivider
+import app.cadence.android.ui.motion.CadenceSubScreenBackHandler
+import app.cadence.android.ui.theme.CadenceMotion
+import app.cadence.android.ui.theme.cadenceExpandEnter
+import app.cadence.android.ui.theme.cadenceScaleFadeEnter
+import app.cadence.android.ui.theme.cadenceScaleFadeExit
+import app.cadence.android.ui.theme.cadenceShrinkExit
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -20,8 +26,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.statusBarsPadding
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -29,7 +33,6 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -39,12 +42,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.zIndex
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -58,7 +56,6 @@ import app.cadence.android.reminder.LiveUpdatePhase
 import app.cadence.android.reminder.ReminderScheduler
 import app.cadence.android.reminder.UpcomingClassReminder
 import app.cadence.android.ui.components.CadenceLineIcons
-import app.cadence.android.ui.components.LinenBackButton
 import app.cadence.android.ui.components.LinenGroupedCard
 import app.cadence.android.ui.components.LinenListRow
 import app.cadence.android.ui.components.LinenRuledSectionHead
@@ -73,7 +70,6 @@ import app.cadence.android.ui.haptics.LocalLinenHaptics
 import app.cadence.android.ui.theme.ContinuousRoundedCornerShape
 import app.cadence.android.ui.theme.DisplayFontFamily
 import app.cadence.android.ui.theme.LinenCobaltSpacing
-import app.cadence.android.ui.theme.LinenCobaltStroke
 import app.cadence.android.ui.theme.LinenCobaltTypography
 import app.cadence.android.ui.theme.LocalLinenColors
 import kotlinx.coroutines.launch
@@ -108,9 +104,7 @@ fun ReminderSettingsScreen(
     onUpdateSchedule: (ScheduleTableEntity) -> Unit,
     onToast: (String, Boolean) -> Unit,
 ) {
-    if (!LocalContainerHandlesBack.current) {
-        BackHandler(onBack = onBack)
-    }
+    CadenceSubScreenBackHandler(onBack = onBack)
 
     val colors = LocalLinenColors.current
     val haptics = LocalLinenHaptics.current
@@ -118,10 +112,7 @@ fun ReminderSettingsScreen(
     val lifecycleOwner = LocalLifecycleOwner.current
     val scope = rememberCoroutineScope()
     val scrollState = rememberScrollState()
-    val topDividerThresholdPx = with(LocalDensity.current) { 6.dp.toPx() }
-    val showTopDivider by remember(scrollState, topDividerThresholdPx) {
-        derivedStateOf { scrollState.value > topDividerThresholdPx }
-    }
+    val showTopDivider = rememberShowTopDivider(scrollState)
     val liveUpdateSupported = remember { ReminderScheduler.isLiveUpdateSupported() }
 
     var notifGranted by remember { mutableStateOf(ReminderScheduler.hasNotificationPermission(context)) }
@@ -172,7 +163,7 @@ fun ReminderSettingsScreen(
         if (granted) {
             haptics.confirm()
             if (liveUpdateSupported && !promotedGranted) {
-                onToast("通知权限已开启，建议再开启下方「流体云权限」以展示胶囊", false)
+                onToast("通知已开启，再开下方流体云权限即可显示胶囊", false)
             } else {
                 onToast("通知权限已开启", false)
             }
@@ -182,7 +173,7 @@ fun ReminderSettingsScreen(
             }
         } else {
             haptics.reject()
-            onToast("未授予通知权限，流体云提醒将无法弹出", true)
+            onToast("未开启通知权限，无法提醒", true)
         }
     }
 
@@ -210,7 +201,7 @@ fun ReminderSettingsScreen(
             .background(colors.paper),
     ) {
         LinenSecondaryTopBar(
-            title = "流体云上课提醒",
+            title = "上课提醒",
             onBack = onBack,
             showDivider = showTopDivider,
         )
@@ -226,11 +217,11 @@ fun ReminderSettingsScreen(
         ) {
             Column(modifier = Modifier.widthIn(max = 560.dp).fillMaxWidth()) {
                 // 1. 流体云提醒开关与精简分段提前量选择（0/5/10/15/20/30 分）
-                LinenRuledSectionHead(title = "流体云提醒")
+                LinenRuledSectionHead(title = "提醒")
                 LinenGroupedCard(clipContent = false) {
                     LinenSwitchRow(
                         icon = CadenceLineIcons.LivePulse,
-                        label = "开启流体云提醒",
+                        label = "开启上课提醒",
                         checked = schedule.reminderEnabled,
                         modifier = Modifier.clip(
                             ContinuousRoundedCornerShape(topStart = 24.dp, topEnd = 24.dp),
@@ -240,9 +231,9 @@ fun ReminderSettingsScreen(
                                 if (!notifGranted && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
                                     notifPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
                                 } else if (liveUpdateSupported && !promotedGranted) {
-                                    onToast("已开启，请在下方打开「流体云 / 实况通知权限」以展示顶部胶囊", false)
+                                    onToast("已开启，再开下方流体云权限即可显示胶囊", false)
                                 } else if (!liveUpdateSupported) {
-                                    onToast("当前系统低于 Android 16，将自动展示进度条实况通知", false)
+                                    onToast("当前系统不支持胶囊，将以进度通知显示", false)
                                 }
                             }
                             onUpdateSchedule(schedule.copy(reminderEnabled = enabled))
@@ -268,13 +259,13 @@ fun ReminderSettingsScreen(
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             Text(
-                                text = "提前提醒时间",
+                                text = "提前提醒",
                                 color = colors.ink,
                                 style = LinenCobaltTypography.rowLabel,
                                 modifier = Modifier.weight(1f),
                             )
                             Text(
-                                text = if (draftLeadMinutes == 0) "开课时（0 分钟）" else "提前 $draftLeadMinutes 分钟",
+                                text = if (draftLeadMinutes == 0) "准时" else "提前 $draftLeadMinutes 分钟",
                                 color = colors.cobalt,
                                 fontFamily = DisplayFontFamily,
                                 fontSize = 13.sp,
@@ -296,7 +287,7 @@ fun ReminderSettingsScreen(
                 Spacer(Modifier.height(LinenCobaltSpacing.sectionGap))
 
                 // 2. 下一次流体云预告
-                LinenRuledSectionHead(title = "下次实况")
+                LinenRuledSectionHead(title = "下次提醒")
                 LinenGroupedCard {
                     Column(modifier = Modifier.padding(LinenCobaltSpacing.cardPadding)) {
                         val upcoming = nextReminder
@@ -306,40 +297,52 @@ fun ReminderSettingsScreen(
                         ) {
                             Text(
                                 text = when {
-                                    !schedule.reminderEnabled -> "流体云提醒已关闭"
+                                    !schedule.reminderEnabled -> "提醒已关闭"
                                     upcoming != null -> upcoming.courseName
-                                    else -> "未来 14 天内暂无待提醒课程"
+                                    else -> "近 14 天暂无课程"
                                 },
                                 color = colors.ink,
                                 style = LinenCobaltTypography.cardTitle,
                                 modifier = Modifier.weight(1f),
                             )
-                            if (schedule.reminderEnabled && upcoming != null) {
+                            AnimatedVisibility(
+                                visible = schedule.reminderEnabled && upcoming != null,
+                                enter = cadenceScaleFadeEnter(0.90f),
+                                exit = cadenceScaleFadeExit(0.90f),
+                            ) {
                                 LinenStatusBadge(text = "已预约", tone = LinenStatusBadgeTone.SUCCESS)
                             }
                         }
-                        if (schedule.reminderEnabled && upcoming != null) {
-                            Spacer(Modifier.height(6.dp))
-                            val dayStr = WeekRangeFormatter.dayOfWeekFullLabel(upcoming.classStartDateTime.dayOfWeek.value)
-                            val (firstLine, secondLine) = CourseCardFormatter.formatNextReminderLines(
-                                triggerDateLabel = upcoming.triggerDateTime.format(triggerDateFmt),
-                                dayOfWeekFullLabel = dayStr,
-                                triggerTimeLabel = upcoming.triggerDateTime.format(triggerTimeFmt),
-                                leadMinutes = draftLeadMinutes,
-                                classStartTimeLabel = upcoming.startTimeText,
-                                rawRoom = upcoming.room,
-                            )
-                            Text(
-                                text = firstLine,
-                                color = colors.secondary,
-                                style = LinenCobaltTypography.rowSub,
-                            )
-                            Spacer(Modifier.height(2.dp))
-                            Text(
-                                text = secondLine,
-                                color = colors.secondary,
-                                style = LinenCobaltTypography.rowSub,
-                            )
+                        AnimatedVisibility(
+                            visible = schedule.reminderEnabled && upcoming != null,
+                            enter = cadenceExpandEnter(CadenceMotion.Spatial.Compact),
+                            exit = cadenceShrinkExit(CadenceMotion.Spatial.Compact),
+                        ) {
+                            if (upcoming != null) {
+                                Column {
+                                    Spacer(Modifier.height(6.dp))
+                                    val dayStr = WeekRangeFormatter.dayOfWeekFullLabel(upcoming.classStartDateTime.dayOfWeek.value)
+                                    val (firstLine, secondLine) = CourseCardFormatter.formatNextReminderLines(
+                                        triggerDateLabel = upcoming.triggerDateTime.format(triggerDateFmt),
+                                        dayOfWeekFullLabel = dayStr,
+                                        triggerTimeLabel = upcoming.triggerDateTime.format(triggerTimeFmt),
+                                        leadMinutes = draftLeadMinutes,
+                                        classStartTimeLabel = upcoming.startTimeText,
+                                        rawRoom = upcoming.room,
+                                    )
+                                    Text(
+                                        text = firstLine,
+                                        color = colors.secondary,
+                                        style = LinenCobaltTypography.rowSub,
+                                    )
+                                    Spacer(Modifier.height(2.dp))
+                                    Text(
+                                        text = secondLine,
+                                        color = colors.secondary,
+                                        style = LinenCobaltTypography.rowSub,
+                                    )
+                                }
+                            }
                         }
                     }
                 }
@@ -353,7 +356,7 @@ fun ReminderSettingsScreen(
                     LinenListRow(
                         icon = CadenceLineIcons.Bell,
                         label = "通知权限",
-                        trailingText = if (notifGranted) "已授权" else "点击授权",
+                        trailingText = if (notifGranted) "已开启" else "去开启",
                         trailingStatusColor = if (notifGranted) colors.success else colors.warning,
                         trailingDotColor = if (notifGranted) colors.success else colors.warning,
                         onClick = {
@@ -367,7 +370,7 @@ fun ReminderSettingsScreen(
                     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.BAKLAVA) {
                         LinenListRow(
                             icon = CadenceLineIcons.BellRing,
-                            label = "流体云 / 实况通知权限",
+                            label = "流体云 / 实况通知",
                             trailingText = if (promotedGranted) "已开启" else "去开启",
                             trailingStatusColor = if (promotedGranted) colors.success else colors.warning,
                             trailingDotColor = if (promotedGranted) colors.success else colors.warning,
@@ -377,8 +380,8 @@ fun ReminderSettingsScreen(
                     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
                         LinenListRow(
                             icon = CadenceLineIcons.AlarmClock,
-                            label = "精确闹钟权限",
-                            trailingText = if (exactGranted) "精准模式" else "降级模式 · 去开启",
+                            label = "精确闹钟",
+                            trailingText = if (exactGranted) "已开启" else "去开启",
                             trailingStatusColor = if (exactGranted) colors.success else colors.warning,
                             trailingDotColor = if (exactGranted) colors.success else colors.warning,
                             onClick = {
@@ -395,7 +398,7 @@ fun ReminderSettingsScreen(
                 Spacer(Modifier.height(14.dp))
                 // 降级为 Secondary 微边框扁平按钮，不抢上方核心开关的视觉焦点
                 LinenSecondaryButton(
-                    text = "预览流体云实况（即将上课）",
+                    text = "发送测试提醒",
                     leadingIcon = CadenceLineIcons.PlayOutline,
                     onClick = {
                         if (!notifGranted && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
@@ -410,19 +413,19 @@ fun ReminderSettingsScreen(
                             promotedGranted = ReminderScheduler.canPostPromotedNotifications(context)
                             if (!res.posted) {
                                 haptics.reject()
-                                onToast("发送失败，请先开启系统通知权限", true)
+                                onToast("请先开启通知权限", true)
                             } else {
                                 testLiveUpdateActive = true
                                 haptics.confirm()
                                 val msg = when {
                                     !res.supportedOnOs ->
-                                        "已发送实况进度预览（系统低于 Android 16，无胶囊形态）"
+                                        "已发送测试通知"
                                     res.canPostPromoted && res.hasPromotableCharacteristics ->
-                                        "流体云测试已发出，可点下方切换体验「上课中」态"
+                                        "已发送，可点下方切换上课中"
                                     !res.canPostPromoted ->
-                                        "已发出测试通知，但未获「流体云/实况通知」权限，请先在上方开启"
+                                        "已发送，开启上方流体云权限后可显示胶囊"
                                     else ->
-                                        "测试通知已发出（系统未标记实况特征，已降级展示）"
+                                        "已发送（系统未启用实况形态）"
                                 }
                                 onToast(msg, false)
                             }
@@ -430,38 +433,44 @@ fun ReminderSettingsScreen(
                     },
                     modifier = Modifier.fillMaxWidth(),
                 )
-                if (testLiveUpdateActive) {
-                    Spacer(Modifier.height(10.dp))
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
-                    ) {
-                        LinenSecondaryButton(
-                            text = "切为「上课中」态",
-                            onClick = {
-                                val res = ReminderScheduler.sendTestLiveUpdateNotification(
-                                    context = context,
-                                    scheduleId = schedule.id,
-                                    upcoming = nextReminder,
-                                    phase = LiveUpdatePhase.IN_CLASS,
-                                )
-                                if (res.posted) {
-                                    haptics.confirm()
-                                    onToast("已原地推进为「上课中」进度态", false)
-                                }
-                            },
-                            modifier = Modifier.weight(1f),
-                        )
-                        LinenSecondaryButton(
-                            text = "收回测试",
-                            onClick = {
-                                haptics.click()
-                                ReminderScheduler.cancelTestLiveUpdate(context)
-                                testLiveUpdateActive = false
-                                onToast("已收回测试实况通知", false)
-                            },
-                            modifier = Modifier.weight(1f),
-                        )
+                AnimatedVisibility(
+                    visible = testLiveUpdateActive,
+                    enter = cadenceExpandEnter(CadenceMotion.Spatial.Compact),
+                    exit = cadenceShrinkExit(CadenceMotion.Spatial.Compact),
+                ) {
+                    Column {
+                        Spacer(Modifier.height(10.dp))
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        ) {
+                            LinenSecondaryButton(
+                                text = "切为上课中",
+                                onClick = {
+                                    val res = ReminderScheduler.sendTestLiveUpdateNotification(
+                                        context = context,
+                                        scheduleId = schedule.id,
+                                        upcoming = nextReminder,
+                                        phase = LiveUpdatePhase.IN_CLASS,
+                                    )
+                                    if (res.posted) {
+                                        haptics.confirm()
+                                        onToast("已切换为上课中", false)
+                                    }
+                                },
+                                modifier = Modifier.weight(1f),
+                            )
+                            LinenSecondaryButton(
+                                text = "关闭测试",
+                                onClick = {
+                                    haptics.click()
+                                    ReminderScheduler.cancelTestLiveUpdate(context)
+                                    testLiveUpdateActive = false
+                                    onToast("已关闭测试", false)
+                                },
+                                modifier = Modifier.weight(1f),
+                            )
+                        }
                     }
                 }
             }

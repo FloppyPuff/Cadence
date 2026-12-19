@@ -121,7 +121,7 @@ class CadenceMotionTest {
             MotionSpeedPreset.entries,
         )
         assertEquals(
-            listOf("迅捷", "丝滑", "优雅"),
+            listOf("快", "标准", "慢"),
             MotionSpeedPreset.entries.map { it.label },
         )
     }

@@ -1,5 +1,10 @@
 package app.cadence.android.ui.schedule
 
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
@@ -12,7 +17,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.PagerState
@@ -64,7 +68,6 @@ import app.cadence.android.ui.motion.SharedMotionKeys
 import app.cadence.android.ui.motion.rememberEffectiveMotionSpeed
 import app.cadence.android.ui.theme.CadenceMotion
 import app.cadence.android.ui.theme.LinenCobaltSpacing
-import app.cadence.android.ui.theme.LinenCobaltTypography
 import app.cadence.android.ui.theme.LocalLinenColors
 import app.cadence.android.ui.theme.rememberReducedMotion
 import kotlinx.coroutines.Job
@@ -338,10 +341,11 @@ fun TodayScheduleScreen(
         }
     }
 
+    val snowBackdropActive = app.cadence.android.ui.components.LocalChristmasSnowBackdropActive.current
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(colors.paper),
+            .background(if (snowBackdropActive) androidx.compose.ui.graphics.Color.Transparent else colors.paper),
     ) {
         // C 版式专属晨昏微光：固定绘制在页面顶部的内容层之下，不随日程滚动
         if (layoutStyle == TodayLayoutStyle.BENTO) {
@@ -561,6 +565,16 @@ private fun DaySchedulePageContent(
         }
     }
 
+    val effectiveSpeed = rememberEffectiveMotionSpeed()
+    val reducedMotion = rememberReducedMotion()
+    val contentModeKey = when {
+        dayResult == null -> "loading"
+        dayResult.isDayOff -> "day_off"
+        todayCourses.isEmpty() -> "empty"
+        layoutStyle == TodayLayoutStyle.CHRONOS -> "chronos"
+        else -> "bento"
+    }
+
     Column(
         modifier = modifier
             .onGloballyPositioned { coords ->
@@ -577,54 +591,73 @@ private fun DaySchedulePageContent(
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         Column(modifier = Modifier.widthIn(max = 560.dp).fillMaxWidth()) {
-            if (dayResult == null) {
-                // 冷启动首帧未就绪：日期块已固定在上方，内容区自然留白
-            } else {
-                TodaySwapBanner(dayResult)
-                when {
-                    dayResult.isDayOff -> TodayDayOffCard(
-                        isToday = isToday,
-                        reason = dayResult.swapReason,
-                    )
+            AnimatedContent(
+                targetState = contentModeKey,
+                transitionSpec = {
+                    if (reducedMotion) {
+                        fadeIn(tween(CadenceMotion.REDUCED_MOTION_FADE_MS)) togetherWith
+                            fadeOut(tween(CadenceMotion.REDUCED_MOTION_FADE_MS))
+                    } else {
+                        fadeIn(
+                            CadenceMotion.Effects.enterSpec(effectiveSpeed, CadenceMotion.Spatial.Compact),
+                        ) togetherWith fadeOut(
+                            CadenceMotion.Effects.exitSpec(effectiveSpeed, CadenceMotion.Spatial.Compact),
+                        )
+                    }
+                },
+                label = "todayDayModeTransition",
+            ) { mode ->
+                Column(modifier = Modifier.fillMaxWidth()) {
+                    if (mode == "loading" || dayResult == null) {
+                        // 冷启动首帧未就绪：日期块已固定在上方，内容区自然留白
+                    } else {
+                        TodaySwapBanner(dayResult)
+                        when (mode) {
+                            "day_off" -> TodayDayOffCard(
+                                isToday = isToday,
+                                reason = dayResult.swapReason,
+                            )
 
-                    todayCourses.isEmpty() -> {
-                        TodayEmptyCard(dayRelation = dayRelation)
-                        val preview = nextClassDayPreview
-                        if (preview != null) {
-                            Spacer(Modifier.height(16.dp))
-                            TodayNextClassPreviewSection(
-                                label = "下个有课日",
-                                date = preview.date,
-                                firstCourse = preview.firstCourse,
-                                courseCount = preview.courseCount,
+                            "empty" -> {
+                                TodayEmptyCard(dayRelation = dayRelation)
+                                val preview = nextClassDayPreview
+                                if (preview != null) {
+                                    Spacer(Modifier.height(16.dp))
+                                    TodayNextClassPreviewSection(
+                                        label = "下个有课日",
+                                        date = preview.date,
+                                        firstCourse = preview.firstCourse,
+                                        courseCount = preview.courseCount,
+                                        onJumpToDate = onJumpToDate,
+                                    )
+                                }
+                            }
+
+                            "chronos" -> TodayChronosBody(
+                                pageDate = pageDate,
+                                dayRelation = dayRelation,
+                                uiCourses = todayCourses,
+                                nowTime = nowTime,
+                                sourceTag = sourceTag,
+                                viewportClipProvider = listViewportProvider,
+                                tomorrowDate = tomorrowDate,
+                                tomorrowCourses = tomorrowCourses,
+                                onOpenCourseDetail = onOpenCourseDetail,
+                                onRequestCourseMenu = onRequestCourseMenu,
                                 onJumpToDate = onJumpToDate,
+                            )
+
+                            else -> TodayBentoBody(
+                                dayRelation = dayRelation,
+                                uiCourses = todayCourses,
+                                nowTime = nowTime,
+                                sourceTag = sourceTag,
+                                viewportClipProvider = listViewportProvider,
+                                onOpenCourseDetail = onOpenCourseDetail,
+                                onRequestCourseMenu = onRequestCourseMenu,
                             )
                         }
                     }
-
-                    layoutStyle == TodayLayoutStyle.CHRONOS -> TodayChronosBody(
-                        pageDate = pageDate,
-                        dayRelation = dayRelation,
-                        uiCourses = todayCourses,
-                        nowTime = nowTime,
-                        sourceTag = sourceTag,
-                        viewportClipProvider = listViewportProvider,
-                        tomorrowDate = tomorrowDate,
-                        tomorrowCourses = tomorrowCourses,
-                        onOpenCourseDetail = onOpenCourseDetail,
-                        onRequestCourseMenu = onRequestCourseMenu,
-                        onJumpToDate = onJumpToDate,
-                    )
-
-                    else -> TodayBentoBody(
-                        dayRelation = dayRelation,
-                        uiCourses = todayCourses,
-                        nowTime = nowTime,
-                        sourceTag = sourceTag,
-                        viewportClipProvider = listViewportProvider,
-                        onOpenCourseDetail = onOpenCourseDetail,
-                        onRequestCourseMenu = onRequestCourseMenu,
-                    )
                 }
             }
         }

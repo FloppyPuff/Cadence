@@ -74,6 +74,7 @@ class MainActivity : ComponentActivity() {
                     onMotionSpeedChange = viewModel::setMotionSpeed,
                     onTodayLayoutStyleChange = viewModel::setTodayLayoutStyle,
                     onNotificationGuideCompleted = viewModel::markNotificationGuideCompleted,
+                    onChristmasSnowEnabledChange = viewModel::setChristmasSnowEnabled,
                 )
             }
         }

@@ -48,7 +48,7 @@ class DefaultScheduleSeeder @Inject constructor(
 
     companion object {
         const val DEFAULT_TEMPLATE_NAME = "默认作息"
-        const val DEFAULT_SCHEDULE_NAME = "我的第一个课表"
+        const val DEFAULT_SCHEDULE_NAME = "我的课表"
 
         val DEFAULT_SLOTS: List<Pair<String, String>> = listOf(
             "08:00" to "08:45",

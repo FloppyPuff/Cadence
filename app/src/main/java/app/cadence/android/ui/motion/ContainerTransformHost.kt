@@ -1,5 +1,6 @@
 package app.cadence.android.ui.motion
 
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.PredictiveBackHandler
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
@@ -12,7 +13,6 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
-import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableFloatStateOf
@@ -74,6 +74,17 @@ import kotlin.math.sin
  * 二级页在无内部子态（弹窗/内嵌子页）时据此不注册冗余 `BackHandler`，确保 `PredictiveBackHandler` 位于栈顶。
  */
 val LocalContainerHandlesBack = staticCompositionLocalOf { false }
+
+/**
+ * 二级页统一返回键接管：仅在未被 [ContainerTransformHost] 托管时注册普通 `BackHandler`，
+ * 避免遮蔽根级 `PredictiveBackHandler` 的预测性返回手势。
+ */
+@Composable
+fun CadenceSubScreenBackHandler(onBack: () -> Unit) {
+    if (!LocalContainerHandlesBack.current) {
+        BackHandler(onBack = onBack)
+    }
+}
 
 /**
  * 详情页底部操作栏独立进退的绘制期进度读取器：
@@ -242,8 +253,6 @@ internal class ContainerTransformSession<T : Any>(
         if (!closing || isSimpleFadeMode) return p
         return ContainerMotionTokens.computeClosingVisualProgress(p)
     }
-
-    internal fun displayVisualProgress(): Float = visualProgress(displayFlightProgress(), isClosing)
 
     internal fun capturedLayerFor(entry: ContainerTransformEntry<T>): GraphicsLayer? =
         themeRefreshedSourceLayer ?: entry.capturedLayer ?: lateSourceCapturedLayer
@@ -1281,9 +1290,6 @@ class ContainerTransformController<T : Any>(
                 }
             }
         }
-
-    private val topSession: ContainerTransformSession<T>?
-        get() = sessions.lastOrNull()
 
     internal val activeSession: ContainerTransformSession<T>?
         get() = sessions.lastOrNull()?.takeIf { it.currentEntry != null && !it.isClosing }

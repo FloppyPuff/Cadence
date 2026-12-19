@@ -44,10 +44,10 @@ object ScheduleBackupSerializer {
     fun decode(rawJson: String): Result<ScheduleBackupPayload> = runCatching {
         val payload = json.decodeFromString(ScheduleBackupPayload.serializer(), rawJson)
         require(payload.schemaVersion in 1..ScheduleBackupPayload.CURRENT_SCHEMA_VERSION) {
-            "不支持的备份格式版本：v${payload.schemaVersion}"
+            "不支持的备份版本（v${payload.schemaVersion}）"
         }
         require(payload.templates.isNotEmpty() && payload.schedules.isNotEmpty()) {
-            "备份文件缺少有效的作息模板或课表数据"
+            "备份文件数据不完整"
         }
         payload
     }

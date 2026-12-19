@@ -28,6 +28,7 @@ import app.cadence.android.ui.theme.LinenCoursePalette
 import app.cadence.android.ui.motion.MotionSpeedPreset
 import app.cadence.android.ui.schedule.TodayLayoutStyle
 import app.cadence.android.ui.theme.LinenThemeMode
+import app.cadence.android.widget.WidgetRefreshHelper
 import app.cadence.android.widget.WidgetUpdateScheduler
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.flow.Flow
@@ -186,7 +187,7 @@ class ScheduleRepositoryImpl @Inject constructor(
     override suspend fun deleteScheduleSafely(schedule: ScheduleTableEntity): Result<Unit> {
         val all = scheduleDao.getAll()
         if (all.size <= 1) {
-            return Result.failure(IllegalStateException("至少需要保留一个课表"))
+            return Result.failure(IllegalStateException("至少保留一个课表"))
         }
         val activeId = prefsDataStore.preferencesFlow.first().activeScheduleId
         scheduleDao.delete(schedule)
@@ -256,12 +257,12 @@ class ScheduleRepositoryImpl @Inject constructor(
     override suspend fun deleteTemplateSafely(template: TimeTableTemplateEntity): Result<Unit> {
         val total = templateDao.countTemplates()
         if (total <= 1) {
-            return Result.failure(IllegalStateException("至少需要保留一套作息模板"))
+            return Result.failure(IllegalStateException("至少保留一套作息"))
         }
         val boundCount = scheduleDao.countSchedulesUsingTemplate(template.id)
         if (boundCount > 0) {
             return Result.failure(
-                IllegalStateException("有 $boundCount 个课表正在使用该模板，请先切换课表作息后再删除"),
+                IllegalStateException("有 $boundCount 个课表正在使用，请先切换后再删"),
             )
         }
         templateDao.deleteTemplate(template)
@@ -481,6 +482,7 @@ class ScheduleRepositoryImpl @Inject constructor(
 
     override suspend fun setColorScheme(scheme: LinenColorScheme) {
         prefsDataStore.setColorScheme(scheme)
+        runCatching { WidgetRefreshHelper.refreshAll(appContext) }
     }
 
     override suspend fun setDisplayFont(font: LinenDisplayFont) {
@@ -501,5 +503,9 @@ class ScheduleRepositoryImpl @Inject constructor(
 
     override suspend fun setNotificationGuideCompleted(completed: Boolean) {
         prefsDataStore.setNotificationGuideCompleted(completed)
+    }
+
+    override suspend fun setChristmasSnowEnabled(enabled: Boolean) {
+        prefsDataStore.setChristmasSnowEnabled(enabled)
     }
 }

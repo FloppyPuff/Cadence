@@ -9,16 +9,17 @@ import androidx.datastore.preferences.core.stringPreferencesKey
 
 enum class WidgetThemeMode(val label: String) {
     FOLLOW_SYSTEM("跟随系统"),
-    PAPER_LIGHT("纸感浅色"),
-    OBSIDIAN_DARK("极夜深色"),
+    PAPER_LIGHT("浅色"),
+    OBSIDIAN_DARK("深色"),
     MATERIAL_YOU("动态取色"),
     CUSTOM_ALPHA("半透明"),
+    CHRISTMAS("圣诞"),
 }
 
 enum class WidgetTextColorMode(val label: String) {
     AUTO("自动"),
-    FORCE_LIGHT("强制浅字"),
-    FORCE_DARK("强制深字"),
+    FORCE_LIGHT("浅色"),
+    FORCE_DARK("深色"),
 }
 
 object WidgetPrefsKeys {

@@ -15,6 +15,7 @@ import app.cadence.android.data.local.db.entity.ScheduleSwapEntity
 import app.cadence.android.data.local.db.entity.ScheduleTableEntity
 import app.cadence.android.data.local.db.entity.TimeSlotEntity
 import app.cadence.android.data.local.prefs.UserPreferencesDataStore
+import app.cadence.android.ui.theme.LinenColorScheme
 import dagger.hilt.EntryPoint
 import dagger.hilt.InstallIn
 import dagger.hilt.android.EntryPointAccessors
@@ -35,6 +36,7 @@ data class LoadedWidgetSource(
     val courses: List<CourseWithNodes>,
     val swaps: List<ScheduleSwapEntity>,
     val timeSlots: List<TimeSlotEntity>,
+    val appColorScheme: LinenColorScheme = LinenColorScheme.SOFT_BENTO,
 )
 
 object WidgetDataLoader {
@@ -53,7 +55,7 @@ object WidgetDataLoader {
 
         val targetId = if (config.scheduleId > 0L) config.scheduleId else prefs.activeScheduleId
         val schedule = targetId?.let { scheduleDao.getById(it) } ?: scheduleDao.getFirst()
-            ?: return LoadedWidgetSource(null, emptyList(), emptyList(), emptyList())
+            ?: return LoadedWidgetSource(null, emptyList(), emptyList(), emptyList(), prefs.colorScheme)
 
         val courses = db.courseDao().getCoursesWithNodes(schedule.id)
         val swaps = db.scheduleSwapDao().getBySchedule(schedule.id)
@@ -65,6 +67,7 @@ object WidgetDataLoader {
             courses = courses,
             swaps = swaps,
             timeSlots = timeSlots,
+            appColorScheme = prefs.colorScheme,
         )
     }
 }

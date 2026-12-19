@@ -162,10 +162,10 @@ object ReminderScheduler {
         if (manager.getNotificationChannel(CHANNEL_ID_LIVE_UPDATE) == null) {
             val liveChannel = NotificationChannel(
                 CHANNEL_ID_LIVE_UPDATE,
-                "上课流体云提醒",
+                "上课提醒",
                 NotificationManager.IMPORTANCE_HIGH,
             ).apply {
-                description = "课前与上课中的状态栏流体云胶囊与实况进度通知"
+                description = "课前提醒与上课进度通知"
                 enableVibration(true)
             }
             manager.createNotificationChannel(liveChannel)

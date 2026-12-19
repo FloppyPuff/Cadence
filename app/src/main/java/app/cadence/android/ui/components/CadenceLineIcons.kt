@@ -142,23 +142,6 @@ object CadenceLineIcons {
         }
     }
 
-    /** 主按钮加号（1.75dp） */
-    val PlusBold: ImageVector by lazy {
-        lineIcon("CadenceLinePlusBold") {
-            path(
-                stroke = SolidColor(Color.Black),
-                strokeLineWidth = 1.75f,
-                strokeLineCap = StrokeCap.Round,
-                strokeLineJoin = StrokeJoin.Round,
-            ) {
-                moveTo(12f, 5.25f)
-                verticalLineTo(18.75f)
-                moveTo(5.25f, 12f)
-                horizontalLineTo(18.75f)
-            }
-        }
-    }
-
     /** 勾选（1.5dp） */
     val Check: ImageVector by lazy {
         lineIcon("CadenceLineCheck") {
@@ -268,28 +251,6 @@ object CadenceLineIcons {
                 moveTo(12f, 7.6f)
                 verticalLineTo(12.2f)
                 lineTo(15.2f, 14.1f)
-            }
-        }
-    }
-
-    /** 调休与放假（循环调换日历） */
-    val SwapCalendar: ImageVector by lazy {
-        lineIcon("CadenceLineSwapCalendar") {
-            strokePath {
-                moveTo(17.2f, 4.4f)
-                lineTo(19.8f, 7f)
-                lineTo(17.2f, 9.6f)
-                moveTo(4.6f, 11.2f)
-                verticalLineTo(9.4f)
-                curveTo(4.6f, 8.07f, 5.67f, 7f, 7f, 7f)
-                horizontalLineTo(19.5f)
-                moveTo(6.8f, 19.6f)
-                lineTo(4.2f, 17f)
-                lineTo(6.8f, 14.4f)
-                moveTo(19.4f, 12.8f)
-                verticalLineTo(14.6f)
-                curveTo(19.4f, 15.93f, 18.33f, 17f, 17f, 17f)
-                horizontalLineTo(4.5f)
             }
         }
     }
@@ -809,7 +770,6 @@ object CadenceLineIcons {
         Info
         Plus
         Minus
-        PlusBold
         Check
         Edit
         Copy
@@ -817,7 +777,6 @@ object CadenceLineIcons {
         CalendarToday
         CalendarCheck
         Clock
-        SwapCalendar
         ArrowsSwap
         Palette
         Widgets
@@ -845,5 +804,30 @@ object CadenceLineIcons {
         AlarmClock
         PlayOutline
         MotionSpeed
+        Snowflake
+    }
+
+    /** 线性雪花图标（圣诞飘雪开关） */
+    val Snowflake: ImageVector by lazy {
+        lineIcon("CadenceLineSnowflake") {
+            strokePath {
+                // 垂直主轴
+                moveTo(12f, 3.5f)
+                verticalLineTo(20.5f)
+                // 左上到右下对角轴
+                moveTo(4.6f, 7.75f)
+                lineTo(19.4f, 16.25f)
+                // 右上到左下对角轴
+                moveTo(19.4f, 7.75f)
+                lineTo(4.6f, 16.25f)
+                // 上下小分叉
+                moveTo(9.8f, 5.6f)
+                lineTo(12f, 7.5f)
+                lineTo(14.2f, 5.6f)
+                moveTo(9.8f, 18.4f)
+                lineTo(12f, 16.5f)
+                lineTo(14.2f, 18.4f)
+            }
+        }
     }
 }

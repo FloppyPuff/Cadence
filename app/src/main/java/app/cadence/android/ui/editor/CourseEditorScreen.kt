@@ -1,7 +1,14 @@
 package app.cadence.android.ui.editor
 
-import androidx.activity.compose.BackHandler
-import app.cadence.android.ui.motion.LocalContainerHandlesBack
+import app.cadence.android.ui.components.rememberShowTopDivider
+import app.cadence.android.ui.motion.CadenceSubScreenBackHandler
+import app.cadence.android.ui.theme.CadenceMotion
+import app.cadence.android.ui.theme.animateCadenceColorAsState
+import app.cadence.android.ui.theme.cadenceScaleFadeEnter
+import app.cadence.android.ui.theme.cadenceScaleFadeExit
+import app.cadence.android.ui.theme.rememberCadenceSizeSpec
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -18,7 +25,6 @@ import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
@@ -34,7 +40,6 @@ import androidx.compose.material.icons.rounded.Remove
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateListOf
@@ -43,14 +48,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.zIndex
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
@@ -66,7 +65,6 @@ import app.cadence.android.domain.util.CourseNoteFormatter
 import app.cadence.android.domain.util.WeekRangeFormatter
 import app.cadence.android.ui.components.JellyInteractive
 import app.cadence.android.ui.components.JellyTouchSpec
-import app.cadence.android.ui.components.LinenBackButton
 import app.cadence.android.ui.components.LinenFormCaption
 import app.cadence.android.ui.components.LinenGroupedCard
 import app.cadence.android.ui.components.LinenPill
@@ -82,7 +80,6 @@ import app.cadence.android.ui.theme.ContinuousRoundedCornerShape
 import app.cadence.android.ui.theme.DisplayFontFamily
 import app.cadence.android.ui.theme.LinenCobaltRadius
 import app.cadence.android.ui.theme.LinenCobaltSpacing
-import app.cadence.android.ui.theme.LinenCobaltStroke
 import app.cadence.android.ui.theme.LinenCobaltTypography
 import app.cadence.android.ui.theme.LinenCoursePalette
 import app.cadence.android.ui.theme.LinenUiFont
@@ -117,9 +114,7 @@ fun CourseEditorScreen(
     onValidationError: (String) -> Unit,
     onSaveCourse: (CourseEntity, List<CourseTimeNodeEntity>) -> Unit,
 ) {
-    if (!LocalContainerHandlesBack.current) {
-        BackHandler(onBack = onBack)
-    }
+    CadenceSubScreenBackHandler(onBack = onBack)
 
     val colors = LocalLinenColors.current
     val haptics = LocalLinenHaptics.current
@@ -189,10 +184,7 @@ fun CourseEditorScreen(
         }
     }
 
-    val topDividerThresholdPx = with(LocalDensity.current) { 6.dp.toPx() }
-    val showTopDivider by remember(scrollState, topDividerThresholdPx) {
-        derivedStateOf { scrollState.value > topDividerThresholdPx }
-    }
+    val showTopDivider = rememberShowTopDivider(scrollState)
 
     fun attemptSave() {
         val trimmedName = name.trim()
@@ -203,19 +195,19 @@ fun CourseEditorScreen(
         }
         if (drafts.isEmpty()) {
             haptics.reject()
-            onValidationError("请至少保留一个上课时段")
+            onValidationError("至少保留一个时段")
             return
         }
         val emptyWeeksIdx = drafts.indexOfFirst { it.weeks.isEmpty() }
         if (emptyWeeksIdx >= 0) {
             haptics.reject()
-            onValidationError("时段 ${emptyWeeksIdx + 1} 尚未选择上课周次")
+            onValidationError("时段 ${emptyWeeksIdx + 1} 未选周次")
             return
         }
         val parsedCredit = creditText.trim().takeIf { it.isNotEmpty() }?.toFloatOrNull()
         if (creditText.trim().isNotEmpty() && parsedCredit == null) {
             haptics.reject()
-            onValidationError("学分格式不正确，请输入数字")
+            onValidationError("学分请填数字")
             return
         }
         val normalizedHex = normalizeHexOrFallback(colorHex)
@@ -332,7 +324,12 @@ fun CourseEditorScreen(
                     countText = "${drafts.size} 个时段",
                 )
 
-                Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                Column(
+                    modifier = Modifier.animateContentSize(
+                        animationSpec = rememberCadenceSizeSpec(CadenceMotion.Spatial.Surface),
+                    ),
+                    verticalArrangement = Arrangement.spacedBy(14.dp),
+                ) {
                     drafts.forEachIndexed { index, draft ->
                         TimeNodeEditorCard(
                             index = index,
@@ -353,7 +350,7 @@ fun CourseEditorScreen(
                 Spacer(Modifier.height(14.dp))
 
                 LinenSecondaryButton(
-                    text = "+ 添加上课时段",
+                    text = "+ 添加时段",
                     onClick = {
                         haptics.click()
                         val last = drafts.lastOrNull()
@@ -387,8 +384,9 @@ private fun CourseColorPalettePicker(
     onCustomHexChange: (String) -> Unit,
 ) {
     val colors = LocalLinenColors.current
+    val colorScheme = app.cadence.android.ui.theme.LocalColorScheme.current
     val rows = remember { LinenCoursePalette.presetHexColors.chunked(6) }
-    val previewStyle = LinenCoursePalette.resolveCardStyle(selectedHex, colors.isDark)
+    val previewStyle = LinenCoursePalette.resolveCardStyle(selectedHex, colors.isDark, scheme = colorScheme)
 
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         rows.forEach { rowHexes ->
@@ -398,7 +396,7 @@ private fun CourseColorPalettePicker(
             ) {
                 rowHexes.forEach { hex ->
                     val selected = hex.equals(selectedHex, ignoreCase = true)
-                    val swatchColor = LinenCoursePalette.parseHexColorOrDefault(hex)
+                    val swatchColor = LinenCoursePalette.resolveCardStyle(hex, colors.isDark, scheme = colorScheme).accentBar
                     val interaction = remember { MutableInteractionSource() }
 
                     Box(
@@ -452,23 +450,26 @@ private fun CourseColorPalettePicker(
                     mono = true,
                 )
             }
+            val previewContainerColor by animateCadenceColorAsState(previewStyle.container, label = "editorPreviewContainer")
+            val previewAccentColor by animateCadenceColorAsState(previewStyle.accentBar, label = "editorPreviewAccent")
+            val previewTitleColor by animateCadenceColorAsState(previewStyle.titleColor, label = "editorPreviewTitle")
             Row(
                 modifier = Modifier
                     .weight(0.55f)
                     .height(42.dp)
-                    .background(previewStyle.container, LinenCobaltRadius.FieldShape)
+                    .background(previewContainerColor, LinenCobaltRadius.FieldShape)
                     .padding(horizontal = 10.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Box(
                     modifier = Modifier
                         .size(width = 3.dp, height = 18.dp)
-                        .background(previewStyle.accentBar, CircleShape),
+                        .background(previewAccentColor, CircleShape),
                 )
                 Spacer(Modifier.width(8.dp))
                 Text(
-                    text = "卡片预览效果",
-                    color = previewStyle.titleColor,
+                    text = "卡片预览",
+                    color = previewTitleColor,
                     style = LinenCobaltTypography.rowSub.copy(fontWeight = FontWeight.SemiBold),
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
@@ -512,7 +513,11 @@ private fun TimeNodeEditorCard(
                     tone = LinenPillTone.COBALT,
                 )
                 Spacer(Modifier.weight(1f))
-                if (canRemove) {
+                AnimatedVisibility(
+                    visible = canRemove,
+                    enter = cadenceScaleFadeEnter(0.80f),
+                    exit = cadenceScaleFadeExit(0.80f),
+                ) {
                     JellyInteractive(
                         spec = JellyTouchSpec.CardAction,
                         shape = CircleShape,
@@ -527,7 +532,7 @@ private fun TimeNodeEditorCard(
                     ) {
                         Icon(
                             imageVector = Icons.Rounded.Close,
-                            contentDescription = "删除该时段",
+                            contentDescription = "删除时段",
                             tint = colors.danger,
                             modifier = Modifier.size(15.dp),
                         )
@@ -538,7 +543,7 @@ private fun TimeNodeEditorCard(
             Spacer(Modifier.height(14.dp))
 
             // 星期选择器
-            LinenFormCaption(text = "上课星期")
+            LinenFormCaption(text = "星期")
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -546,15 +551,18 @@ private fun TimeNodeEditorCard(
                 for (day in 1..7) {
                     val selected = draft.dayOfWeek == day
                     val interaction = remember { MutableInteractionSource() }
-                    val dayBg = when {
-                        selected && !colors.isDark -> colors.obsidian
-                        selected -> colors.invertedBg
-                        else -> colors.cardActionNeutralBg
-                    }
-                    val dayFg = when {
-                        selected -> colors.invertedInk
-                        else -> colors.text
-                    }
+                    val dayBg by animateCadenceColorAsState(
+                        when {
+                            selected && !colors.isDark -> colors.obsidian
+                            selected -> colors.invertedBg
+                            else -> colors.cardActionNeutralBg
+                        },
+                        label = "editorDayBg_$day",
+                    )
+                    val dayFg by animateCadenceColorAsState(
+                        if (selected) colors.invertedInk else colors.text,
+                        label = "editorDayFg_$day",
+                    )
                     Box(
                         modifier = Modifier
                             .weight(1f)
@@ -632,14 +640,14 @@ private fun TimeNodeEditorCard(
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
             ) {
                 Column(modifier = Modifier.weight(1f)) {
-                    LinenFormCaption(text = "上课地点")
+                    LinenFormCaption(text = "教室")
                     LinenTextInput(
                         value = draft.room,
                         onValueChange = { onChange(draft.copy(room = it)) },
                     )
                 }
                 Column(modifier = Modifier.weight(1f)) {
-                    LinenFormCaption(text = "授课教师")
+                    LinenFormCaption(text = "教师")
                     LinenTextInput(
                         value = draft.teacher,
                         onValueChange = { onChange(draft.copy(teacher = it)) },
@@ -655,7 +663,7 @@ private fun TimeNodeEditorCard(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text(
-                    text = "上课周次",
+                    text = "周次",
                     color = colors.secondary,
                     style = LinenCobaltTypography.caption,
                 )

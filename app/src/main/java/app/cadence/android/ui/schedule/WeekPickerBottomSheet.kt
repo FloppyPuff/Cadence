@@ -12,12 +12,10 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
@@ -29,7 +27,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.cadence.android.domain.model.CurrentWeekInfo
 import app.cadence.android.domain.model.TermPhase
-import app.cadence.android.ui.components.LinenBottomSheet
+import app.cadence.android.ui.components.LinenModalBottomSheet
 import app.cadence.android.ui.components.LinenPill
 import app.cadence.android.ui.components.LinenPillTone
 import app.cadence.android.ui.components.LinenPrimaryButton
@@ -40,22 +38,35 @@ import app.cadence.android.ui.theme.LinenCobaltRadius
 import app.cadence.android.ui.theme.LinenCobaltTypography
 import app.cadence.android.ui.theme.LocalLinenColors
 
-@OptIn(ExperimentalMaterial3Api::class)
+data class WeekPickerSheetRequest(
+    val totalWeeks: Int,
+    val selectedWeek: Int,
+    val currentWeekInfo: CurrentWeekInfo?,
+    val onSelectWeek: (Int) -> Unit,
+    val onBackToCurrentWeek: () -> Unit,
+)
+
 @Composable
 fun WeekPickerBottomSheet(
+    visible: Boolean,
     totalWeeks: Int,
     selectedWeek: Int,
     currentWeekInfo: CurrentWeekInfo?,
     onSelectWeek: (Int) -> Unit,
     onBackToCurrentWeek: () -> Unit,
     onDismiss: () -> Unit,
+    onDismissFinished: () -> Unit = {},
 ) {
     val colors = LocalLinenColors.current
     val haptics = LocalLinenHaptics.current
     val realCurrentWeek = currentWeekInfo?.displayWeek ?: 1
     val safeTotal = totalWeeks.coerceAtLeast(1)
 
-    LinenBottomSheet(onDismissRequest = onDismiss) {
+    LinenModalBottomSheet(
+        visible = visible,
+        onDismissRequest = onDismiss,
+        onDismissFinished = onDismissFinished,
+    ) {
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
@@ -68,9 +79,9 @@ fun WeekPickerBottomSheet(
                 )
                 Spacer(Modifier.height(2.dp))
                 val statusText = when (currentWeekInfo?.phase) {
-                    TermPhase.NOT_STARTED -> "尚未开学 · 距第 1 周还有 ${currentWeekInfo.daysUntilStart} 天"
-                    TermPhase.ENDED -> "本学期已结课 · 共 $safeTotal 周"
-                    else -> "当前处于第 $realCurrentWeek 周 · 共 $safeTotal 周"
+                    TermPhase.NOT_STARTED -> "未开学 · 距开学 ${currentWeekInfo.daysUntilStart} 天"
+                    TermPhase.ENDED -> "已结课 · 共 $safeTotal 周"
+                    else -> "当前第 $realCurrentWeek 周 · 共 $safeTotal 周"
                 }
                 Text(
                     text = statusText,

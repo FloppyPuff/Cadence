@@ -1,10 +1,14 @@
 package app.cadence.android.ui.components
 
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.snap
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -13,40 +17,53 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.changedToUpIgnoreConsumed
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.cadence.android.ui.haptics.LocalLinenHaptics
+import app.cadence.android.ui.motion.rememberEffectiveMotionSpeed
+import app.cadence.android.ui.theme.CadenceMotion
 import app.cadence.android.ui.theme.DisplayFontFamily
 import app.cadence.android.ui.theme.LinenCobaltTypography
 import app.cadence.android.ui.theme.LocalLinenColors
+import app.cadence.android.ui.theme.rememberReducedMotion
+import kotlin.math.abs
 import kotlin.math.roundToInt
 
 /**
- * Linen Cobalt 极简胶囊轨道滑块（无系统 Material 冗余光晕）。
- * 拖拽跨越整数刻度（或 [hapticBucketCount] 分桶）时触发一次 `TICK` 触感。
+ * Linen Cobalt 防误触胶囊轨道滑块：
+ * - **竖向滚动优先**：按下不立即消费事件、不跳变数值；仅当水平位移明确超过 `touchSlop` 且横向占比显著大于纵向时才锁定拖拽；
+ * - **相对位移拖调**：锁定横拖后从当前值平滑微调，杜绝手指轻碰轨道导致数值突变；
+ * - **可选 `− / +` 步进微调**：传入 [stepAmount] 时在数值两侧展示紧凑步进钮，支持零误触精准微调。
  */
 @Composable
 fun LinenSliderRow(
@@ -58,14 +75,29 @@ fun LinenSliderRow(
     modifier: Modifier = Modifier,
     onValueChangeFinished: (() -> Unit)? = null,
     hapticBucketCount: Int = 20,
+    stepAmount: Float? = null,
 ) {
     val colors = LocalLinenColors.current
     val haptics = LocalLinenHaptics.current
+    val reducedMotion = rememberReducedMotion()
+    val effectiveSpeed = rememberEffectiveMotionSpeed()
+    val currentValue by rememberUpdatedState(value)
     val currentOnValueChange by rememberUpdatedState(onValueChange)
     val currentOnFinished by rememberUpdatedState(onValueChangeFinished)
     val span = (valueRange.endInclusive - valueRange.start).coerceAtLeast(0.0001f)
     val fraction = ((value - valueRange.start) / span).coerceIn(0f, 1f)
     var lastBucket by remember { mutableIntStateOf((fraction * hapticBucketCount).roundToInt()) }
+    var isDragging by remember { mutableStateOf(false) }
+
+    val thumbScale by animateFloatAsState(
+        targetValue = if (isDragging) 1.18f else 1f,
+        animationSpec = if (reducedMotion) {
+            snap()
+        } else {
+            CadenceMotion.spatialSpec(CadenceMotion.Spatial.Micro, effectiveSpeed)
+        },
+        label = "sliderThumbScale",
+    )
 
     val isDark = colors.isDark
     val trackBg = colors.sliderTrackBg
@@ -88,17 +120,60 @@ fun LinenSliderRow(
                 style = LinenCobaltTypography.rowLabel,
                 modifier = Modifier.weight(1f),
             )
-            Text(
-                text = valueText,
-                color = colors.cobalt,
-                fontFamily = DisplayFontFamily,
-                fontSize = 13.sp,
-                fontWeight = FontWeight.SemiBold,
-                style = LinenCobaltTypography.countPill,
-            )
+            if (stepAmount != null && stepAmount > 0f) {
+                val epsilon = span * 0.001f
+                val canDecrease = value > valueRange.start + epsilon
+                val canIncrease = value < valueRange.endInclusive - epsilon
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    SliderStepButton(
+                        isPlus = false,
+                        enabled = canDecrease,
+                        contentDescription = "减小$label",
+                        onClick = {
+                            val next = (currentValue - stepAmount).coerceIn(valueRange.start, valueRange.endInclusive)
+                            haptics.tick()
+                            currentOnValueChange(next)
+                            currentOnFinished?.invoke()
+                        },
+                    )
+                    Text(
+                        text = valueText,
+                        color = colors.cobalt,
+                        fontFamily = DisplayFontFamily,
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        style = LinenCobaltTypography.countPill,
+                        textAlign = TextAlign.Center,
+                        modifier = Modifier.widthIn(min = 42.dp),
+                    )
+                    SliderStepButton(
+                        isPlus = true,
+                        enabled = canIncrease,
+                        contentDescription = "增大$label",
+                        onClick = {
+                            val next = (currentValue + stepAmount).coerceIn(valueRange.start, valueRange.endInclusive)
+                            haptics.tick()
+                            currentOnValueChange(next)
+                            currentOnFinished?.invoke()
+                        },
+                    )
+                }
+            } else {
+                Text(
+                    text = valueText,
+                    color = colors.cobalt,
+                    fontFamily = DisplayFontFamily,
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    style = LinenCobaltTypography.countPill,
+                )
+            }
         }
 
-        Spacer(Modifier.height(6.dp))
+        Spacer(Modifier.height(8.dp))
 
         Box(
             modifier = Modifier
@@ -114,32 +189,71 @@ fun LinenSliderRow(
                     .pointerInput(valueRange, hapticBucketCount) {
                         val thumbRadiusPx = 9.5.dp.toPx()
                         val edgeInsetPx = thumbRadiusPx + 1.5.dp.toPx()
+                        val touchSlop = viewConfiguration.touchSlop
 
-                        fun updateForX(x: Float) {
-                            val usableWidth = (size.width - edgeInsetPx * 2f).coerceAtLeast(1f)
-                            val newFraction = ((x - edgeInsetPx) / usableWidth).coerceIn(0f, 1f)
+                        fun emitValue(newValue: Float) {
+                            val clamped = newValue.coerceIn(valueRange.start, valueRange.endInclusive)
+                            val newFraction = ((clamped - valueRange.start) / span).coerceIn(0f, 1f)
                             val bucket = (newFraction * hapticBucketCount).roundToInt()
                             if (bucket != lastBucket) {
                                 lastBucket = bucket
                                 haptics.tick()
                             }
-                            currentOnValueChange(valueRange.start + newFraction * span)
+                            currentOnValueChange(clamped)
                         }
 
                         awaitEachGesture {
+                            // 不消费 down、不跳变数值，把竖向滚动判定权完整留给父容器
                             val down = awaitFirstDown(requireUnconsumed = false)
-                            down.consume()
-                            updateForX(down.position.x)
+                            val downPos = down.position
+                            var lockedDrag = false
+                            var dragStartX = downPos.x
+                            var dragStartValue = currentValue
 
-                            while (true) {
-                                val event = awaitPointerEvent()
-                                val change = event.changes.firstOrNull { it.id == down.id } ?: break
-                                if (change.changedToUpIgnoreConsumed() || !change.pressed) {
-                                    currentOnFinished?.invoke()
-                                    break
+                            try {
+                                while (true) {
+                                    val event = awaitPointerEvent()
+                                    val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                                    if (change.changedToUpIgnoreConsumed() || !change.pressed) {
+                                        if (lockedDrag) {
+                                            currentOnFinished?.invoke()
+                                        }
+                                        break
+                                    }
+
+                                    if (!lockedDrag) {
+                                        if (change.isConsumed) break
+                                        val dx = change.position.x - downPos.x
+                                        val dy = change.position.y - downPos.y
+                                        val absDx = abs(dx)
+                                        val absDy = abs(dy)
+                                        if (absDy > touchSlop && absDy > absDx * 1.1f) {
+                                            // 明确纵向滚动意图：主动让出，绝不误触滑块
+                                            break
+                                        }
+                                        if (absDx > touchSlop && absDx > absDy * 1.25f) {
+                                            lockedDrag = true
+                                            isDragging = true
+                                            dragStartX = change.position.x
+                                            dragStartValue = currentValue
+                                            lastBucket = (
+                                                ((dragStartValue - valueRange.start) / span)
+                                                    .coerceIn(0f, 1f) * hapticBucketCount
+                                                ).roundToInt()
+                                            haptics.tick()
+                                            change.consume()
+                                        }
+                                    } else {
+                                        change.consume()
+                                        val usableWidth = (size.width - edgeInsetPx * 2f).coerceAtLeast(1f)
+                                        val deltaFraction = (change.position.x - dragStartX) / usableWidth
+                                        emitValue(dragStartValue + deltaFraction * span)
+                                    }
                                 }
-                                change.consume()
-                                updateForX(change.position.x)
+                            } finally {
+                                if (lockedDrag) {
+                                    isDragging = false
+                                }
                             }
                         }
                     },
@@ -188,7 +302,11 @@ fun LinenSliderRow(
                     .coerceAtLeast(0f)
                 Box(
                     modifier = Modifier
-                        .graphicsLayer { translationX = thumbLeftPx }
+                        .graphicsLayer {
+                            translationX = thumbLeftPx
+                            scaleX = thumbScale
+                            scaleY = thumbScale
+                        }
                         .size(19.dp)
                         .then(
                             if (isDark) {
@@ -214,6 +332,55 @@ fun LinenSliderRow(
                                     .border(0.75.dp, colors.shadowTint.copy(alpha = 0.12f), CircleShape)
                             },
                         ),
+                )
+            }
+        }
+    }
+}
+
+/** 滑块行右侧紧凑 `− / +` 圆形步进钮，用于零误触精确微调。 */
+@Composable
+private fun SliderStepButton(
+    isPlus: Boolean,
+    enabled: Boolean,
+    contentDescription: String,
+    onClick: () -> Unit,
+) {
+    val colors = LocalLinenColors.current
+    val fgColor = if (enabled) colors.ink else colors.tertiary.copy(alpha = 0.45f)
+    Box(
+        modifier = Modifier
+            .size(26.dp)
+            .clip(CircleShape)
+            .background(colors.well)
+            .semantics { this.contentDescription = contentDescription }
+            .then(
+                if (enabled) {
+                    Modifier.clickable(role = Role.Button, onClick = onClick)
+                } else {
+                    Modifier
+                },
+            ),
+        contentAlignment = Alignment.Center,
+    ) {
+        Canvas(modifier = Modifier.size(10.dp)) {
+            val stroke = 1.6.dp.toPx()
+            val midY = size.height / 2f
+            drawLine(
+                color = fgColor,
+                start = Offset(0f, midY),
+                end = Offset(size.width, midY),
+                strokeWidth = stroke,
+                cap = StrokeCap.Round,
+            )
+            if (isPlus) {
+                val midX = size.width / 2f
+                drawLine(
+                    color = fgColor,
+                    start = Offset(midX, 0f),
+                    end = Offset(midX, size.height),
+                    strokeWidth = stroke,
+                    cap = StrokeCap.Round,
                 )
             }
         }
