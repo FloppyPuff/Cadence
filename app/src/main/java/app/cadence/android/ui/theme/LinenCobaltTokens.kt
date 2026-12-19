@@ -594,7 +594,7 @@ val SoftBentoDarkColors: LinenCobaltColors = buildLinenPalette(
     tabDockBorder = Color.White.copy(alpha = 0.09f),
     tabDockSelectedTop = Color(0xFF312B42),
     tabDockSelectedBottom = Color(0xFF272236),
-    tabDockSelectedRim = Color.White.copy(alpha = 0.13f),
+    tabDockSelectedRim = Color.White.copy(alpha = 0.15f),
     segmentedThumbBg = Color(0xFF262635),
     recessedTrack = Color(0xFF12121A),
     tabUnselectedFg = Color(0xFFF2F2F7).copy(alpha = 0.60f),
@@ -647,7 +647,7 @@ val PureMonoLightColors: LinenCobaltColors = buildLinenPalette(
     accentBorder = Color(0xFF2563EB).copy(alpha = 0.22f),
     invertedBg = Color(0xFF111113),
     invertedInk = Color(0xFFFFFFFF),
-    dockSurface = Color(0xFFF3F3F7),
+    dockSurface = Color(0xFFFFFFFF),
     tabSelectedFg = Color(0xFFF8FAFC),
     tabDockBorder = Color(0xFFE2E8F0),
     tabDockSelectedTop = Color(0xFF20283A),
@@ -707,7 +707,7 @@ val PureMonoDarkColors: LinenCobaltColors = buildLinenPalette(
     tabDockBorder = Color.White.copy(alpha = 0.09f),
     tabDockSelectedTop = Color(0xFF273346),
     tabDockSelectedBottom = Color(0xFF1D2532),
-    tabDockSelectedRim = Color.White.copy(alpha = 0.13f),
+    tabDockSelectedRim = Color.White.copy(alpha = 0.15f),
     segmentedThumbBg = Color(0xFF2E2E34),
     recessedTrack = Color(0xFF121214),
     tabUnselectedFg = Color(0xFFF4F4F6).copy(alpha = 0.60f),
@@ -820,7 +820,7 @@ val ChristmasDarkColors: LinenCobaltColors = buildLinenPalette(
     tabDockBorder = Color.White.copy(alpha = 0.09f),
     tabDockSelectedTop = Color(0xFF2A3C35),
     tabDockSelectedBottom = Color(0xFF202C27),
-    tabDockSelectedRim = Color.White.copy(alpha = 0.13f),
+    tabDockSelectedRim = Color.White.copy(alpha = 0.15f),
     segmentedThumbBg = Color(0xFF25322D),
     recessedTrack = Color(0xFF121816),
     tabUnselectedFg = Color(0xFFF4F1EC).copy(alpha = 0.60f),
@@ -1087,10 +1087,10 @@ object LinenCobaltSpacing {
     /** 底部极简深墨悬浮胶囊导航栏高度（56dp 外壳 + 4dp 内边距 = 48dp 同心选中胶囊）与安全底距 */
     val bottomNavHeight = 56.dp
     val floatingDockBottomMargin = 12.dp
-    /** 底部悬浮底栏后方纯画布色渐变遮罩高度（上缘柔和渐隐，防滚动内容穿帮） */
-    val floatingDockScrimHeight = 104.dp
+    /** 底部悬浮底栏后方多段缓动纸色渐隐遮罩高度（120dp，上缘柔和渐隐，防滚动内容穿帮） */
+    val floatingDockScrimHeight = 120.dp
     /**
-     * 带悬浮底栏页面滚动区底部留白：渐隐遮罩高度（104dp）+ 28dp 呼吸。
+     * 带悬浮底栏页面滚动区底部留白：渐隐遮罩高度（120dp）+ 28dp 呼吸。
      * 恒大于「Tab 栏高度 + 底部安全距 + 24dp」（56 + 12 + 24 = 92dp），三页末项完整露出。
      */
     val bottomScrollClearance = floatingDockScrimHeight + 28.dp

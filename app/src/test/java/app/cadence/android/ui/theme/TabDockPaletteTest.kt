@@ -2,6 +2,7 @@ package app.cadence.android.ui.theme
 
 import androidx.compose.ui.graphics.Color
 import kotlin.math.pow
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -81,6 +82,11 @@ class TabDockPaletteTest {
                         "$label shared anchorGradTop should remain bright for CTAs",
                         relativeLuminance(colors.anchorGradTop) > 0.6,
                     )
+                    assertEquals("$label dark rim top alpha", 0.15f, colors.tabDockSelectedRim.alpha, 0.001f)
+                }
+                if (scheme == LinenColorScheme.PURE_MONO && !isDark) {
+                    assertEquals(Color(0xFFFFFFFF), colors.tabBarSurfaceTop)
+                    assertEquals(Color(0xFFE2E8F0), colors.tabDockBorder)
                 }
             }
         }

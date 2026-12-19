@@ -304,6 +304,8 @@ fun CadenceRoot(
     var tabSwitchJob by remember { mutableStateOf<Job?>(null) }
     var tabSwitchTargetPage by remember { mutableIntStateOf(-1) }
     var tabSwitchToken by remember { mutableLongStateOf(0L) }
+    // 仅点击驱动的程序化切页让底栏几何直接跟随 Pager 连续进度，保证快速连点也不跑在页面前面
+    var isTapPagerDriven by remember { mutableStateOf(false) }
 
     // 首帧渲染完成后在后台线程预热全应用线性图标，消除冷启动首次切去「设置 / 今日」时的 lazy 矢量构建毛刺
     LaunchedEffect(Unit) {
@@ -328,26 +330,30 @@ fun CadenceRoot(
             return
         }
         val motionEnabled = !reducedMotion
-        // 防松手顿挫：拖拽跨档已启动同目标页滚动动画且仍在途时直接复用，不取消重启弹簧
+        val isTapDriven = animate && motionEnabled && !fromDragRelease && !liveDragSwitch
+        // 防松手顿挫：同目标滚动动画仍在途时直接复用；点击驱动则保持底栏跟随 Pager 连续进度
         if (animate && motionEnabled && tabSwitchJob?.isActive == true && tabSwitchTargetPage == clamped) {
             activeTabIndex = clamped
             lastProgrammaticTarget = clamped
+            if (isTapDriven) isTapPagerDriven = true
             return
         }
         activeTabIndex = clamped
         lastProgrammaticTarget = clamped
+        // 单一可取消协程 Job：每次新点击立即取消上一次未完成的 animateScrollToPage，并从当前位置直投新目标页
         tabSwitchJob?.cancel()
         val myToken = ++tabSwitchToken
         tabSwitchTargetPage = clamped
         isProgrammaticTabSwitch = true
+        isTapPagerDriven = isTapDriven
 
         tabSwitchJob = coroutineScope.launch(start = CoroutineStart.UNDISPATCHED) {
             try {
                 if (!animate || !motionEnabled) {
                     tabPagerState.scrollToPage(clamped)
                 } else {
-                    // 今日 ↔ 课表 ↔ 设置统一走 HorizontalPager 同款 PagerSnap 空间滑动切页，
-                    // 不再对 0↔2 使用独立淡入淡出 / 缩放路径，保持三 Tab 切换手感一致
+                    // 今日 ↔ 课表 ↔ 设置统一走 HorizontalPager 同款 PagerSnap 空间滑动切页；
+                    // 点击切页期间底栏由同一 Pager 进度驱动，无需额外弹簧追赶
                     tabPagerState.animateScrollToPage(
                         page = clamped,
                         animationSpec = CadenceMotion.spatialSpec(
@@ -359,6 +365,7 @@ fun CadenceRoot(
             } finally {
                 if (tabSwitchToken == myToken) {
                     tabSwitchTargetPage = -1
+                    isTapPagerDriven = false
                     isProgrammaticTabSwitch = false
                 }
             }
@@ -1347,6 +1354,7 @@ fun CadenceRoot(
                         activeTabIndex = activeTabIndex,
                         isDraggingTabBar = isDraggingTabBar,
                         isProgrammaticTabSwitch = isProgrammaticTabSwitch,
+                        isTapPagerDriven = isTapPagerDriven,
                         items = tabItems,
                         onSelect = { tab, fromDragRelease ->
                             // 底栏切页前先原子清场，杜绝旧 Tab 的源快照跨页滞留
@@ -1936,6 +1944,7 @@ private fun CadenceFloatingTabOverlay(
     activeTabIndex: Int,
     isDraggingTabBar: Boolean,
     isProgrammaticTabSwitch: Boolean,
+    isTapPagerDriven: Boolean,
     items: List<LinenTabItem>,
     onSelect: (targetIndex: Int, fromDragRelease: Boolean) -> Unit,
     onDragTabChanged: (Int) -> Unit,
@@ -1943,10 +1952,19 @@ private fun CadenceFloatingTabOverlay(
     onBarTopPositioned: (Float) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    // 严格隔离：仅在用户真正手动横滑外层 Pager（非底栏拖拽、非底栏点击程序化切换）时才允许 Pager 反向驱动底栏
-    val isExternalPagerSwipe by remember(tabPagerState, isDraggingTabBar, isProgrammaticTabSwitch) {
+    // 跟手联动范围：用户手动横滑外层 Pager、或点击切页的程序化滚动期间，底栏几何统一由 Pager 连续进度驱动；
+    // 底栏自身拖拽 / 拖拽松手回弹仍由底栏拖拽状态机接管，保留既有果冻与橡皮筋手感。
+    val isPagerDriven by remember(
+        tabPagerState,
+        isDraggingTabBar,
+        isProgrammaticTabSwitch,
+        isTapPagerDriven,
+    ) {
         derivedStateOf {
-            !isDraggingTabBar && !isProgrammaticTabSwitch && tabPagerState.isScrollInProgress
+            !isDraggingTabBar && (
+                isTapPagerDriven ||
+                    (!isProgrammaticTabSwitch && tabPagerState.isScrollInProgress)
+                )
         }
     }
     LinenFloatingTabBar(
@@ -1957,7 +1975,7 @@ private fun CadenceFloatingTabOverlay(
         onDragTabChanged = onDragTabChanged,
         onDragStateChanged = onDragStateChanged,
         swipePositionProvider = { tabPagerState.currentPage + tabPagerState.currentPageOffsetFraction },
-        isSwipeActive = isExternalPagerSwipe,
+        isSwipeActive = isPagerDriven,
         showBottomScrim = false,
         onBarTopPositioned = onBarTopPositioned,
         modifier = modifier,
