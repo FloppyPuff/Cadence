@@ -14,7 +14,7 @@
 | 技术矩阵 | AGP `9.1.1` · Kotlin `2.4.10` · Compose BOM `2026.09.00`（`compose.ui 1.12.1` / `material3 1.4.0`）· `minSdk 26` / `targetSdk 35` / `compileSdk 37` · Java 17 |
 | 最新验证 | `testDebugUnitTest` **37 类 / 242 tests / 0 failures / 0 errors**；`assembleRelease`（含 `lintVitalRelease` + R8）**BUILD SUCCESSFUL**，零新增告警 |
 | APK | `app/build/outputs/apk/release/app-release.apk`（11,297,521 bytes / 10.77 MiB；`1.9.2` / `78`） |
-| 真机状态 | 1.9.2 已在 PMW110 部分验收：浅/深模式毛玻璃（周课表星期栏、设置顶栏、课程详情底栏、Dock）与滑块边界通过；性能基线待复测（见「下一步」） |
+| 真机状态 | 1.9.2 已在 PMW110 部分验收：浅/深模式毛玻璃、滑块边界、今日页/回到今日、长按上下文菜单、周次底部抽屉、新建课程容器进出、移除动画降级、字体切换通过；性能与小组件/其余交互动效待复测（见「下一步」） |
 
 ### 局域网分享
 
@@ -80,9 +80,9 @@
 ## 4. 下一步
 
 1. **PMW110 真机验收（优先）**
-   - 已通过（1.9.2，2026-12-19）：周课表星期栏滚动时下方课程虚化为柔和色雾（浅/深）；设置顶栏毛玻璃；课程详情底栏无白线/左上白晕；Dock 浅/深玻璃；外观滑块拖过右端点后反向立刻下降（100% → 88%，无越界欠账，拇指不出卡片，已恢复 100%）；模糊开关与深/浅模式已恢复原状。
-   - 待复测性能：滑动手势 `gfxinfo` 模糊开 50th 11ms / legacy Janky 43.19%，模糊关 50th 11ms / 26.36%（均超 `<= 8.3ms` / `<= 10%` 基线）；但开关模糊中位数一致、仅尾部略增，且当时 `SurfaceFlinger activeMode` 为 60Hz，疑与系统自适应刷新率或 `input swipe` 注入方式有关。需在确认 120Hz 激活后用真手指/`framestats` 复测，再决定是否调低 `blurRadiusDp` 或静止停录。
-   - 待验收：`移除动画` 降级、字体切换（Space Grotesk / Google Sans Flex，小组件维持系统字体）、今日页 Bento/时空折叠、三 Tab `PagerSnap`、果冻跟手、上下文菜单玻璃拖拽、分段滑块、3D 倾斜、四入口容器变换、多 Session 抢占、预测性返回、弹窗退场、4 款小组件浅/深切换。
+   - 已通过（1.9.2，2026-12-19）：周课表星期栏滚动时下方课程虚化为柔和色雾（浅/深）；设置顶栏毛玻璃；课程详情底栏无白线/左上白晕；Dock 浅/深玻璃；外观滑块拖过右端点后反向立刻下降（100% → 88%，无越界欠账，拇指不出卡片，已恢复 100%）；今日页日期栏与「回到今日」胶囊玻璃；长按课程上下文菜单（底图整屏虚化 + 玻璃菜单卡）；周次选择底部抽屉（整屏虚化 + 玻璃抽屉）；新建课程容器变换打开/返回无残影；系统 `animator_duration_scale=0` 时正常回退纯色顶栏（已恢复 1）；`Google Sans` / `Space Grotesk` 切换实时生效（已恢复 Space Grotesk）；深浅模式、字体、模糊开关均已恢复原状。
+   - 待复测性能：Cadence 前台 120Hz 实测滑动手势 `gfxinfo` 模糊开 50th 11ms / 90th 13ms / 95th 14ms / 99th 15ms / modern Janky 0% / legacy Janky 42.62%；模糊关（60Hz 时）50th 11ms / legacy 26.36%。仍超 `<= 8.3ms` / `<= 10%` 旧基线，但 modern Janky 为 0% 且开关模糊中位数一致，疑与 legacy 统计口径 / `input swipe` 注入 / 设备刷新率切换有关，需改用真手指或 `framestats` 复测后再决定是否调低 `blurRadiusDp` 或静止停录。
+   - 待验收：4 款 Glance 小组件（本次桌面页未定位到已添加实例）浅/深切换、三 Tab `PagerSnap`、果冻跟手、上下文菜单按住拖拽橡皮筋、分段滑块、3D 倾斜、多 Session 抢占、预测性返回手势、弹窗退场。
 2. 真机通过后把结论追加到本文件，并按需重打 `assembleDebug` / `assembleHarness`。
 3. 合并 / 推送 `feat/blur-ui-redesign` 前须用户明确同意，先 `git fetch origin` 并核对 `git status -sb`。
 4. 补 README 截图（今日 / 课表 / 设置 / 课程详情 / 小组件），替换占位说明。
