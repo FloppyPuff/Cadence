@@ -14,7 +14,7 @@
 | 技术矩阵 | AGP `9.1.1` · Kotlin `2.4.10` · Compose BOM `2026.09.00`（`compose.ui 1.12.1` / `material3 1.4.0`）· `minSdk 26` / `targetSdk 35` / `compileSdk 37` · Java 17 |
 | 最新验证 | `testDebugUnitTest` **37 类 / 242 tests / 0 failures / 0 errors**；`assembleRelease`（含 `lintVitalRelease` + R8）**BUILD SUCCESSFUL**，零新增告警 |
 | APK | `app/build/outputs/apk/release/app-release.apk`（11,297,521 bytes / 10.77 MiB；`1.9.2` / `78`） |
-| 真机状态 | 1.9.0–1.9.2 待 PMW110 真机验收；前序圣诞飘雪浅/深双模式已录屏通过 |
+| 真机状态 | 1.9.2 已在 PMW110 部分验收：浅/深模式毛玻璃（周课表星期栏、设置顶栏、课程详情底栏、Dock）与滑块边界通过；性能基线待复测（见「下一步」） |
 
 ### 局域网分享
 
@@ -80,10 +80,9 @@
 ## 4. 下一步
 
 1. **PMW110 真机验收（优先）**
-   - 1.9.1 / 1.9.2：周课表星期栏滚动时下方课程真虚化、设置顶栏、课程详情底栏白线/左上白晕、底栏 Dock；浅/深模式与「移除动画」降级。
-   - 全局滑块：拖过端点反向立即跟手、拇指不出卡片边缘、`−/+` 步进与持久化；检查 `LinenSliderRow` 各调用点数值跳变是否消除。
-   - 性能：静置后 `adb shell dumpsys gfxinfo app.cadence.android framestats`，帧均值 `<= 8.3ms`、Janky `<= 10%`；超标优先降低 `blurRadiusDp` 或滚动静止时停止重录。
-   - 回归：字体切换（Space Grotesk / Google Sans Flex 四套主题，小组件维持系统字体）、今日页 Bento/时空折叠、课程详情删除圆钮与周次光谱、三 Tab `PagerSnap`、果冻跟手、上下文菜单玻璃拖拽、底栏 Dock、分段滑块、3D 倾斜、四入口容器变换、多 Session 抢占、预测性返回、弹窗退场、4 款小组件浅/深切换。
+   - 已通过（1.9.2，2026-12-19）：周课表星期栏滚动时下方课程虚化为柔和色雾（浅/深）；设置顶栏毛玻璃；课程详情底栏无白线/左上白晕；Dock 浅/深玻璃；外观滑块拖过右端点后反向立刻下降（100% → 88%，无越界欠账，拇指不出卡片，已恢复 100%）；模糊开关与深/浅模式已恢复原状。
+   - 待复测性能：滑动手势 `gfxinfo` 模糊开 50th 11ms / legacy Janky 43.19%，模糊关 50th 11ms / 26.36%（均超 `<= 8.3ms` / `<= 10%` 基线）；但开关模糊中位数一致、仅尾部略增，且当时 `SurfaceFlinger activeMode` 为 60Hz，疑与系统自适应刷新率或 `input swipe` 注入方式有关。需在确认 120Hz 激活后用真手指/`framestats` 复测，再决定是否调低 `blurRadiusDp` 或静止停录。
+   - 待验收：`移除动画` 降级、字体切换（Space Grotesk / Google Sans Flex，小组件维持系统字体）、今日页 Bento/时空折叠、三 Tab `PagerSnap`、果冻跟手、上下文菜单玻璃拖拽、分段滑块、3D 倾斜、四入口容器变换、多 Session 抢占、预测性返回、弹窗退场、4 款小组件浅/深切换。
 2. 真机通过后把结论追加到本文件，并按需重打 `assembleDebug` / `assembleHarness`。
 3. 合并 / 推送 `feat/blur-ui-redesign` 前须用户明确同意，先 `git fetch origin` 并核对 `git status -sb`。
 4. 补 README 截图（今日 / 课表 / 设置 / 课程详情 / 小组件），替换占位说明。
