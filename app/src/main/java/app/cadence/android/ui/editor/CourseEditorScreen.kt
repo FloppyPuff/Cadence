@@ -32,11 +32,6 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Add
-import androidx.compose.material.icons.rounded.Check
-import androidx.compose.material.icons.rounded.Close
-import androidx.compose.material.icons.rounded.Remove
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -85,6 +80,7 @@ import app.cadence.android.ui.theme.LinenCobaltTypography
 import app.cadence.android.ui.theme.LinenCoursePalette
 import app.cadence.android.ui.theme.LinenUiFont
 import app.cadence.android.ui.theme.LocalLinenColors
+import app.cadence.android.ui.components.CadenceLineIcons
 
 private val WeekChipShape = ContinuousRoundedCornerShape(9.dp)
 
@@ -424,7 +420,7 @@ private fun CourseColorPalettePicker(
                     ) {
                         if (selected) {
                             Icon(
-                                imageVector = Icons.Rounded.Check,
+                                imageVector = CadenceLineIcons.Check,
                                 contentDescription = null,
                                 // 矿物色块本身不随 App 主题反转，对勾固定用白色，避免深色模式变黑后对比度不足
                                 tint = Color.White,
@@ -531,7 +527,7 @@ private fun TimeNodeEditorCard(
                         hapticOnClick = false,
                     ) {
                         Icon(
-                            imageVector = Icons.Rounded.Close,
+                            imageVector = CadenceLineIcons.Close,
                             contentDescription = "删除时段",
                             tint = colors.danger,
                             modifier = Modifier.size(15.dp),
@@ -778,7 +774,7 @@ private fun NodeStepper(
         verticalAlignment = Alignment.CenterVertically,
     ) {
         StepperIconBtn(
-            icon = Icons.Rounded.Remove,
+            icon = CadenceLineIcons.Minus,
             enabled = value > min,
             onClick = { onValueChange((value - 1).coerceAtLeast(min)) },
         )
@@ -797,7 +793,7 @@ private fun NodeStepper(
             )
         }
         StepperIconBtn(
-            icon = Icons.Rounded.Add,
+            icon = CadenceLineIcons.Plus,
             enabled = value < max,
             onClick = { onValueChange((value + 1).coerceAtMost(max)) },
         )

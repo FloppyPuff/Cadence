@@ -14,8 +14,8 @@ android {
         applicationId = "app.cadence.android"
         minSdk = 26
         targetSdk = 35
-        versionCode = 88
-        versionName = "1.10.1"
+        versionCode = 89
+        versionName = "1.10.2"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
@@ -65,6 +65,14 @@ composeCompiler {
     stabilityConfigurationFiles.add(layout.projectDirectory.file("compose_compiler_config.conf"))
 }
 
+// Internal fast release: skip lintVital only (R8 + full mode stay enabled).
+// Use full `assembleRelease` for milestones / official verification.
+if (providers.gradleProperty("skipLintVital").isPresent) {
+    tasks.matching { it.name.contains("LintVital") }.configureEach {
+        enabled = false
+    }
+}
+
 dependencies {
     implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.activity.compose)
@@ -78,7 +86,6 @@ dependencies {
     implementation(libs.androidx.compose.ui.tooling.preview)
     implementation(libs.androidx.compose.foundation)
     implementation(libs.androidx.compose.material3)
-    implementation(libs.androidx.compose.material.icons.extended)
     debugImplementation(libs.androidx.compose.ui.tooling)
 
     implementation(libs.hilt.android)

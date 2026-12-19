@@ -44,9 +44,6 @@ import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.ArrowDownward
-import androidx.compose.material.icons.rounded.ArrowUpward
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -1447,7 +1444,7 @@ private fun WeekGridPage(
                                             contentAlignment = Alignment.Center,
                                         ) {
                                             Icon(
-                                                imageVector = Icons.Rounded.ArrowUpward,
+                                                imageVector = CadenceLineIcons.ArrowUpward,
                                                 contentDescription = "减少节数",
                                                 tint = if (canShrink) colors.ink else colors.tertiary.copy(alpha = 0.45f),
                                                 modifier = Modifier.size(14.dp),
@@ -1467,7 +1464,7 @@ private fun WeekGridPage(
                                             contentAlignment = Alignment.Center,
                                         ) {
                                             Icon(
-                                                imageVector = Icons.Rounded.ArrowDownward,
+                                                imageVector = CadenceLineIcons.ArrowDownward,
                                                 contentDescription = "增加节数",
                                                 tint = if (canExpand) colors.ink else colors.tertiary.copy(alpha = 0.45f),
                                                 modifier = Modifier.size(14.dp),

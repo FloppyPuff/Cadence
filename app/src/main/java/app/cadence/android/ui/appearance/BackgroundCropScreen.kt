@@ -32,10 +32,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Close
-import androidx.compose.material.icons.rounded.GridView
-import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -97,6 +93,7 @@ import kotlinx.coroutines.launch
 import kotlin.math.abs
 import kotlin.math.min
 import kotlin.math.roundToInt
+import app.cadence.android.ui.components.CadenceLineIcons
 
 /**
  * 原生壁纸级背景图裁切与实时课表预览页：
@@ -365,7 +362,7 @@ fun BackgroundCropScreen(
                 hapticOnClick = false,
             ) {
                 Icon(
-                    imageVector = Icons.Rounded.Close,
+                    imageVector = CadenceLineIcons.Close,
                     contentDescription = "取消",
                     tint = Color(0xFFE2E4E9),
                     modifier = Modifier.size(20.dp),
@@ -701,7 +698,7 @@ fun BackgroundCropScreen(
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Icon(
-                        imageVector = Icons.Rounded.GridView,
+                        imageVector = CadenceLineIcons.GridLines,
                         contentDescription = null,
                         tint = previewToggleIconTint,
                         modifier = Modifier.size(16.dp),
@@ -746,7 +743,7 @@ fun BackgroundCropScreen(
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Icon(
-                        imageVector = Icons.Rounded.Refresh,
+                        imageVector = CadenceLineIcons.Refresh,
                         contentDescription = null,
                         tint = Color(0xFFD5D9E2),
                         modifier = Modifier.size(16.dp),

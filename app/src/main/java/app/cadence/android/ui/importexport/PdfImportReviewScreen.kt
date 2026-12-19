@@ -27,10 +27,6 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.BasicTextField
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.MergeType
-import androidx.compose.material.icons.rounded.DeleteOutline
-import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
@@ -86,6 +82,7 @@ import app.cadence.android.ui.theme.LinenCobaltTypography
 import app.cadence.android.ui.theme.LinenUiFont
 import app.cadence.android.ui.theme.LocalLinenColors
 import app.cadence.android.ui.theme.rememberReducedMotion
+import app.cadence.android.ui.components.CadenceLineIcons
 
 @Composable
 fun PdfImportReviewScreen(
@@ -303,7 +300,7 @@ fun PdfImportReviewScreen(
                         }
                         Spacer(Modifier.height(LinenCobaltSpacing.cardBlockGap))
                         LinenSwitchRow(
-                            icon = Icons.AutoMirrored.Rounded.MergeType,
+                            icon = CadenceLineIcons.MergeType,
                             label = "合并同名课程",
                             checked = mergeSameName,
                             onCheckedChange = { mergeSameName = it },
@@ -478,9 +475,9 @@ private fun ParsedCourseReviewCard(
                 horizontalArrangement = Arrangement.End,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                ReviewRowAction(icon = Icons.Rounded.Edit, label = "编辑", onClick = onEdit)
+                ReviewRowAction(icon = CadenceLineIcons.Edit, label = "编辑", onClick = onEdit)
                 Spacer(Modifier.width(8.dp))
-                ReviewRowAction(icon = Icons.Rounded.DeleteOutline, label = "删除", isDanger = true, onClick = onRemove)
+                ReviewRowAction(icon = CadenceLineIcons.Trash, label = "删除", isDanger = true, onClick = onRemove)
             }
         }
     }

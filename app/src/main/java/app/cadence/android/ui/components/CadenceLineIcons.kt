@@ -761,6 +761,81 @@ object CadenceLineIcons {
         }
     }
 
+    /** 关闭 / 取消（1.5dp 圆头叉号） */
+    val Close: ImageVector by lazy {
+        lineIcon("CadenceLineClose") {
+            strokePath {
+                moveTo(6.5f, 6.5f)
+                lineTo(17.5f, 17.5f)
+                moveTo(17.5f, 6.5f)
+                lineTo(6.5f, 17.5f)
+            }
+        }
+    }
+
+    /** 外部链接（右上角箭头穿出方框） */
+    val OpenInNew: ImageVector by lazy {
+        lineIcon("CadenceLineOpenInNew") {
+            strokePath {
+                moveTo(13.25f, 4.75f)
+                horizontalLineTo(19.25f)
+                verticalLineTo(10.75f)
+                moveTo(19.25f, 4.75f)
+                lineTo(10.5f, 13.5f)
+                moveTo(17.4f, 13.6f)
+                verticalLineTo(17.5f)
+                curveTo(17.4f, 18.55f, 16.55f, 19.4f, 15.5f, 19.4f)
+                horizontalLineTo(6.5f)
+                curveTo(5.45f, 19.4f, 4.6f, 18.55f, 4.6f, 17.5f)
+                verticalLineTo(8.5f)
+                curveTo(4.6f, 7.45f, 5.45f, 6.6f, 6.5f, 6.6f)
+                horizontalLineTo(10.4f)
+            }
+        }
+    }
+
+    /** 合并同名（双线汇入同一主干） */
+    val MergeType: ImageVector by lazy {
+        lineIcon("CadenceLineMergeType") {
+            strokePath {
+                moveTo(7.5f, 4.5f)
+                lineTo(12f, 9f)
+                lineTo(16.5f, 4.5f)
+                moveTo(12f, 9f)
+                verticalLineTo(15f)
+                moveTo(7.5f, 19.5f)
+                lineTo(12f, 15f)
+                lineTo(16.5f, 19.5f)
+            }
+        }
+    }
+
+    /** 向上箭头（减少节数 / 上移） */
+    val ArrowUpward: ImageVector by lazy {
+        lineIcon("CadenceLineArrowUpward") {
+            strokePath {
+                moveTo(12f, 19.5f)
+                verticalLineTo(4.75f)
+                moveTo(6.5f, 10.25f)
+                lineTo(12f, 4.75f)
+                lineTo(17.5f, 10.25f)
+            }
+        }
+    }
+
+    /** 向下箭头（增加节数 / 下移） */
+    val ArrowDownward: ImageVector by lazy {
+        lineIcon("CadenceLineArrowDownward") {
+            strokePath {
+                moveTo(12f, 4.5f)
+                verticalLineTo(19.25f)
+                moveTo(6.5f, 13.75f)
+                lineTo(12f, 19.25f)
+                lineTo(17.5f, 13.75f)
+            }
+        }
+    }
+
     /** 在后台线程预热所有常用矢量图标路径，消除冷启动首次切页时的 lazy 构建毛刺 */
     fun warmUp() {
         ArrowBack
@@ -805,6 +880,11 @@ object CadenceLineIcons {
         PlayOutline
         MotionSpeed
         Snowflake
+        Close
+        OpenInNew
+        MergeType
+        ArrowUpward
+        ArrowDownward
     }
 
     /** 线性雪花图标（圣诞飘雪开关） */

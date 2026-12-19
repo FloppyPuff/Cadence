@@ -63,8 +63,6 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.OpenInNew
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -139,6 +137,7 @@ import kotlin.math.abs
 import kotlin.math.hypot
 import kotlin.math.max
 import kotlin.math.roundToInt
+import app.cadence.android.ui.components.CadenceLineIcons
 
 private val COLLAPSED_BAR_HEIGHT = 44.dp
 private val TOP_BAR_BACKDROP_HEIGHT = 48.dp
@@ -1326,7 +1325,7 @@ fun LinenListRow(
         if (isExternalLink) {
             Spacer(Modifier.width(8.dp))
             Icon(
-                imageVector = Icons.AutoMirrored.Rounded.OpenInNew,
+                imageVector = CadenceLineIcons.OpenInNew,
                 contentDescription = null,
                 tint = colors.tertiary,
                 modifier = Modifier.size(15.dp),

@@ -29,11 +29,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.Edit
-import androidx.compose.material.icons.rounded.Check
-import androidx.compose.material.icons.rounded.DateRange
-import androidx.compose.material.icons.rounded.Weekend
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -524,7 +519,7 @@ private fun ScheduleEditorBottomSheet(
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             Icon(
-                                imageVector = Icons.Rounded.DateRange,
+                                imageVector = CadenceLineIcons.CalendarGrid,
                                 contentDescription = null,
                                 tint = colors.cobalt,
                                 modifier = Modifier.size(18.dp),
@@ -630,7 +625,7 @@ private fun ScheduleEditorBottomSheet(
                                     exit = cadenceScaleFadeExit(0.78f),
                                 ) {
                                     Icon(
-                                        imageVector = Icons.Rounded.Check,
+                                        imageVector = CadenceLineIcons.Check,
                                         contentDescription = null,
                                         tint = colors.cobalt,
                                         modifier = Modifier.size(18.dp),

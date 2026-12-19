@@ -29,9 +29,6 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Check
-import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -315,7 +312,7 @@ private fun WidgetConfigScreen(
             showDivider = false,
             navigationIcon = {
                 LinenTopBarIconButton(
-                    icon = Icons.Rounded.Close,
+                    icon = CadenceLineIcons.Close,
                     contentDescription = "取消",
                     onClick = onCancel,
                 )
@@ -862,7 +859,7 @@ private fun ScheduleBindRow(
             exit = cadenceScaleFadeExit(0.78f),
         ) {
             Icon(
-                imageVector = Icons.Rounded.Check,
+                imageVector = CadenceLineIcons.Check,
                 contentDescription = null,
                 tint = colors.cobalt,
                 modifier = Modifier.size(18.dp),
