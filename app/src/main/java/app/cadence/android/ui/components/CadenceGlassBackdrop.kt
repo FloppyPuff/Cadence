@@ -191,6 +191,57 @@ enum class CadenceGlassPreset(
 }
 
 /**
+ * 半分辨率离屏模糊层的纯几何参数：
+ * - [paddedWidthPx] / [paddedHeightPx] 为含邻域过采样的逻辑像素尺寸；
+ * - [halfWidthPx] / [halfHeightPx] 为 `downscale` 后的录制层整数像素尺寸。
+ */
+internal data class GlassBlurLayerGeometry(
+    val paddedWidthPx: Float,
+    val paddedHeightPx: Float,
+    val halfWidthPx: Int,
+    val halfHeightPx: Int,
+)
+
+/** 计算半分辨率离屏模糊层的录制尺寸（供 `cadenceGlassSurface` / `cadenceGlassScrim` 共用，纯函数可单测）。 */
+internal fun computeGlassBlurLayerGeometry(
+    widthPx: Float,
+    heightPx: Float,
+    overscanPx: Float,
+    downscale: Float,
+    minHalfPx: Int,
+): GlassBlurLayerGeometry {
+    val safeWidth = widthPx.coerceAtLeast(0f)
+    val safeHeight = heightPx.coerceAtLeast(0f)
+    val safeOverscan = overscanPx.coerceAtLeast(0f)
+    val paddedWidthPx = (safeWidth + safeOverscan * 2f).coerceAtLeast(2f)
+    val paddedHeightPx = (safeHeight + safeOverscan * 2f).coerceAtLeast(2f)
+    val minHalf = minHalfPx.coerceAtLeast(1)
+    val halfWidthPx = (paddedWidthPx * downscale).roundToInt().coerceAtLeast(minHalf)
+    val halfHeightPx = (paddedHeightPx * downscale).roundToInt().coerceAtLeast(minHalf)
+    return GlassBlurLayerGeometry(
+        paddedWidthPx = paddedWidthPx,
+        paddedHeightPx = paddedHeightPx,
+        halfWidthPx = halfWidthPx,
+        halfHeightPx = halfHeightPx,
+    )
+}
+
+/** 半分辨率模糊半径换算：按 `downscale` 等比缩小，并钳制在 [minPx]..[maxPx] 安全区间。 */
+internal fun glassHalfResBlurRadiusPx(
+    blurRadiusPx: Float,
+    downscale: Float,
+    minPx: Float,
+    maxPx: Float,
+): Float {
+    if (!blurRadiusPx.isFinite() || !downscale.isFinite()) return minPx
+    val minBound = minPx.coerceAtLeast(0.5f)
+    val maxBound = maxPx.coerceAtLeast(minBound)
+    val scaled = blurRadiusPx * downscale
+    if (scaled.isNaN()) return minBound
+    return scaled.coerceIn(minBound, maxBound)
+}
+
+/**
  * 兄弟层硬件模糊背景源状态：
  * - [sourceLayer] 记录被模糊的滚动内容层；
  * - [invalidationProvider] 在绘制期读取底层滚动/翻页 Snapshot 值，确保滚动每帧同步失效重录源层与毛玻璃层（零重组）；
@@ -487,13 +538,25 @@ fun Modifier.cadenceGlassSurface(
                     // 与源层共享同一滚动/翻页 Snapshot 键：底层滑动每帧同步触发本玻璃层实时重绘模糊
                     bd.invalidationProvider()
                     val downscale = 0.5f
-                    val halfBlurPx = (blurPx * downscale).coerceIn(4f, 44f)
+                    val halfBlurPx = glassHalfResBlurRadiusPx(
+                        blurRadiusPx = blurPx,
+                        downscale = downscale,
+                        minPx = 4f,
+                        maxPx = 44f,
+                    )
                     val effect = effectCache.resolve(halfBlurPx, isDark)
                     if (effect != null) {
-                        val paddedWidthPx = (size.width + overscanPx * 2f).coerceAtLeast(2f)
-                        val paddedHeightPx = (size.height + overscanPx * 2f).coerceAtLeast(2f)
-                        val halfW = (paddedWidthPx * downscale).roundToInt().coerceAtLeast(2)
-                        val halfH = (paddedHeightPx * downscale).roundToInt().coerceAtLeast(2)
+                        val geometry = computeGlassBlurLayerGeometry(
+                            widthPx = size.width,
+                            heightPx = size.height,
+                            overscanPx = overscanPx,
+                            downscale = downscale,
+                            minHalfPx = 2,
+                        )
+                        val paddedWidthPx = geometry.paddedWidthPx
+                        val paddedHeightPx = geometry.paddedHeightPx
+                        val halfW = geometry.halfWidthPx
+                        val halfH = geometry.halfHeightPx
                         val extra = extraOffsetProvider()
                         val srcCoords = bd.sourceCoords
                         val dstCoords = targetCoordsHolder[0]
@@ -603,7 +666,12 @@ fun Modifier.cadenceGlassScrim(
         }
         .drawWithCache {
             val downscale = 0.5f
-            val halfBlurPx = (blurRadiusDp.toPx() * downscale).coerceAtLeast(1f)
+            val halfBlurPx = glassHalfResBlurRadiusPx(
+                blurRadiusPx = blurRadiusDp.toPx(),
+                downscale = downscale,
+                minPx = 1f,
+                maxPx = Float.MAX_VALUE,
+            )
             onDrawBehind {
                 val intensity = activeAlphaProvider().coerceIn(0f, 1f)
                 if (intensity <= 0.004f) return@onDrawBehind
@@ -621,8 +689,15 @@ fun Modifier.cadenceGlassScrim(
                 ) {
                     val effect = effectCache.resolve(halfBlurPx, isDark)
                     if (effect != null) {
-                        val halfW = (size.width * downscale).roundToInt().coerceAtLeast(1)
-                        val halfH = (size.height * downscale).roundToInt().coerceAtLeast(1)
+                        val geometry = computeGlassBlurLayerGeometry(
+                            widthPx = size.width,
+                            heightPx = size.height,
+                            overscanPx = 0f,
+                            downscale = downscale,
+                            minHalfPx = 1,
+                        )
+                        val halfW = geometry.halfWidthPx
+                        val halfH = geometry.halfHeightPx
                         val srcCoords = bd.sourceCoords
                         val dstCoords = targetCoordsHolder[0]
                         val relPos = if (

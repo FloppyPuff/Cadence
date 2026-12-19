@@ -61,6 +61,58 @@ import app.cadence.android.ui.theme.rememberReducedMotion
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
+/** 计算滑块当前值在 `valueRange` 内的归一化位置（`0f..1f`），非法跨度安全退化。 */
+internal fun sliderFractionOf(
+    value: Float,
+    valueRange: ClosedFloatingPointRange<Float>,
+): Float {
+    if (value.isNaN()) return 0f
+    val rawSpan = valueRange.endInclusive - valueRange.start
+    val span = if (rawSpan.isNaN()) 0.0001f else rawSpan.coerceAtLeast(0.0001f)
+    val fraction = (value - valueRange.start) / span
+    if (fraction.isNaN()) return 0f
+    return fraction.coerceIn(0f, 1f)
+}
+
+/**
+ * 相对位移增量累加并逐帧钳位：拖过端点时立即贴边而不累计「越界欠账」，
+ * 反向拖动第一像素即跟手；可用宽度非法时安全退化不产生 NaN。
+ */
+internal fun sliderAdvanceValue(
+    currentValue: Float,
+    deltaPx: Float,
+    usableWidthPx: Float,
+    valueRange: ClosedFloatingPointRange<Float>,
+): Float {
+    val span = (valueRange.endInclusive - valueRange.start).coerceAtLeast(0.0001f)
+    val safeWidth = usableWidthPx.coerceAtLeast(1f)
+    val deltaFraction = deltaPx / safeWidth
+    val advanced = currentValue + deltaFraction * span
+    if (advanced.isNaN()) return currentValue.coerceIn(valueRange.start, valueRange.endInclusive)
+    return advanced.coerceIn(valueRange.start, valueRange.endInclusive)
+}
+
+/** 根据归一化位置计算触感分桶；桶数非法时返回 0 桶（不触发任何触感）。 */
+internal fun sliderHapticBucketOf(fraction: Float, bucketCount: Int): Int {
+    if (bucketCount <= 0) return 0
+    val safeFraction = if (fraction.isNaN()) 0f else fraction.coerceIn(0f, 1f)
+    return (safeFraction * bucketCount).roundToInt()
+}
+
+/** 圆钮左上角像素偏移：始终把圆钮（含放大态）限制在控件宽度内，不画出卡片边缘。 */
+internal fun sliderThumbLeftPx(
+    widthPx: Float,
+    edgeInsetPx: Float,
+    thumbRadiusPx: Float,
+    fraction: Float,
+): Float {
+    val safeWidth = widthPx.coerceAtLeast(0f)
+    val trackWidthPx = (safeWidth - edgeInsetPx * 2f).coerceAtLeast(0f)
+    val raw = edgeInsetPx + trackWidthPx * fraction.coerceIn(0f, 1f) - thumbRadiusPx
+    val maxLeft = (safeWidth - thumbRadiusPx * 2f).coerceAtLeast(0f)
+    return raw.coerceIn(0f, maxLeft)
+}
+
 /**
  * Linen Cobalt 防误触胶囊轨道滑块：
  * - **竖向滚动优先**：按下不立即消费事件、不跳变数值；仅当水平位移明确超过 `touchSlop` 且横向占比显著大于纵向时才锁定拖拽；
@@ -87,8 +139,8 @@ fun LinenSliderRow(
     val currentOnValueChange by rememberUpdatedState(onValueChange)
     val currentOnFinished by rememberUpdatedState(onValueChangeFinished)
     val span = (valueRange.endInclusive - valueRange.start).coerceAtLeast(0.0001f)
-    val fraction = ((value - valueRange.start) / span).coerceIn(0f, 1f)
-    var lastBucket by remember { mutableIntStateOf((fraction * hapticBucketCount).roundToInt()) }
+    val fraction = sliderFractionOf(value, valueRange)
+    var lastBucket by remember { mutableIntStateOf(sliderHapticBucketOf(fraction, hapticBucketCount)) }
     var isDragging by remember { mutableStateOf(false) }
 
     val thumbScale by animateFloatAsState(
@@ -196,8 +248,7 @@ fun LinenSliderRow(
 
                         fun emitValue(newValue: Float) {
                             val clamped = newValue.coerceIn(valueRange.start, valueRange.endInclusive)
-                            val newFraction = ((clamped - valueRange.start) / span).coerceIn(0f, 1f)
-                            val bucket = (newFraction * hapticBucketCount).roundToInt()
+                            val bucket = sliderHapticBucketOf(sliderFractionOf(clamped, valueRange), hapticBucketCount)
                             if (bucket != lastBucket) {
                                 lastBucket = bucket
                                 haptics.tick()
@@ -214,12 +265,27 @@ fun LinenSliderRow(
                             var lastX = downPos.x
                             var virtualValue = currentValue
 
+                            var finishedNotified = false
+                            fun applyDragDelta(newX: Float) {
+                                val usableWidth = (size.width - edgeInsetPx * 2f).coerceAtLeast(1f)
+                                virtualValue = sliderAdvanceValue(
+                                    currentValue = virtualValue,
+                                    deltaPx = newX - lastX,
+                                    usableWidthPx = usableWidth,
+                                    valueRange = valueRange,
+                                )
+                                lastX = newX
+                                emitValue(virtualValue)
+                            }
                             try {
                                 while (true) {
                                     val event = awaitPointerEvent()
                                     val change = event.changes.firstOrNull { it.id == down.id } ?: break
                                     if (change.changedToUpIgnoreConsumed() || !change.pressed) {
                                         if (lockedDrag) {
+                                            // 抬手事件携带最终坐标：补上最后一段位移再结算，避免末帧 1–2px 丢失
+                                            applyDragDelta(change.position.x)
+                                            finishedNotified = true
                                             currentOnFinished?.invoke()
                                         }
                                         break
@@ -240,26 +306,25 @@ fun LinenSliderRow(
                                             isDragging = true
                                             lastX = change.position.x
                                             virtualValue = currentValue
-                                            lastBucket = (
-                                                ((virtualValue - valueRange.start) / span)
-                                                    .coerceIn(0f, 1f) * hapticBucketCount
-                                                ).roundToInt()
+                                            lastBucket = sliderHapticBucketOf(
+                                                sliderFractionOf(virtualValue, valueRange),
+                                                hapticBucketCount,
+                                            )
                                             haptics.tick()
                                             change.consume()
                                         }
                                     } else {
                                         change.consume()
-                                        val usableWidth = (size.width - edgeInsetPx * 2f).coerceAtLeast(1f)
-                                        val deltaFraction = (change.position.x - lastX) / usableWidth
-                                        lastX = change.position.x
-                                        virtualValue = (virtualValue + deltaFraction * span)
-                                            .coerceIn(valueRange.start, valueRange.endInclusive)
-                                        emitValue(virtualValue)
+                                        applyDragDelta(change.position.x)
                                     }
                                 }
                             } finally {
                                 if (lockedDrag) {
                                     isDragging = false
+                                    // 拖拽因取消 / 离开组合中断时也结算一次，避免持久化层丢失当前值
+                                    if (!finishedNotified) {
+                                        currentOnFinished?.invoke()
+                                    }
                                 }
                             }
                         }
@@ -304,9 +369,12 @@ fun LinenSliderRow(
             if (sliderWidthPx > 0) {
                 val thumbRadiusPx = with(density) { 9.5.dp.toPx() }
                 val edgeInsetPx = thumbRadiusPx + with(density) { 1.5.dp.toPx() }
-                val trackWidthPx = (sliderWidthPx - edgeInsetPx * 2f).coerceAtLeast(0f)
-                val thumbLeftPx = (edgeInsetPx + trackWidthPx * fraction - thumbRadiusPx)
-                    .coerceIn(0f, (sliderWidthPx - thumbRadiusPx * 2f).coerceAtLeast(0f))
+                val thumbLeftPx = sliderThumbLeftPx(
+                    widthPx = sliderWidthPx.toFloat(),
+                    edgeInsetPx = edgeInsetPx,
+                    thumbRadiusPx = thumbRadiusPx,
+                    fraction = fraction,
+                )
                 Box(
                     modifier = Modifier
                         .graphicsLayer {

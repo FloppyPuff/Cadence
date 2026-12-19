@@ -2,6 +2,7 @@ package app.cadence.android.ui.components
 
 import androidx.compose.ui.unit.dp
 import app.cadence.android.data.local.prefs.UserPreferences
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -40,5 +41,60 @@ class CadenceGlassBackdropTest {
     fun `user preferences enables glass blur by default`() {
         val defaults = UserPreferences()
         assertTrue(defaults.glassBlurEnabled)
+    }
+
+    @Test
+    fun `surface blur geometry includes overscan and halves resolution`() {
+        val geometry = computeGlassBlurLayerGeometry(
+            widthPx = 201f,
+            heightPx = 81f,
+            overscanPx = 15f,
+            downscale = 0.5f,
+            minHalfPx = 2,
+        )
+        assertEquals(231f, geometry.paddedWidthPx, 0f)
+        assertEquals(111f, geometry.paddedHeightPx, 0f)
+        assertEquals(116, geometry.halfWidthPx)
+        assertEquals(56, geometry.halfHeightPx)
+    }
+
+    @Test
+    fun `scrim geometry without overscan matches half screen size`() {
+        val geometry = computeGlassBlurLayerGeometry(
+            widthPx = 1272f,
+            heightPx = 2768f,
+            overscanPx = 0f,
+            downscale = 0.5f,
+            minHalfPx = 1,
+        )
+        assertEquals(636, geometry.halfWidthPx)
+        assertEquals(1384, geometry.halfHeightPx)
+        assertEquals(636f * 2f, geometry.paddedWidthPx, 0f)
+        assertEquals(1384f * 2f, geometry.paddedHeightPx, 0f)
+    }
+
+    @Test
+    fun `geometry never collapses to zero sized layer for tiny or invalid input`() {
+        val tiny = computeGlassBlurLayerGeometry(0f, -4f, 0f, 0.5f, 2)
+        assertTrue(tiny.paddedWidthPx >= 2f)
+        assertTrue(tiny.paddedHeightPx >= 2f)
+        assertTrue(tiny.halfWidthPx >= 2)
+        assertTrue(tiny.halfHeightPx >= 2)
+
+        val negativeOverscan = computeGlassBlurLayerGeometry(40f, 40f, -10f, 0.5f, 1)
+        assertEquals(40f, negativeOverscan.paddedWidthPx, 0f)
+        assertEquals(20, negativeOverscan.halfWidthPx)
+    }
+
+    @Test
+    fun `half resolution blur radius scales and clamps safely`() {
+        assertEquals(7.5f, glassHalfResBlurRadiusPx(15f, 0.5f, 4f, 44f), 0f)
+        assertEquals(4f, glassHalfResBlurRadiusPx(2f, 0.5f, 4f, 44f), 0f)
+        assertEquals(44f, glassHalfResBlurRadiusPx(200f, 0.5f, 4f, 44f), 0f)
+        assertEquals(4f, glassHalfResBlurRadiusPx(Float.NaN, 0.5f, 4f, 44f), 0f)
+        assertEquals(4f, glassHalfResBlurRadiusPx(15f, Float.POSITIVE_INFINITY, 4f, 44f), 0f)
+        // scrim 预设 min=1、无上限
+        assertEquals(10f, glassHalfResBlurRadiusPx(20f, 0.5f, 1f, Float.MAX_VALUE), 0f)
+        assertEquals(1f, glassHalfResBlurRadiusPx(0f, 0.5f, 1f, Float.MAX_VALUE), 0f)
     }
 }

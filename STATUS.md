@@ -17,12 +17,13 @@
   - **P2 瞬态浮层与全部 10 个二级页**：`LinenModalBottomSheet`（全屏 `16dp` 虚化 + `34dp` 玻璃抽屉）、`LinenModalDialog`（含日期/时间选择器，全屏 `22dp` 虚化 + `32dp` 玻璃卡）、`LinenToastOverlay`（高反差磨砂玻璃胶囊，根级按需录制源 420ms 退场防闪）、抽象 `LinenGlassScaffold` 覆盖全部 10 个二级页顶栏及详情/PDF 审阅吸底栏与页内抽屉/弹窗。
   - **P3 合轨与精修**：长按上下文菜单（`CourseContextGlassSurface` + `requestCourseMenu`）与全局「背景模糊」开关合轨并对齐透光质感；自定义壁纸与圣诞雪幕下的 `WeekScheduleTopBar` 透明/柔透衔接；新增 `CadenceGlassBackdropTest` 单元测试。
 - **技术矩阵**：AGP `9.1.1` · Kotlin `2.4.10` · Compose BOM `2026.09.00`（`compose.ui 1.12.1` / `material3 1.4.0`）· `minSdk 26` / `targetSdk 35` / `compileSdk 37` · Java 17。
-- **最新验证**：`testDebugUnitTest` **36 个测试类 / 230 tests / 0 failures / 0 errors**；`assembleRelease`（含 `lintVitalRelease` + R8）**BUILD SUCCESSFUL**（零新增告警）。
+- **最新验证**：`testDebugUnitTest` **37 个测试类 / 242 tests / 0 failures / 0 errors**；`assembleRelease`（含 `lintVitalRelease` + R8）**BUILD SUCCESSFUL**（零新增告警）。
 - **1.9.1 修复**：玻璃层先铺不透明画布色托底并改 `0.5×` 半分辨率 + `clip`，修复下方锐利内容穿透；滚动/翻页在绘制期同步失效重录；顶/底栏去白色对角高光与顶边白线，未滚动时保持纯纸色。
 - **滑块修复（待真机确认）**：`LinenSlider` 拖拽改增量累加逐帧钳位，拇指放大 `1.12f` + 临界阻尼，位置限制在控件宽度内。
+- **1.9.2 代码复查加固**：抽取 `sliderFractionOf` / `sliderAdvanceValue` / `sliderHapticBucketOf` / `sliderThumbLeftPx` 与 `computeGlassBlurLayerGeometry` / `glassHalfResBlurRadiusPx` 纯函数；修复滑块 `NaN` 输入与非法桶数为 0 的边界、抬手末帧位移补算、取消/中断拖拽时补发 `onValueChangeFinished`；新增 `LinenSliderMathTest` 与 `CadenceGlassBackdropTest` 几何/半径用例（+12 tests）。
 - **交接文档**：`C:\Users\fjh28\.gemini\antigravity\brain\09e38761-34a5-410f-8200-55ca799a20c5\cross-agent-handoff.md`。
-- **APK**：`app/build/outputs/apk/release/app-release.apk`（11,297,521 bytes / 10.77 MiB；`versionName = 1.9.1`、`versionCode = 77`）。
-- **局域网分享**：`http://10.33.3.248:8080/hlutnrn3qi/`（当前版本 **1.9.1** / versionCode **77**；服务目录 `%TEMP%\opencode\cadence-lan-share`，监听 `0.0.0.0:8080`，token `hlutnrn3qi`）；直链 `http://10.33.3.248:8080/hlutnrn3qi/Cadence-1.9.1-release.apk`；SHA-256 `3F9B2900EB333247C0069660FE5B2E16273D12FFBC60F30705CF41F0F48CA55A`。
+- **APK**：`app/build/outputs/apk/release/app-release.apk`（11,297,521 bytes / 10.77 MiB；`versionName = 1.9.2`、`versionCode = 78`）。
+- **局域网分享**：`http://10.33.3.248:8080/hlutnrn3qi/`（当前版本 **1.9.2** / versionCode **78**；服务目录 `%TEMP%\opencode\cadence-lan-share`，监听 `0.0.0.0:8080`，token `hlutnrn3qi`）；直链 `http://10.33.3.248:8080/hlutnrn3qi/Cadence-1.9.2-release.apk`；SHA-256 `081DB7BCC63A4AB8C2D2AFCB678606189814E7A8198451064BA39DD7F243E92D`。
 - **真机状态**：待用户在真机完成 `1.9.0`（P1–P3 完整版）验收；前序圣诞飘雪浅/深双模式已在真机录屏验收通过。
 
 ### 关键资源
@@ -89,7 +90,7 @@
 ```powershell
 $env:JAVA_HOME = "D:\Software\Tool\AndroidStudio\jbr"
 .\gradlew.bat compileDebugKotlin     # 内循环；纯 UI 可追加 -x kspDebugKotlin（未改注解时）
-.\gradlew.bat testDebugUnitTest      # 35 个测试类 / 227 tests
+.\gradlew.bat testDebugUnitTest      # 37 个测试类 / 242 tests
 .\gradlew.bat assembleRelease        # 发版唯一命令（含 lintVital），约 1–2 分钟
 adb install -r app\build\outputs\apk\release\app-release.apk
 ```
@@ -114,4 +115,5 @@ adb install -r app\build\outputs\apk\release\app-release.apk
 - **2026-12-15**：跨 Agent 主题 / 动效 / 2×2 小组件刷新合入 `9ebdf51`；深链冷启动直达与返程收起对齐；流体云自愈验收通过。
 - **2026-12-16**：连续圆角 / 日期选择器 / 2×2 小组件重做；Space Grotesk、分段滑块物理与 `SEGMENT` 触感；作息模板列表与编辑弹窗对齐；弹窗退场快照化修复触控空窗；Release v34。
 - **2026-12-17**：容器变换多 Session 并行、临界阻尼弹簧（Enter `0.285s` / Exit `0.335s`，ELEGANT `1.18x`）、预测性返回边缘重影修复；4 款小组件日/夜双色；上下文菜单无底栏截帧 + `CourseContextGlassSurface`；Jelly / 跟手物理与 `motionPressScale` 重构；三阶段连体卡片 / 无横线 / 滚动触发顶栏边界重构；长按聚光双层描边；上述改动合入 `d50f2f4` 并推送 `main`；课程详情页精修、像素收口与主题切换容器残影修复；三 Tab `PagerSnap` 统一；Space Grotesk / Google Sans Flex 字体切换；今日页双版式精修与暗色 Chronos Hero 零描边重构；课程详情删除圆钮去描边；新建课程去描边、课表课程块零描边重设计、大圆角引导条适配与滚动顶部柔和渐隐；长按选中态右下角圆头白色角标；时空折叠已完成时段独立胶囊行重排；Release **1.6.6 / versionCode 61**，`227 tests / 35 classes` / 0 failures。
+- **2026-12-19（续）**：全局实时背景模糊 P1–P3（`1.8.0–1.9.0`）；玻璃层不透明托底 + 半分辨率修复锐利穿透与顶/底栏去白晕（`1.9.1`）；滑块增量累加钳位与拇指临界阻尼修复；纯函数抽取 + 边界加固（`1.9.2 / versionCode 78`，`242 tests / 37 classes`）。
 - **2026-12-19**：全应用中文去 AI 味精简（`1.6.7`）；全站过渡动效补齐与周选择器迁移（`1.6.8`）；死代码清理与 `LinenCobaltComponents` 拆分减重 1,022 行（`1.6.9`）；`LinenSlider` 防误触横拖 + 步进微调、外观页三分栏与小组件样式页去壁纸重构（`1.6.10`）；顶部日期指示精修与今日页 7 日条指尖跟手拖选（`1.6.11–1.6.12`）；全局圣诞北欧冬日装扮、冬日课卡色族、4 款小组件联动与 120Hz 双层夹心预烘焙柔光飘雪层（含 10s 微风呼吸、切页扫风惯性与浅色课表顶栏轻雪幕，真机录屏验收通过）；Release **1.7.5 / versionCode 73**，`227 tests / 35 classes` / 0 failures。
