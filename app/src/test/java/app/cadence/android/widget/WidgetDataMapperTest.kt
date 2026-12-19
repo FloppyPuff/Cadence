@@ -169,7 +169,10 @@ class WidgetDataMapperTest {
         assertNotNull(next)
         assertEquals("计算机网络A", next?.courseName)
         assertEquals("08:00", next?.startTimeText)
+        assertEquals("09:40", next?.endTimeText)
         assertEquals("周一", next?.dayLabel)
+        assertEquals("01-02", next?.sectionRange)
+        assertEquals("北3A203", next?.room)
     }
 
     @Test

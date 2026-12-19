@@ -1,6 +1,6 @@
 # Cadence 项目状态
 
-> 更新：2026-12-19 · 分支 `feat/blur-ui-redesign`（基于 `main` `9289c8e`）· 当前版本 **1.9.8 / versionCode 84**（底部 Tab 拖拽实时镜像驱动 Pager + 松手同步吸附，未推送、未合并）
+> 更新：2026-12-19 · 分支 `feat/blur-ui-redesign`（基于 `main` `9289c8e`）· 当前版本 **1.9.9 / versionCode 85**（2×2 专注小组件空态/下节预告重排，未推送、未合并）
 
 ## 1. 当前快照
 
@@ -13,14 +13,14 @@
 | 工作区 | `D:/DesktopFolder/Code/Schedule`（当前分支）与上述 archerfish worktree |
 | 技术矩阵 | AGP `9.1.1` · Kotlin `2.4.10` · Compose BOM `2026.09.00`（`compose.ui 1.12.1` / `material3 1.4.0`）· `minSdk 26` / `targetSdk 35` / `compileSdk 37` · Java 17 |
 | 最新验证 | `testDebugUnitTest` **41 类 / 259 tests / 0 failures / 0 errors**；`assembleRelease`（含 `lintVitalRelease` + R8）**BUILD SUCCESSFUL**，零新增告警 |
-| APK | `app/build/outputs/apk/release/app-release.apk`（11,297,521 bytes / 10.77 MiB；`1.9.8` / `84`） |
+| APK | `app/build/outputs/apk/release/app-release.apk`（11,297,521 bytes / 10.77 MiB；`1.9.9` / `85`） |
 | 真机状态 | 1.9.2–1.9.4 已在 PMW110 部分验收：浅/深模式毛玻璃、滑块边界、今日页/回到今日、长按上下文菜单、周次底部抽屉、新建课程容器进出、移除动画降级、字体切换通过；Perfetto 系统轨迹确认 1.9.3 仅 1 帧 App Deadline Missed；小组件/其余交互动效待验收（见「下一步」） |
 
 ### 局域网分享
 
-- 下载页：http://10.33.3.248:8080/hlutnrn3qi/ （当前 **1.9.8** / `84`）
-- 直链：http://10.33.3.248:8080/hlutnrn3qi/Cadence-1.9.8-release.apk
-- SHA-256：`383C97749D1705044DE294F15AE4EC4F48BEB5DDC8F4D4C1CE9017424A63D973`
+- 下载页：http://10.33.3.248:8080/hlutnrn3qi/ （当前 **1.9.9** / `85`）
+- 直链：http://10.33.3.248:8080/hlutnrn3qi/Cadence-1.9.9-release.apk
+- SHA-256：`29AB047CA37D1720D33EEA879176CBB0F0C8FEB9CEDEE2C8B9136D4793FE140A`
 - 服务目录：`%TEMP%\opencode\cadence-lan-share`（监听 `0.0.0.0:8080`，token `hlutnrn3qi`，`--public-host 10.33.3.248`，过滤 `198.18.*` fake-ip）
 
 ### 交接文档与关键资源
@@ -30,7 +30,7 @@
 - 组件 / 资源：`CadenceGlassBackdrop`、`LinenGlassScaffold`、`ChristmasSnowOverlay`、`LinenFloatingTabBar`、`LinenSegmentedPillRow`、`LinenSlider`、`LinenDatePickerDialog`、`CourseContextGlassSurface`、`WindowBlurBackdrop`、`CourseGlassActionMenu`、`ContinuousRoundedCornerShape`、`widget_inner_card_*.xml`、`widget_edge_auto.xml`
 - 测试：`CadenceGlassBackdropTest`、`LinenSliderMathTest`、`LinenDatePickerDialogTest`、`TransitionRefactorMathTest`、`CourseGlassActionMenuGeometryTest`、`ContinuousRoundedCornerShapeTest`、`TypographyFontSystemTest`、`FocusWidgetTextFormatterTest`
 
-## 2. 当前版本变更（1.7.5 → 1.9.8）
+## 2. 当前版本变更（1.7.5 → 1.9.9）
 
 - **1.8.0–1.9.0 · 全局实时背景模糊 P1–P3**
   - **自研零依赖硬件毛玻璃引擎**（`CadenceGlassBackdrop`）：API 31+ 单通 GPU 链式高斯模糊（`24–34dp`）+ Vibrancy 提色（浅色 `1.42×` / 深色 `1.52×`）+ 邻域过采样防黑边 + 左上漫反射与 45° 镜面微描边；`localPositionOf` 坐标换算兼容 `0.95×` 景深缩放；严格兄弟采样 + `isRecordingSource` 防 Vulkan 自引用锁；`0.5×` 半分辨率全屏模态遮罩模糊 `cadenceGlassScrim`；API < 31 / 减弱动态效果 / 关闭开关零开销回退。
@@ -76,6 +76,10 @@
   - 新增纯函数 `mapContinuousProgressToPager(progress, pageCount)`（`ui/navigation/TabPagerProgressMapping.kt`）：钳制进度、最近整页 + `offsetFraction ∈ [-0.5, 0.5]`，还原 `page + offset ∈ clampedProgress`。
   - 松手交接：`TapSwitchDriveGate.beginPagerSyncedSettlement()`（新受控驱动态）；底栏在松手前把末帧连续进度镜像至 Pager；非越界且需吸附时底栏交出自身弹簧，由 `navigateToTab(fromDragRelease = true)` 以 Pager 同步吸附驱动（`isTapPagerDriven` 跟手，零回跳干等）；越界橡皮筋区或恰好整页落位时 Pager 已在边界，底栏仅执行自身回弹；减弱动态效果直接无过冲落位；`pagerExactAtTarget` 静默对齐 `activeTabIndex` 不启多余动画；点击/拖动/页面横滑介入继续通过 `TapSwitchDriveGate` 令牌抢占。
   - 新增 `TabPagerProgressMappingTest`（4 用例）+ 扩展 `TapSwitchDriveGateTest`（+2 用例：松手吸附被点击/二次拖拽/页面手滑介入打断防误清）；`testDebugUnitTest` 41 类 / 259 tests；PMW110 真机验证底栏拖拽时页面实时跟手滑动、松手落位到设置/越界回弹停留正常、无异常。
+- **1.9.9 · 2×2 专注小组件空态/下节预告重排**
+  - `FocusEmptyCard` 在「已上完 / 今日无课 / 放假」空态有下节预告时重新分配 2×2 内卡空间：顶部改为「课程色标 + 下节 · 星期」并右对齐开始时间（宽度 ≥ 200dp 才展示起止区间，2×2 下避免「下节 · 周二」被挤成省略号）；课名按长度自适应放大（最长 17sp）并补显教师；底行左「楼栋前缀 + 大号等宽教室」胶囊、右「节次范围」胶囊，两侧撑满不再留大片空白。
+  - `NextUpcomingSummary` 补充 `endTimeText` / `teacher` 字段并在 `WidgetDataMapper.findNextUpcomingCourse` 填充；教室拆分为小号楼栋前缀与大号房号主体（`splitRoom`）；新增 `nextUpcomingSummary` 单测字段断言。
+  - 保留托盘/同心圆角内卡、描边、12h 兜底刷新与 4 款小组件配色体系不变；PMW110 真机验证 2×2 小组件下节预告排版完整无截断；`testDebugUnitTest` 41 类 / 259 tests；`assembleRelease` 通过。
 
 ## 3. 当前能力基线
 
@@ -160,4 +164,5 @@ adb install -r app\build\outputs\apk\release\app-release.apk
 - **2026-12-19（1.9.6）**：底部 Tab 栏动效几何同步——单一连续几何源 + 总宽守恒 + 重叠比例反色着色 + 文字展开曲线 + 图标动态居中；删除 jump 状态机；点击切页底栏跟随 Pager 连续进度并支持快速连点抢占；深色描边顶亮底隐、120dp 多段缓动遮罩、黑白浅色外层 `#FFFFFF`；`249 tests / 39 classes`，Release **1.9.6 / versionCode 82**。
 - **2026-12-19（1.9.7）**：Tab 栏连续快点竞态修复（`TapSwitchDriveGate` 单调序号保护 `isTapPagerDriven`、Pager/底栏拖拽介入统一取消交接）+ 过渡中点胶囊呼吸收缩至 52dp（C¹ `4t(1-t)` 曲线、速度拉伸克制、中点图标重叠仅 ~2.4%）；`253 tests / 40 classes`，Release **1.9.7 / versionCode 83**。
 - **2026-12-19（1.9.8）**：底栏拖拽实时齿轮咬合联动——`onDragProgressChanged` + `requestScrollToPage` 逐帧镜像驱动 Pager；新增 `mapContinuousProgressToPager` 与 `beginPagerSyncedSettlement`；松手末帧对齐并无缝交接 Pager 弹性吸附，越界橡皮筋仅底栏回弹；`259 tests / 41 classes`，Release **1.9.8 / versionCode 84**。
+- **2026-12-19（1.9.9）**：2×2 专注小组件空态/下节预告重排——色标+星期+开始时间顶行、按长度放大课名 + 教师、楼栋前缀 + 大号教室胶囊与节次胶囊撑满底行；`NextUpcomingSummary` 补 `endTimeText`/`teacher`；`259 tests / 41 classes`，Release **1.9.9 / versionCode 85**。
 - **2026-12-19**：全应用中文去 AI 味精简（`1.6.7`）；全站过渡动效补齐与周选择器迁移（`1.6.8`）；死代码清理与 `LinenCobaltComponents` 拆分减重 1,022 行（`1.6.9`）；`LinenSlider` 防误触横拖 + 步进微调、外观页三分栏与小组件样式页去壁纸重构（`1.6.10`）；顶部日期指示精修与今日页 7 日条指尖跟手拖选（`1.6.11–1.6.12`）；全局圣诞北欧冬日装扮、冬日课卡色族、4 款小组件联动与 120Hz 双层夹心预烘焙柔光飘雪层（含 10s 微风呼吸、切页扫风惯性与浅色课表顶栏轻雪幕，真机录屏验收通过）；Release **1.7.5 / versionCode 73**，`227 tests / 35 classes` / 0 failures；随后全局实时背景模糊 P1–P3（`1.8.0–1.9.0`）；玻璃层不透明托底 + 半分辨率修复锐利穿透与顶/底栏去白晕（`1.9.1`）；滑块增量累加钳位与拇指临界阻尼修复；纯函数抽取 + 边界加固（`1.9.2 / versionCode 78`，`242 tests / 37 classes`）。
