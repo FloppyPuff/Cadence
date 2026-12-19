@@ -242,6 +242,13 @@ data class LinenCobaltColors(
     val tabCapsuleGlow: Color,
     val tabBarSurfaceTop: Color,
     val tabBarSurfaceBottom: Color,
+    /** 底部悬浮 Tab 栏外轮廓描边（浅色为主题色温浅灰；深色为 White 9% 微描边） */
+    val tabDockBorder: Color,
+    /** 底部悬浮 Tab 栏选中胶囊纵向微渐变顶 / 底色（路线 B：浅色带色温深墨 / 深色克制暗浮层） */
+    val tabDockSelectedTop: Color,
+    val tabDockSelectedBottom: Color,
+    /** 选中胶囊顶部高光描边色（含透明度；浅色 White 16% / 深色 White 13%） */
+    val tabDockSelectedRim: Color,
     val tabBarRimTop: Color,
     val tabBarRimBottom: Color,
     val tabCapsuleTop: Color,
@@ -349,6 +356,10 @@ private fun buildLinenPalette(
     invertedInk: Color,
     dockSurface: Color,
     tabSelectedFg: Color,
+    tabDockBorder: Color,
+    tabDockSelectedTop: Color,
+    tabDockSelectedBottom: Color,
+    tabDockSelectedRim: Color,
     segmentedThumbBg: Color,
     recessedTrack: Color,
     tabUnselectedFg: Color,
@@ -462,6 +473,10 @@ private fun buildLinenPalette(
         tabCapsuleGlow = Color.Transparent,
         tabBarSurfaceTop = dockSurface,
         tabBarSurfaceBottom = dockSurface,
+        tabDockBorder = tabDockBorder,
+        tabDockSelectedTop = tabDockSelectedTop,
+        tabDockSelectedBottom = tabDockSelectedBottom,
+        tabDockSelectedRim = tabDockSelectedRim,
         tabBarRimTop = borderControl,
         tabBarRimBottom = borderControl,
         tabCapsuleTop = accentTint,
@@ -520,10 +535,14 @@ val SoftBentoLightColors: LinenCobaltColors = buildLinenPalette(
     invertedBg = Color(0xFF141418),
     invertedInk = Color(0xFFFFFFFF),
     dockSurface = Color(0xFFFFFFFF),
-    tabSelectedFg = Color(0xFFFFFFFF),
+    tabSelectedFg = Color(0xFFF8F7FC),
+    tabDockBorder = Color(0xFFE7E3F3),
+    tabDockSelectedTop = Color(0xFF272235),
+    tabDockSelectedBottom = Color(0xFF1D1929),
+    tabDockSelectedRim = Color.White.copy(alpha = 0.16f),
     segmentedThumbBg = Color(0xFFFFFFFF),
     recessedTrack = Color(0xFFEFEFF5),
-    tabUnselectedFg = Color(0xFF52525C),
+    tabUnselectedFg = Color(0xFF6E7480),
     obsidian = Color(0xFF141418),
     anchorGradTop = Color(0xFF232329),
     anchorGradBottom = Color(0xFF121216),
@@ -571,10 +590,14 @@ val SoftBentoDarkColors: LinenCobaltColors = buildLinenPalette(
     invertedBg = Color(0xFFE4E4EC),
     invertedInk = Color(0xFF121216),
     dockSurface = Color(0xFF1B1B26),
-    tabSelectedFg = Color(0xFF121216),
+    tabSelectedFg = Color(0xFFF2EFFA),
+    tabDockBorder = Color.White.copy(alpha = 0.09f),
+    tabDockSelectedTop = Color(0xFF312B42),
+    tabDockSelectedBottom = Color(0xFF272236),
+    tabDockSelectedRim = Color.White.copy(alpha = 0.13f),
     segmentedThumbBg = Color(0xFF262635),
     recessedTrack = Color(0xFF12121A),
-    tabUnselectedFg = Color(0xFF7E7E94),
+    tabUnselectedFg = Color(0xFFF2F2F7).copy(alpha = 0.60f),
     obsidian = Color(0xFFE4E4EC),
     anchorGradTop = Color(0xFFEAEAF2),
     anchorGradBottom = Color(0xFFDCDCE6),
@@ -625,10 +648,14 @@ val PureMonoLightColors: LinenCobaltColors = buildLinenPalette(
     invertedBg = Color(0xFF111113),
     invertedInk = Color(0xFFFFFFFF),
     dockSurface = Color(0xFFF3F3F7),
-    tabSelectedFg = Color(0xFFFFFFFF),
+    tabSelectedFg = Color(0xFFF8FAFC),
+    tabDockBorder = Color(0xFFE2E8F0),
+    tabDockSelectedTop = Color(0xFF20283A),
+    tabDockSelectedBottom = Color(0xFF161E28),
+    tabDockSelectedRim = Color.White.copy(alpha = 0.16f),
     segmentedThumbBg = Color(0xFFFFFFFF),
     recessedTrack = Color(0xFFECECF0),
-    tabUnselectedFg = Color(0xFF52525B),
+    tabUnselectedFg = Color(0xFF6E7480),
     obsidian = Color(0xFF111113),
     anchorGradTop = Color(0xFF1E1E22),
     anchorGradBottom = Color(0xFF111113),
@@ -675,11 +702,15 @@ val PureMonoDarkColors: LinenCobaltColors = buildLinenPalette(
     accentBorder = Color(0xFF5B9BFF).copy(alpha = 0.26f),
     invertedBg = Color(0xFFE8E8EC),
     invertedInk = Color(0xFF111113),
-    dockSurface = Color(0xFF222226),
-    tabSelectedFg = Color(0xFF111113),
+    dockSurface = Color(0xFF1C1F27),
+    tabSelectedFg = Color(0xFFEEF3FA),
+    tabDockBorder = Color.White.copy(alpha = 0.09f),
+    tabDockSelectedTop = Color(0xFF273346),
+    tabDockSelectedBottom = Color(0xFF1D2532),
+    tabDockSelectedRim = Color.White.copy(alpha = 0.13f),
     segmentedThumbBg = Color(0xFF2E2E34),
     recessedTrack = Color(0xFF121214),
-    tabUnselectedFg = Color(0xFF84848D),
+    tabUnselectedFg = Color(0xFFF4F4F6).copy(alpha = 0.60f),
     obsidian = Color(0xFFE8E8EC),
     anchorGradTop = Color(0xFFF0F0F3),
     anchorGradBottom = Color(0xFFE2E2E6),
@@ -730,10 +761,14 @@ val ChristmasLightColors: LinenCobaltColors = buildLinenPalette(
     invertedBg = Color(0xFF1C352B),
     invertedInk = Color(0xFFFFFEFC),
     dockSurface = Color(0xFFFFFEFC),
-    tabSelectedFg = Color(0xFFFFFEFC),
+    tabSelectedFg = Color(0xFFF7F5F0),
+    tabDockBorder = Color(0xFFE5E0D6),
+    tabDockSelectedTop = Color(0xFF204235),
+    tabDockSelectedBottom = Color(0xFF142F25),
+    tabDockSelectedRim = Color.White.copy(alpha = 0.16f),
     segmentedThumbBg = Color(0xFFFFFEFC),
     recessedTrack = Color(0xFFF0ECE4),
-    tabUnselectedFg = Color(0xFF5E5650),
+    tabUnselectedFg = Color(0xFF776F67),
     obsidian = Color(0xFF1C352B),
     anchorGradTop = Color(0xFF244337),
     anchorGradBottom = Color(0xFF172C23),
@@ -781,10 +816,14 @@ val ChristmasDarkColors: LinenCobaltColors = buildLinenPalette(
     invertedBg = Color(0xFFEDE6DA),
     invertedInk = Color(0xFF151C19),
     dockSurface = Color(0xFF18211E),
-    tabSelectedFg = Color(0xFF151C19),
+    tabSelectedFg = Color(0xFFEFF3F1),
+    tabDockBorder = Color.White.copy(alpha = 0.09f),
+    tabDockSelectedTop = Color(0xFF2A3C35),
+    tabDockSelectedBottom = Color(0xFF202C27),
+    tabDockSelectedRim = Color.White.copy(alpha = 0.13f),
     segmentedThumbBg = Color(0xFF25322D),
     recessedTrack = Color(0xFF121816),
-    tabUnselectedFg = Color(0xFF83928C),
+    tabUnselectedFg = Color(0xFFF4F1EC).copy(alpha = 0.60f),
     obsidian = Color(0xFFEDE6DA),
     anchorGradTop = Color(0xFFF4EFE6),
     anchorGradBottom = Color(0xFFE3DACB),
@@ -1045,12 +1084,15 @@ object LinenCobaltSpacing {
     val cardSectionLabelGap = 8.dp
     val cardActionGap = 16.dp
     val multiLineRowVerticalPadding = 13.dp
-    /** 底部紧凑悬浮胶囊导航栏高度与安全底距 */
-    val bottomNavHeight = 62.dp
+    /** 底部极简深墨悬浮胶囊导航栏高度（56dp 外壳 + 4dp 内边距 = 48dp 同心选中胶囊）与安全底距 */
+    val bottomNavHeight = 56.dp
     val floatingDockBottomMargin = 12.dp
-    /** 底部悬浮底栏后方纯画布色渐变遮罩高度（上缘柔和渐隐，底栏区域严格 100% 不透明，防滚动内容穿帮） */
+    /** 底部悬浮底栏后方纯画布色渐变遮罩高度（上缘柔和渐隐，防滚动内容穿帮） */
     val floatingDockScrimHeight = 104.dp
-    /** 带悬浮底栏页面滚动区底部留白：渐隐遮罩高度（104dp）+ 28dp 呼吸，确保末项完整露出 */
+    /**
+     * 带悬浮底栏页面滚动区底部留白：渐隐遮罩高度（104dp）+ 28dp 呼吸。
+     * 恒大于「Tab 栏高度 + 底部安全距 + 24dp」（56 + 12 + 24 = 92dp），三页末项完整露出。
+     */
     val bottomScrollClearance = floatingDockScrimHeight + 28.dp
 }
 

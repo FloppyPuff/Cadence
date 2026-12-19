@@ -11,12 +11,13 @@ import androidx.compose.ui.unit.dp
 
 /**
  * 底部悬浮导航栏专属统一图标集（24×24）：
- * - 未选中态：全部统一为 `1.75.dp` 圆头线框空心图标（今日日历 / 清爽 2×2 课表宫格 / 空心齿轮），视觉重量完全拉平；
- * - 选中态：对应的实心 / 镂空微双色图标，聚焦清晰。
+ * - 未选中态：全部统一为 `2.1` 视口线宽（在 21dp 图标盒中约 1.84dp）圆头线框空心图标，光学重量拉平；
+ * - 选中态：对应的实心 / 镂空微双色图标，聚焦清晰；
+ * - 课表 2×2 宫格图标光学包围盒略放大，抵消四宫格内部留白造成的偏小观感。
  */
 object CadenceNavIcons {
 
-    private const val STROKE = 1.5f
+    private const val STROKE = 2.1f
 
     /** 今日（未选中）：简洁圆角日历线框（1.75dp） */
     val TodayOutline: ImageVector by lazy {
@@ -155,10 +156,10 @@ object CadenceNavIcons {
                     close()
                 }
             }
-            addTile(3.8f, 3.8f)
-            addTile(13.6f, 3.8f)
-            addTile(3.8f, 13.6f)
-            addTile(13.6f, 13.6f)
+            addTile(3.4f, 3.4f, size = 7.2f, r = 2.0f)
+            addTile(13.4f, 3.4f, size = 7.2f, r = 2.0f)
+            addTile(3.4f, 13.4f, size = 7.2f, r = 2.0f)
+            addTile(13.4f, 13.4f, size = 7.2f, r = 2.0f)
         }.build()
     }
 
@@ -187,10 +188,10 @@ object CadenceNavIcons {
                     close()
                 }
             }
-            addSolidTile(3.4f, 3.4f, alpha = 1f)
-            addSolidTile(13.2f, 3.4f, alpha = 0.72f)
-            addSolidTile(3.4f, 13.2f, alpha = 0.72f)
-            addSolidTile(13.2f, 13.2f, alpha = 1f)
+            addSolidTile(2.9f, 2.9f, alpha = 1f, size = 7.7f, r = 2.3f)
+            addSolidTile(13.4f, 2.9f, alpha = 0.72f, size = 7.7f, r = 2.3f)
+            addSolidTile(2.9f, 13.4f, alpha = 0.72f, size = 7.7f, r = 2.3f)
+            addSolidTile(13.4f, 13.4f, alpha = 1f, size = 7.7f, r = 2.3f)
         }.build()
     }
 

@@ -96,7 +96,7 @@ import kotlin.math.tanh
 /**
  * Linen Cobalt 无界渐隐底部悬浮导航栏（[LinenFloatingTabBar]）及纯数学计算核（[FloatingTabBarMath]）：
  * - 同包拆自 `LinenCobaltComponents.kt`，保持所有调用方零导入变更；
- * - 选中项紧致墨黑/反色胶囊丸 + 实心图标与标签，未选中仅图标，支持越界 `tanh` 橡皮筋拖拽。
+ * - 选中项路线 B 极简深墨/暗浮层胶囊 + 实心图标与标签，未选中仅图标，支持越界 `tanh` 橡皮筋拖拽。
  */
 
 @Immutable
@@ -106,6 +106,8 @@ data class LinenTabItem(
     val selectedIcon: ImageVector = icon,
     /** 落定微表情的旋转起始幅度（如设置齿轮传 `32f` → 从 -24° 柔和转回 0°），默认 `0f` 不旋转 */
     val rotateDegreesOnSelect: Float = 0f,
+    /** 图标光学尺寸校正（默认 1f；用于平衡不同轮廓/描边的视觉包围盒） */
+    val iconScale: Float = 1f,
 )
 
 /**
@@ -342,30 +344,35 @@ internal object FloatingTabBarMath {
 }
 
 /**
- * 底部渐隐遮罩：
- * - 开启背景模糊（API 31+）时转为轻柔半透明底缘薄雾，让彩色课卡与设置卡片自然穿行于玻璃底栏下方并透出色晕；
- * - 关闭模糊或低版本回退为不透明画布色渐隐墙，彻底遮挡纯色胶囊下方穿帮。
+ * 底部渐隐遮罩（不可点击、不拦截触摸）：
+ * - 104dp 高度内从 Transparent 平滑过渡到页面背景色 92%（玻璃开启）～100%（纯色回退），
+ *   让课表色块与设置页开关在进入悬浮底栏区域前自然隐去，消除底栏下方穿帮；
+ * - 导航栏底部安全条带保持 95%–100% 纸色收口；
+ * - 关闭模糊、低版本或系统移除动画时使用更早到达不透明的纸色渐隐墙。
  */
 @Composable
 fun LinenBottomDockScrim(
     modifier: Modifier = Modifier,
 ) {
     val colors = LocalLinenColors.current
-    val glassActive = LocalGlassBlurEnabled.current && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
+    val reducedMotion = rememberReducedMotion()
+    val glassActive = LocalGlassBlurEnabled.current &&
+        !reducedMotion &&
+        Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
     val scrimBrush = remember(colors.paper, glassActive) {
         if (glassActive) {
             Brush.verticalGradient(
                 colorStops = arrayOf(
                     0.00f to colors.paper.copy(alpha = 0f),
-                    0.50f to colors.paper.copy(alpha = 0.06f),
-                    1.00f to colors.paper.copy(alpha = 0.18f),
+                    0.42f to colors.paper.copy(alpha = 0.36f),
+                    1.00f to colors.paper.copy(alpha = 0.92f),
                 ),
             )
         } else {
             Brush.verticalGradient(
                 colorStops = arrayOf(
                     0.00f to colors.paper.copy(alpha = 0f),
-                    0.30f to colors.paper.copy(alpha = 0.50f),
+                    0.30f to colors.paper.copy(alpha = 0.55f),
                     0.63f to colors.paper,
                     1.00f to colors.paper,
                 ),
@@ -382,7 +389,7 @@ fun LinenBottomDockScrim(
         Spacer(
             modifier = Modifier
                 .fillMaxWidth()
-                .background(if (glassActive) colors.paper.copy(alpha = 0.18f) else colors.paper)
+                .background(if (glassActive) colors.paper.copy(alpha = 0.95f) else colors.paper)
                 .navigationBarsPadding(),
         )
     }
@@ -417,11 +424,12 @@ private const val DOCK_RELEASE_DAMPING = 0.62f
 private const val DOCK_RELEASE_BASE_RESPONSE = 0.26f
 
 /**
- * 极简紧凑型悬浮 Tab 栏（液态弹簧 + 双层蒙版反色 + 恒定总宽槽位数学模型）：
- * - 外层为「方案 A：统一悬浮玻璃底托」：顶光实体卵石胶囊（深色暗玻璃微渐变 / 浅色柔白悬浮胶囊 + 柔和投影），
- *   内边距 `4dp`、总高 `60dp`；
- * - 固定几何：`compact = 58dp`、`expanded = 114dp`、内边距 `4dp`；任意 progress 下槽宽总和恒定；
- * - Layer 1 仅绘制未选中线框图标；Layer 2 绘制抬升顶光磨砂胶囊；Layer 3 用同一胶囊路径裁剪实心图标与标签，
+ * 极简深墨锚点悬浮 Tab 栏（路线 B：液态弹簧 + 双层蒙版 + 恒定总宽槽位数学模型）：
+ * - 外层统一悬浮玻璃底托（模糊开启走 `FLOATING_DOCK`，关闭走 `0.94–0.97` 高不透明主题表面 + 主题色温描边 + 克制阴影），
+ *   内边距统一 `4dp`、总高 `56dp`（内胶囊 `48dp` 严格同心圆角）；
+ * - 固定几何：`compact = 54dp`、`expanded = 90dp`、内边距 `4dp`；任意 progress 下槽宽总和恒定；
+ * - 浅色选中胶囊为带主题色温的深墨色（`#221D2E / #1B2330 / #1A382D` 系），深色为克制主题微染暗浮层（杜绝大面积亮白块）；
+ * - Layer 1 仅绘制未选中线框图标；Layer 2 绘制抬升选中胶囊；Layer 3 用同一胶囊路径裁剪实心图标与标签，
  *   胶囊内部绝不会残留深灰线框或半透明灰字；
  * - 单一 `Animatable<Float>` 驱动 progress，速度拉伸、纵向压扁、按压缩放、图标落定微表情全部在
  *   Layout / Draw / graphicsLayer 阶段读取，动画全程零重组；
@@ -473,9 +481,10 @@ fun LinenFloatingTabBar(
     }
 
     // 固定几何常数：总内轨宽恒等于 selected + (count - 1) * unselected
-    val defaultSelectedDp = 114.dp
-    val defaultUnselectedDp = 58.dp
-    val innerPadDp = if (colors.isDark) 4.dp else 5.dp
+    // 路线 B 极简深墨：56dp 外壳 + 4dp 内边距 = 48dp 同心选中胶囊；选中宽 90dp（左右留白约 17–18dp），未选中 54dp（≥48dp 热区）
+    val defaultSelectedDp = 90.dp
+    val defaultUnselectedDp = 54.dp
+    val innerPadDp = 4.dp
     val defaultInnerWidthDp = defaultSelectedDp + defaultUnselectedDp * (count - 1)
     val innerWidthDp = barWidth?.let { (it - innerPadDp * 2).coerceAtLeast(180.dp) } ?: defaultInnerWidthDp
     val outerWidthDp = innerWidthDp + innerPadDp * 2
@@ -818,15 +827,25 @@ fun LinenFloatingTabBar(
         }
     }
 
-    // 100% 由当前配色 Token 驱动：深色暗玻璃底托 + 防眩光柔白激活囊；浅色纯白浮托 + 碳黑顶光激活囊
-    val activePillBrush = Brush.verticalGradient(
-        listOf(colors.anchorGradTop, colors.anchorGradBottom),
-    )
-    val activePillBorderBrush = if (colors.isDark) {
-        null
-    } else {
-        ObsidianTopLightBorderBrush
+    // 路线 B 极简深墨锚点：100% 由 Tab Dock 专属 Token 驱动（不占用 CTA/Hero 共享的 anchorGrad*）
+    // - 浅色：带主题色温的深墨胶囊 + 浅色图文；
+    // - 深色：比外层容器抬升一档的主题微染暗灰胶囊 + 顶部 0.5dp 极细高光描边，杜绝大面积亮白块。
+    val activePillBrush = remember(colors.tabDockSelectedTop, colors.tabDockSelectedBottom) {
+        Brush.verticalGradient(
+            listOf(colors.tabDockSelectedTop, colors.tabDockSelectedBottom),
+        )
     }
+    val activePillBorderBrush = remember(colors.tabDockSelectedRim) {
+        val rim = colors.tabDockSelectedRim
+        Brush.verticalGradient(
+            colorStops = arrayOf(
+                0.00f to rim,
+                0.50f to rim.copy(alpha = rim.alpha * 0.30f),
+                1.00f to rim.copy(alpha = rim.alpha * 0.10f),
+            ),
+        )
+    }
+    val activePillBorderWidth = if (colors.isDark) 0.5.dp else 0.75.dp
     val activePillContent = colors.tabSelectedFg
     val inactivePillContent = colors.tabUnselectedFg
 
@@ -890,49 +909,50 @@ fun LinenFloatingTabBar(
                         Modifier.cadenceGlassSurface(
                             shape = CircleShape,
                             preset = CadenceGlassPreset.FLOATING_DOCK,
-                            elevation = 16.dp,
+                            elevation = 10.dp,
                             extraOffsetProvider = { dockShift },
+                            shadowAmbientColor = if (colors.isDark) {
+                                Color.Black.copy(alpha = 0.28f)
+                            } else {
+                                colors.shadowTint.copy(alpha = 0.06f)
+                            },
+                            shadowSpotColor = if (colors.isDark) {
+                                Color.Black.copy(alpha = 0.34f)
+                            } else {
+                                colors.shadowTint.copy(alpha = 0.08f)
+                            },
                         )
-                    } else if (colors.isDark) {
-                        Modifier
-                            .shadow(
-                                elevation = 16.dp,
-                                shape = CircleShape,
-                                clip = false,
-                                ambientColor = Color.Black.copy(alpha = 0.34f),
-                                spotColor = Color.Black.copy(alpha = 0.44f),
-                            )
-                            .background(colors.tabBarSurfaceTop.copy(alpha = 0.94f), CircleShape)
-                            .border(
-                                width = 0.5.dp,
-                                brush = Brush.verticalGradient(
-                                    0f to Color.White.copy(alpha = 0.07f),
-                                    0.45f to Color.Transparent,
-                                    1f to Color.Transparent,
-                                ),
-                                shape = CircleShape,
-                            )
                     } else {
-                        val lightDockBorder = colors.floatingIslandLightBorder
-                        val dockAmbientAlpha = if (colors.lightCardHasShadow) 0.07f else 0.09f
-                        val dockSpotAlpha = if (colors.lightCardHasShadow) 0.09f else 0.12f
                         Modifier
                             .shadow(
-                                elevation = 16.dp,
+                                elevation = 10.dp,
                                 shape = CircleShape,
                                 clip = false,
-                                ambientColor = colors.shadowTint.copy(alpha = dockAmbientAlpha),
-                                spotColor = colors.shadowTint.copy(alpha = dockSpotAlpha),
-                            )
-                            .background(colors.tabBarSurfaceTop, CircleShape)
-                            .then(
-                                if (lightDockBorder != Color.Transparent) {
-                                    Modifier.border(0.75.dp, lightDockBorder, CircleShape)
+                                ambientColor = if (colors.isDark) {
+                                    Color.Black.copy(alpha = 0.28f)
                                 } else {
-                                    Modifier
+                                    colors.shadowTint.copy(alpha = 0.06f)
+                                },
+                                spotColor = if (colors.isDark) {
+                                    Color.Black.copy(alpha = 0.34f)
+                                } else {
+                                    colors.shadowTint.copy(alpha = 0.08f)
                                 },
                             )
+                            .background(
+                                colors.tabBarSurfaceTop.copy(
+                                    alpha = if (colors.isDark) 0.94f else 0.97f,
+                                ),
+                                CircleShape,
+                            )
                     },
+                )
+                // 统一命题外轮廓描边：浅色主题色温浅灰（0.9dp）/ 深色 White 9%（0.65dp），
+                // 无论玻璃模糊或纯色回退都保证纯白底轮廓利落不融底。
+                .border(
+                    width = if (colors.isDark) 0.65.dp else 0.9.dp,
+                    color = colors.tabDockBorder,
+                    shape = CircleShape,
                 )
                 .onGloballyPositioned { coords ->
                     if (coords.isAttached) {
@@ -1154,6 +1174,7 @@ fun LinenFloatingTabBar(
                     activeColor = activePillContent,
                     pillBrush = activePillBrush,
                     pillBorderBrush = activePillBorderBrush,
+                    pillBorderWidth = activePillBorderWidth,
                     progressProvider = progressProvider,
                     jumpingProvider = jumpingProvider,
                     jumpTProvider = jumpTProvider,
@@ -1214,7 +1235,12 @@ private fun TabBarInactiveLayer(
                     imageVector = item.icon,
                     contentDescription = null,
                     tint = unselectedColor,
-                    modifier = Modifier.size(iconBoxDp),
+                    modifier = Modifier
+                        .size(iconBoxDp)
+                        .graphicsLayer {
+                            scaleX = item.iconScale
+                            scaleY = item.iconScale
+                        },
                 )
                 // 仅为与 Layer 3 完全共享「图标 + 标签」组宽而测量，不参与绘制
                 Text(
@@ -1314,6 +1340,7 @@ private fun TabBarActiveLayer(
     activeColor: Color,
     pillBrush: Brush,
     pillBorderBrush: Brush?,
+    pillBorderWidth: Dp,
     progressProvider: () -> Float,
     jumpingProvider: () -> Boolean,
     jumpTProvider: () -> Float,
@@ -1395,7 +1422,7 @@ private fun TabBarActiveLayer(
                         drawPath(
                             path = capsulePath,
                             brush = pillBorderBrush,
-                            style = Stroke(width = 0.75.dp.toPx()),
+                            style = Stroke(width = pillBorderWidth.toPx()),
                         )
                     }
                     clipPath(capsulePath) {
@@ -1409,7 +1436,12 @@ private fun TabBarActiveLayer(
                     imageVector = item.selectedIcon,
                     contentDescription = null,
                     tint = activeColor,
-                    modifier = Modifier.size(iconBoxDp),
+                    modifier = Modifier
+                        .size(iconBoxDp)
+                        .graphicsLayer {
+                            scaleX = item.iconScale
+                            scaleY = item.iconScale
+                        },
                 )
                 Text(
                     text = item.label,

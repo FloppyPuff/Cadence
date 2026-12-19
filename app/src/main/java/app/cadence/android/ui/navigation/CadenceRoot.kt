@@ -731,6 +731,7 @@ fun CadenceRoot(
                 icon = CadenceNavIcons.SettingsOutline,
                 selectedIcon = CadenceNavIcons.SettingsFilled,
                 rotateDegreesOnSelect = 32f,
+                iconScale = 0.95f,
             ),
         )
     }
@@ -1374,15 +1375,9 @@ fun CadenceRoot(
                                     editorController.effectiveDepthProgress,
                                 )
                                 val menuVisibility = courseMenuDockAlphaState.value
-                                if (colors.isDark) {
-                                    // 深色 Dock 激活囊已恢复高辨识度珍珠白，容器过渡时顺滑下沉淡出避免暗底模糊层残留亮斑
-                                    translationY = 18.dp.toPx() * depth
-                                    alpha = (1f - depth * 1.15f).coerceIn(0f, 1f) * menuVisibility
-                                } else {
-                                    // 浅色模式让底栏留在奶油模糊层内，仅做轻微景深跟随
-                                    translationY = 8.dp.toPx() * depth
-                                    alpha = (1f - depth * 0.25f).coerceIn(0.75f, 1f) * menuVisibility
-                                }
+                                // 路线 B 深浅模式均为克制深墨/暗浮层，容器过渡统一做轻微景深跟随，不再需要深色特判下沉淡出
+                                translationY = 8.dp.toPx() * depth
+                                alpha = (1f - depth * 0.25f).coerceIn(0.75f, 1f) * menuVisibility
                             },
                     )
                 }

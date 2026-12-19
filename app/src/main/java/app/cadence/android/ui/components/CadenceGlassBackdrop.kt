@@ -103,7 +103,11 @@ enum class CadenceGlassPreset(
     val drawSpecularRim: Boolean,
     val drawTopRim: Boolean = false,
 ) {
-    /** 底部悬浮胶囊 Dock：奶油级高透液态玻璃，彩色课卡滑过底栏时柔和晕染溢色。 */
+    /**
+     * 底部悬浮胶囊 Dock：奶油级高透液态玻璃，彩色课卡滑过底栏时柔和晕染溢色。
+     * 路线 B 极简深墨：外轮廓由 `tabDockBorder` 主题色显式描边（浅色带色温浅灰 / 深色 White 9%），
+     * 不再叠加预设白色镜面高光，避免纯白底融底与深色过曝。
+     */
     FLOATING_DOCK(
         blurRadiusDp = 16.dp,
         overscanDp = 16.dp,
@@ -113,7 +117,7 @@ enum class CadenceGlassPreset(
         darkBottomAlpha = 0.48f,
         lightSheenAlpha = 0.24f,
         darkSheenAlpha = 0.10f,
-        drawSpecularRim = true,
+        drawSpecularRim = false,
     ),
     /** 悬浮回正胶囊（回到今日 / 回到本周）：轻盈通透液态胶囊。 */
     FLOATING_CAPSULE(
@@ -431,6 +435,8 @@ fun Modifier.cadenceGlassSurface(
     tintColor: Color? = null,
     extraOffsetProvider: () -> Offset = { Offset.Zero },
     activeAlphaProvider: () -> Float = { 1f },
+    shadowAmbientColor: Color? = null,
+    shadowSpotColor: Color? = null,
 ): Modifier = composed {
     val colors = LocalLinenColors.current
     val blurEnabled = LocalGlassBlurEnabled.current
@@ -502,8 +508,10 @@ fun Modifier.cadenceGlassSurface(
     }
 
     if (elevation > 0.dp) {
-        val ambient = if (isDark) Color.Black.copy(alpha = 0.30f) else colors.shadowTint.copy(alpha = 0.08f)
-        val spot = if (isDark) Color.Black.copy(alpha = 0.42f) else colors.shadowTint.copy(alpha = 0.12f)
+        val ambient = shadowAmbientColor
+            ?: if (isDark) Color.Black.copy(alpha = 0.30f) else colors.shadowTint.copy(alpha = 0.08f)
+        val spot = shadowSpotColor
+            ?: if (isDark) Color.Black.copy(alpha = 0.42f) else colors.shadowTint.copy(alpha = 0.12f)
         mod = mod.shadow(
             elevation = elevation,
             shape = shadowShape,
